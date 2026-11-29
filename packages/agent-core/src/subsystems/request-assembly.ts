@@ -19,6 +19,8 @@ import {
   type AgentToolCall,
   type AgentToolDefinition,
   type AgentToolProvider,
+  type AgentToolScope,
+  type AgentContextProvenanceStamp,
   type ApprovalResumeDecision,
   type AudienceScope,
   type AuthorityRole,
@@ -49,6 +51,8 @@ import {
   type ToolPreExecutionCheckResult
 } from "../kernel/turn-runtime.js";
 import {
+  ARTIFACT_READER,
+  createArtifactReader,
   offloadOversizedToolProjection,
   runContextCompactionIfNeeded,
   type ArtifactOffloadStorePort,
@@ -70,9 +74,20 @@ export interface AgentToolAuthorizationMeta {
 
 export type ToolApprovalPolicyVerdict = "allow" | "deny" | "suspend_for_approval";
 
+export interface AgentHostTool {
+  readonly definition: AgentToolDefinition;
+  readonly isLive?: () => boolean;
+}
+
+const HOST_TASK_TOOL_PACKAGE_ID = "host.task";
+
 /** These grants belong to the host. An extension cannot promote its own fragments to instructions. */
 export interface AgentBindings {
   host: ExtensionHostView;
+  /** Invocation-local tools whose names are reserved against mounted providers for this run. */
+  hostTools?: readonly AgentHostTool[];
+  toolScope?: AgentToolScope;
+  sourceEventId?: string;
   modelPackageId?: string;
   modelPackageIds?: readonly string[];
   manualPackageIds?: readonly string[];
@@ -105,6 +120,8 @@ export interface BoundTool extends KernelDispatchedTool {
 
 export interface AgentOptions extends Omit<KernelAgentOptions, "stepCompiler"> {
   bindings?: AgentBindings;
+  /** Attach invocation-local inputs to the next actual model request. */
+  takeStepInputs?(): { inputs: readonly AgentPromptInput[]; onIncluded(ids: readonly string[]): void };
 }
 
 export function selectAgentModel(
@@ -187,9 +204,11 @@ export function resolveTurnActiveTaint(
   let active: TaintLevel = bindings?.initialTaint ?? "trusted_owner";
   if (!bindings || !rounds.length) return active;
   const taintByTool = new Map<string, TaintLevel>();
+  const hostTools = new Map(bindings.hostTools?.map(({ definition }) => [definition.name, definition]));
   for (const entry of bindings.host.listFacets(agentToolProviderFacet)) {
     for (const tool of entry.implementation.tools) {
       if (
+        !hostTools.has(tool.name) &&
         tool.resultTaint &&
         (!taintByTool.has(tool.name) || taintRank(tool.resultTaint) > taintRank(taintByTool.get(tool.name)!))
       ) {
@@ -197,11 +216,14 @@ export function resolveTurnActiveTaint(
       }
     }
   }
+  for (const tool of hostTools.values()) {
+    if (tool.resultTaint) taintByTool.set(tool.name, tool.resultTaint);
+  }
   for (const round of rounds) {
     for (const receipt of round.receipts) {
-      const produced = taintByTool.get(receipt.call.name);
-      if (produced && taintRank(produced) > taintRank(active)) {
-        active = produced;
+      for (const produced of [taintByTool.get(receipt.call.name),
+        receipt.result.status === "failed" ? undefined : receipt.result.resultTaint]) {
+        if (produced && taintRank(produced) > taintRank(active)) active = produced;
       }
     }
   }
@@ -209,35 +231,46 @@ export function resolveTurnActiveTaint(
 }
 
 function bindTools(
-  bindings?: AgentBindings,
-  activeTurnTaint: TaintLevel = "trusted_owner",
-  step = 0,
-  priorRounds: readonly AgentRound[] = [],
+  bindings: AgentBindings | undefined,
+  activeTurnTaint: TaintLevel,
+  step: number,
+  runId: string,
+  priorRounds: readonly AgentRound[],
+  provenance: AgentContextProvenanceStamp,
   onArtifactOffloaded?: (callId: string, artifactId: string, byteLength: number) => void
 ) {
   const tools = new Map<string, BoundTool>();
   if (!bindings) return tools;
   const manuals = selectedManuals(bindings);
   const audience = bindings.audience ?? "only_owner";
+  const scope = bindings.toolScope?.audience === audience ? Object.freeze({ ...bindings.toolScope }) : undefined;
   const stepCallCounter = new Map<string, number>();
 
-  const allowed = (packageId: string, tool: AgentToolDefinition) =>
-    bindings.allowsTool?.(packageId, tool.name, {
-      capabilityRisk: tool.capabilityRisk,
-      resultTaint: tool.resultTaint,
-      activeTurnTaint
-    }) === true &&
+  const authorizationMeta = (tool: AgentToolDefinition): AgentToolAuthorizationMeta => ({
+    capabilityRisk: tool.capabilityRisk,
+    resultTaint: tool.resultTaint,
+    activeTurnTaint
+  });
+  const allowed = (packageId: string, tool: AgentToolDefinition, isHostTool: boolean) =>
+    packageId === ARTIFACT_READER || (
+    (isHostTool ? audience === "only_owner" : bindings.host.allowsAudienceScope(packageId, audience, agentToolProviderFacet.id)) &&
+    bindings.allowsTool?.(packageId, tool.name, authorizationMeta(tool)) === true &&
     (bindings.audience ?? "only_owner") === audience &&
-    bindings.host.allowsAudienceScope(packageId, audience, agentToolProviderFacet.id) &&
     manuals.every(
       (entry) =>
         bindings.host.listFacets(agentSkillManualFacet).includes(entry) &&
         (!entry.implementation.allowedTools || entry.implementation.allowedTools.includes(tool.name))
-    );
+    ));
 
-  const add = (entry: BoundTool["entry"], tool: AgentToolDefinition, mounted: () => boolean) => {
+  const add = (
+    entry: BoundTool["entry"],
+    tool: AgentToolDefinition,
+    mounted: () => boolean,
+    lease?: KernelDispatchedTool["lease"],
+    isHostTool = false
+  ) => {
     const { name } = tool;
-    if (!allowed(entry.packageId, tool)) return;
+    if ((isHostTool && !mounted()) || !allowed(entry.packageId, tool, isHostTool)) return;
     if (tools.has(name)) {
       const existing = tools.get(name)!;
       if (bindings.toolPriority) {
@@ -278,11 +311,7 @@ function bindTools(
         }
       }
       if (bindings.checkToolApproval) {
-        const verdict = await bindings.checkToolApproval(entry.packageId, call, {
-          capabilityRisk: tool.capabilityRisk,
-          resultTaint: tool.resultTaint,
-          activeTurnTaint
-        });
+        const verdict = await bindings.checkToolApproval(entry.packageId, call, authorizationMeta(tool));
         if (verdict.decision === "suspend_for_approval") {
           return {
             kind: "suspend_for_approval",
@@ -394,36 +423,69 @@ function bindTools(
         }
         return out;
       },
-      project: (value) => {
-        const material = rawProject(value);
-        if (!bindings.artifactStore) return material;
-        const wrapped = offloadOversizedToolProjection(
-          `step_${step}_${name}`,
-          name,
-          { status: "verified", value: material },
-          bindings.artifactStore,
-          bindings.artifactOffloadOptions
-        );
-        if (wrapped.offloaded) {
-          onArtifactOffloaded?.(`step_${step}_${name}`, wrapped.offloaded.artifactId, wrapped.offloaded.byteLength);
-          return wrapped.projected.status === "failed" ? material : wrapped.projected.value;
-        }
-        return material;
-      }
+      project: rawProject
     };
     tools.set(name, {
       entry,
       definition,
-      live: () => mounted() && allowed(entry.packageId, tool),
-      lease: () => bindings.host.leaseFacet(entry),
+      live: () => mounted() && allowed(entry.packageId, tool, isHostTool),
+      lease,
       checkApproval,
+      executionContext: callId => Object.freeze({ audience, scope, runId, callId, activeTurnTaint }),
+      projectResult(result, context) {
+        if (result.status === "failed" || !bindings.artifactStore || name === ARTIFACT_READER) return result;
+        const taint = [tool.resultTaint, result.resultTaint].reduce<TaintLevel>((current, level) =>
+          level && taintRank(level) > taintRank(current) ? level : current, activeTurnTaint);
+        const callId = context.callId!;
+        const wrapped = offloadOversizedToolProjection(callId, name, result, bindings.artifactStore, bindings.artifactOffloadOptions, {
+          runId, scope, taint,
+          provenanceRefs: {
+            memoryIds: [...new Set([...provenance.memoryIds, ...(result.provenanceRefs?.memoryIds ?? [])])],
+            eventIds: [...new Set([...provenance.eventIds, ...(result.provenanceRefs?.eventIds ?? []),
+              ...(bindings.sourceEventId ? [bindings.sourceEventId] : [])])]
+          }
+        });
+        if (wrapped.offloaded) onArtifactOffloaded?.(callId, wrapped.offloaded.artifactId, wrapped.offloaded.byteLength);
+        return wrapped.projected;
+      },
       isConcurrencySafe: () =>
         tool.concurrencySafe !== undefined ? tool.concurrencySafe : tool.capabilityRisk === "read_only_safe"
     });
   };
+  const hostToolNames = new Set<string>();
+  if (bindings.artifactStore) {
+    hostToolNames.add(ARTIFACT_READER);
+    if (scope && bindings.artifactStore.hasArtifactsForScope(scope)) {
+      const definition = createArtifactReader(bindings.artifactStore);
+      add({ packageId: ARTIFACT_READER, facetId: agentToolProviderFacet.id, generation: 0, implementation: { tools: [definition] } },
+        definition, () => true, undefined, true);
+    }
+  }
+  for (const { definition, isLive } of bindings.hostTools ?? []) {
+    if (hostToolNames.has(definition.name)) throw new Error(`Duplicate host task tool: ${definition.name}`);
+    hostToolNames.add(definition.name);
+    add(
+      {
+        packageId: HOST_TASK_TOOL_PACKAGE_ID,
+        facetId: agentToolProviderFacet.id,
+        generation: 0,
+        implementation: { tools: [definition] }
+      },
+      definition,
+      isLive ?? (() => true),
+      undefined,
+      true
+    );
+  }
   for (const entry of bindings.host.listFacets(agentToolProviderFacet)) {
     for (const tool of entry.implementation.tools) {
-      add(entry, tool, () => bindings.host.listFacets(agentToolProviderFacet).includes(entry));
+      if (hostToolNames.has(tool.name)) continue;
+      add(
+        entry,
+        tool,
+        () => bindings.host.listFacets(agentToolProviderFacet).includes(entry),
+        () => bindings.host.leaseFacet(entry)
+      );
     }
   }
   return tools;
@@ -530,6 +592,7 @@ async function collectContext(
 
 export async function assembleAgentStep(options: {
   stepId: string;
+  runId?: string;
   step: number;
   signal: AbortSignal;
   inputs: readonly AgentPromptInput[];
@@ -541,6 +604,8 @@ export async function assembleAgentStep(options: {
   projections?: AgentStepManifest["projections"];
   model: KernelSelectedModel;
   disableTools?: boolean;
+  stepInputs?: ReturnType<NonNullable<AgentOptions["takeStepInputs"]>>;
+  priorContextProvenance?: AgentContextProvenanceStamp;
   onArtifactOffloaded?: (callId: string, artifactId: string, byteLength: number) => void;
 }) {
   const { stepId, step, signal, inputs, profile, model, bindings } = options;
@@ -549,6 +614,15 @@ export async function assembleAgentStep(options: {
   }
 
   let effectiveRounds = structuredClone(options.rounds);
+  const visibleArtifactIds = new Set<string>();
+  for (const round of effectiveRounds) {
+    for (const receipt of round.receipts) {
+      if (receipt.result.status === "failed" || !receipt.result.artifactRefId) continue;
+      const artifactId = receipt.result.artifactRefId;
+      if (bindings?.artifactStore?.hasArtifact(artifactId, bindings.toolScope)) visibleArtifactIds.add(artifactId);
+      else receipt.result = { status: "failed", error: "TOOL_RESULT_NOT_AVAILABLE" };
+    }
+  }
   let compactedSummaryInput: Candidate | undefined;
   let compactedRoundCount = 0;
 
@@ -574,7 +648,7 @@ export async function assembleAgentStep(options: {
     }
   }
 
-  const candidates = await collectContext(inputs, step, signal, bindings);
+  const candidates = await collectContext([...inputs, ...(options.stepInputs?.inputs ?? [])], step, signal, bindings);
   if (compactedSummaryInput) {
     candidates.push(compactedSummaryInput);
   }
@@ -677,9 +751,16 @@ export async function assembleAgentStep(options: {
     }
   }
   const activeTurnTaint = resolveTurnActiveTaint(bindings, options.rounds);
+  const currentProvenance = collectStepContextProvenance(promptInputs, options.rounds);
+  const priorProvenance = options.priorContextProvenance;
+  const contextProvenance = {
+    memoryIds: [...new Set([...(priorProvenance?.memoryIds ?? []), ...currentProvenance.memoryIds])],
+    eventIds: [...new Set([...(priorProvenance?.eventIds ?? []), ...currentProvenance.eventIds])],
+    toolCallIds: [...new Set([...(priorProvenance?.toolCallIds ?? []), ...currentProvenance.toolCallIds])]
+  };
   const bound =
     !options.disableTools && model.adapter.capabilities?.tools
-      ? bindTools(bindings, activeTurnTaint, step, options.rounds, options.onArtifactOffloaded)
+      ? bindTools(bindings, activeTurnTaint, step, options.runId ?? stepId, options.rounds, contextProvenance, options.onArtifactOffloaded)
       : new Map<string, BoundTool>();
   const tools = [...bound.values()].map(({ definition }) => ({
     name: definition.name,
@@ -698,7 +779,6 @@ export async function assembleAgentStep(options: {
   const prefixFingerprint = fingerprintContent(
     JSON.stringify({ invariantPrefixMessages, tools })
   );
-  const contextProvenance = collectStepContextProvenance(promptInputs, options.rounds);
 
   const manifest: AgentStepManifest = {
     stepId,
@@ -733,6 +813,7 @@ export async function assembleAgentStep(options: {
     if ((bindings?.audience ?? "only_owner") !== audience || [...bound.values()].some((tool) => !tool.live())) {
       return false;
     }
+    if ([...visibleArtifactIds].some(id => !bindings?.artifactStore?.hasArtifact(id, bindings.toolScope))) return false;
     return candidates.every(
       (part, index) =>
         !part.entry ||
@@ -746,6 +827,8 @@ export async function assembleAgentStep(options: {
     request,
     bound,
     canSend,
+    onModelRequest: options.stepInputs && (() => options.stepInputs!.onIncluded(fragments.filter(part =>
+      part.messageIndex !== undefined && part.chars > 0).map(part => part.id))),
     ...(compactedRoundCount > 0
       ? { compactedRounds: effectiveRounds, compactedRoundCount }
       : {})
@@ -796,10 +879,11 @@ export async function runAgentTurn(options: AgentOptions | ApprovedActionTurn): 
         compiler.compile({
           ...stepOptions,
           bindings,
+          stepInputs: !stepOptions.resumingToolCalls ? options.takeStepInputs?.() : undefined,
           onArtifactOffloaded: (callId, artifactId, byteLength) => {
             options.onLifecycleEvent?.({
               kind: "artifact_offloaded",
-              runId: options.runId ?? stepOptions.stepId.split("/")[0] ?? "run",
+              runId: stepOptions.runId,
               step: stepOptions.step,
               callId,
               artifactId,
@@ -830,6 +914,7 @@ export async function resumeAgentTurn(
         compiler.compile({
           ...stepOptions,
           bindings,
+          stepInputs: !stepOptions.resumingToolCalls ? options.takeStepInputs?.() : undefined,
           onArtifactOffloaded: (callId, artifactId, byteLength) => {
             options.onLifecycleEvent?.({
               kind: "artifact_offloaded",

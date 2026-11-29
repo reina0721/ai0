@@ -12,6 +12,10 @@
   "dependencies": {
     "@ai0/protocol": "workspace:*",
     "@ai0/sdk": "workspace:*",
+    "@lydell/node-pty": "1.2.0-beta.18",
+    "diff": "9.0.0",
+    "typescript": "5.9.3",
+    "vscode-jsonrpc": "8.2.1",
     "zod": "^3.24.0"
   }
 }

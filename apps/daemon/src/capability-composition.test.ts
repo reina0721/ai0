@@ -15,6 +15,22 @@ const input = { left: { id: "A", startMs: 1000, endMs: 3000 }, right: { id: "B",
 const interval = { startMs: 2500, endMs: 3000 };
 const finding = { kind: "overlap", ids: ["A", "B"], overlapMs: 500, interval };
 
+it("reloads a sandbox plugin without invalidating the live binding", () => {
+  const loader = new RuntimePluginLoader();
+  loader.reload();
+  const plugin = loader.listPlugins().find(entry => entry.enabled)!;
+  const id = plugin.manifest.extension_id;
+  const live = new ExtensionCoreHost();
+  const sandbox = new ExtensionCoreHost();
+  const before = loader.generation(live, id);
+  expect(before).toBeDefined();
+  loader.forceReload(id, sandbox);
+  expect(loader.generation(sandbox, id)).not.toBe(before);
+  expect(loader.generation(live, id)).toBe(before);
+  loader.forceReload();
+  expect(loader.generation(live, id)).not.toBe(before);
+});
+
 it("composes one caption service into independent model, observation, review and display paths", async () => {
   const host = new ExtensionCoreHost();
   const highlight = vi.fn();

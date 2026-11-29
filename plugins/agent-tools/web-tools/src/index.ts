@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { AgentToolDefinition, AgentValueSchema, Ai0ExtensionManifest } from "@ai0/protocol";
-import { agentToolProviderFacet, consoleConfigSchemaFacet, defineExtensionPackage } from "@ai0/sdk";
+import type { AgentToolDefinition, Ai0ExtensionManifest } from "@ai0/protocol";
+import { zodValueSchema, agentToolProviderFacet, consoleConfigSchemaFacet, defineExtensionPackage } from "@ai0/sdk";
 import rawManifest from "../ai0.extension.json" with { type: "json" };
 import {
   assertSafePublicUrl,
@@ -28,13 +28,6 @@ export interface WebToolsConfig {
   readonly request_timeout_ms?: number;
   readonly lookupFn?: DnsLookupFn;
   readonly fetchFn?: typeof fetch;
-}
-
-function zodValueSchema<T>(schema: z.ZodType<T>, jsonSchema: Readonly<Record<string, unknown>>): AgentValueSchema {
-  return {
-    jsonSchema,
-    parse: (input: unknown) => schema.parse(input)
-  };
 }
 
 function decodeHtmlEntities(input: string): string {

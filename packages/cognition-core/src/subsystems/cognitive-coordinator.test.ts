@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ExtensionCoreHost } from "@ai0/extension-core";
+import type { CognitionMemoryRevisionOutcome } from "@ai0/protocol";
 import {
   accumulateAffectValenceAbelian,
   accumulateDriveSigmoidAbelian,
@@ -25,6 +26,145 @@ import {
 } from "../index.js";
 
 describe("@ai0/cognition-core universal cognitive sub-core", () => {
+  it("keeps a dangling memory premise unchanged when no store confirms the revision target", () => {
+    const core = new CognitionCore();
+    const targetId = "mem_missing_premise";
+    core.defaultMemory.store({
+      memoryId: "mem_dependent",
+      content: "A conclusion derived from an unavailable premise.",
+      memoryTier: "semantic_fact",
+      audienceScope: "only_owner",
+      createdAtMs: 1,
+      basedOnMemoryIds: [targetId]
+    });
+    const before = core.getSnapshot();
+
+    try {
+      const result = core.reviseBelief({
+        target_memory_id: targetId,
+        relation: "supersedes",
+        extra_invalidated_memory_ids: [targetId],
+        replacement_memory: {
+          memoryId: "mem_replacement",
+          content: "Corrected premise.",
+          memoryTier: "semantic_fact",
+          audienceScope: "only_owner"
+        }
+      });
+
+      expect(result).toMatchObject({
+        accepted: false,
+        reason: "MEMORY_REVISION_TARGET_NOT_FOUND",
+        invalidated_memory_ids: [],
+        paused_task_ids: []
+      });
+      expect(result.replacement_memory_id).toBeUndefined();
+      expect(core.getSnapshot()).toEqual(before);
+      expect(core.defaultMemory.getById("mem_dependent")?.validityStatus).toBe("active");
+      expect(core.defaultMemory.getById("mem_replacement")).toBeUndefined();
+    } finally {
+      core.stop();
+    }
+  });
+
+  it("contains a rejected asynchronous provider result when revision is invoked synchronously", async () => {
+    const host = new ExtensionCoreHost();
+    let providerCalls = 0;
+    host.mountPackage({
+      manifest: {
+        manifest_version: "2.0.0",
+        extension_id: "example.async_revision",
+        display_name: "Async revision",
+        version: "1",
+        author: "test",
+        carrier_kind: "native_code_plugin",
+        facets: [cognitionMemoryProviderFacet.id],
+        permissions: {
+          read_blackboard_domains: ["D3_MEMORY_PROJECTION"],
+          propose_mutation_domains: ["D3_MEMORY_PROJECTION"],
+          max_audience_scope: "only_owner",
+          network_access: false
+        }
+      },
+      activate(scope) {
+        scope.contributeFacet(cognitionMemoryProviderFacet, {
+          retrieve: () => [],
+          async revise() {
+            providerCalls++;
+            throw new Error("provider rejected revision");
+          }
+        });
+      }
+    });
+    const core = new CognitionCore({ host });
+    const before = core.getSnapshot();
+    try {
+      const result = core.reviseBelief({ target_memory_id: "mem_async", relation: "contradicts" });
+      expect(result).toMatchObject({ accepted: false, reason: "MEMORY_REVISION_TARGET_UNCONFIRMED" });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(providerCalls).toBe(1);
+      expect(core.getSnapshot()).toEqual(before);
+    } finally {
+      core.stop();
+    }
+  });
+
+  it("propagates caller cancellation while waiting on a memory provider", async () => {
+    const host = new ExtensionCoreHost();
+    let providerSignal: AbortSignal | undefined;
+    let rejectRevision: ((reason: unknown) => void) | undefined;
+    host.mountPackage({
+      manifest: {
+        manifest_version: "2.0.0",
+        extension_id: "example.cancel_revision",
+        display_name: "Cancellable revision",
+        version: "1",
+        author: "test",
+        carrier_kind: "native_code_plugin",
+        facets: [cognitionMemoryProviderFacet.id],
+        permissions: {
+          read_blackboard_domains: ["D3_MEMORY_PROJECTION"],
+          propose_mutation_domains: ["D3_MEMORY_PROJECTION"],
+          max_audience_scope: "only_owner",
+          network_access: false
+        }
+      },
+      activate(scope) {
+        scope.contributeFacet(cognitionMemoryProviderFacet, {
+          retrieve: () => [],
+          revise(_input, signal) {
+            providerSignal = signal;
+            return new Promise<CognitionMemoryRevisionOutcome>((_resolve, reject) => { rejectRevision = reject; });
+          }
+        });
+      }
+    });
+    const core = new CognitionCore({ host });
+    const before = core.getSnapshot();
+    const controller = new AbortController();
+    const cancelReason = new DOMException("Cancelled by caller", "AbortError");
+    const settled = vi.fn();
+    try {
+      const pending = core.reviseBeliefAsync({ target_memory_id: "mem_cancelled", relation: "contradicts" }, controller.signal);
+      void pending.then(settled, settled);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(providerSignal?.aborted).toBe(false);
+
+      controller.abort(cancelReason);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(settled).toHaveBeenCalledExactlyOnceWith(cancelReason);
+      expect(providerSignal?.reason).toBe(cancelReason);
+      expect(core.getSnapshot()).toEqual(before);
+
+      rejectRevision?.(cancelReason);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(host.getPackage("example.cancel_revision")?.status).toBe("active");
+    } finally {
+      rejectRevision?.(cancelReason);
+      core.stop();
+    }
+  });
+
   it("restores saved continuous states only for explicitly mounted descriptors and clears them on unload", () => {
     const host = new ExtensionCoreHost();
     const clock = new VirtualClock({ targetInstance: "sandbox:import", wallNowMs: () => 1000 });
@@ -401,15 +541,28 @@ describe("@ai0/cognition-core universal cognitive sub-core", () => {
       based_on_memory_ids: ["ext_derived_1"],
       steps: [{ step_title: "Rollout" }]
     });
+    core.taskWorker.startTask({
+      task_id: "task_independent_rollout",
+      goal: "Roll out on a separate cluster",
+      source_event_id: "evt_1",
+      principal: "owner_verified",
+      audience_scope: "only_owner",
+      capability_risk: "low_read_and_scoped_write",
+      based_on_memory_ids: ["ext_unconfirmed"],
+      steps: [{ step_title: "Rollout" }]
+    });
 
     const revOutcome = core.reviseBelief({
       target_memory_id: "ext_ep_1",
       relation: "contradicts",
       reason: "Canary failed healthcheck",
-      source_event_ids: ["evt_2"]
+      source_event_ids: ["evt_2"],
+      extra_invalidated_memory_ids: ["ext_unconfirmed"]
     });
     expect(revOutcome.accepted).toBe(true);
     expect(revOutcome.invalidated_memory_ids).toEqual(expect.arrayContaining(["ext_ep_1", "ext_derived_1"]));
-    expect(revOutcome.paused_task_ids).toContain("task_canary_rollout");
+    expect(revOutcome.invalidated_memory_ids).not.toContain("ext_unconfirmed");
+    expect(revOutcome.paused_task_ids).toEqual(["task_canary_rollout"]);
+    expect(core.getSnapshot().D4_COMMITMENTS_TASKS.active_tasks.task_independent_rollout?.status).toBe("running");
   });
 });

@@ -1,3 +1,5 @@
+import { listMarketCatalog } from "./plugin-market-catalog.js";
+import { normalizeAssetUrl, normalizeSlot, pluginAssetPath, readPluginAsset } from "./plugin-assets.js";
 import { createHash, randomUUID } from "node:crypto";
 import { mountCarrierProjections, passiveConsoleSlot, resolveEffectiveSkillProjections, type ConfiguredCarriers, type CarrierOrigin, type CarrierProjectors } from "./carrier-projections.js";
 import type { mcpCapabilities } from "./mcp-capabilities.js";
@@ -8,173 +10,22 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
+  readFileSync, rmSync,
   statSync,
   writeFileSync
 } from "node:fs";
-import { delimiter, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
-  Ai0ExtensionManifestSchema,
-  ExtensionMarketEntrySchema,
-  type Ai0ExtensionManifest,
-  type ConsoleUiSlotContribution,
-  type ExtensionMarketEntry,
-  type PluginConfigField,
+  Ai0ExtensionManifestSchema, type Ai0ExtensionManifest, type PluginConfigField,
   type PluginOrigin,
   type RuntimeConsolePage,
   type RuntimeConsoleUiSlot,
-  type RuntimePluginDescriptor,
+  type RuntimePluginDescriptor
 } from "@ai0/protocol";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("../../../", import.meta.url)));
-
-const CONTENT_TYPES: Readonly<Record<string, string>> = {
-  ".js": "text/javascript; charset=utf-8",
-  ".mjs": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".html": "text/html; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".map": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".webp": "image/webp",
-  ".woff2": "font/woff2",
-  ".wasm": "application/wasm"
-};
-
-export const BUILTIN_EXTENSION_MARKET_CATALOG: readonly ExtensionMarketEntry[] = Object.freeze([
-  ExtensionMarketEntrySchema.parse({
-    id: "community.organ.dream-journal",
-    displayName: "Dream Journal（梦境手记）",
-    version: "1.0.0",
-    author: "ai0-community",
-    description: "在 W3 睡眠反思期间将对话余温整理为诗意梦境片段并注入意识黑板第 9 槽位。",
-    facets: ["cognition.context_contributor"],
-    carrierKind: "native_code_plugin",
-    tags: ["sleep", "memory", "poetic"],
-    permissions: {
-      read_blackboard_domains: ["D1_WORKING_TURN", "D2_CONTINUOUS_STATES", "D3_MEMORY_PROJECTION"],
-      propose_mutation_domains: ["D3_MEMORY_PROJECTION"],
-      max_audience_scope: "only_owner",
-      network_access: false
-    },
-    configFields: []
-  }),
-  ExtensionMarketEntrySchema.parse({
-    id: "community.bridge.napcat-onebot",
-    displayName: "NapCat OneBot v11 消息桥接",
-    version: "1.2.0",
-    author: "ai0-ecosystem",
-    description: "零代码 Protocol v0 协议桥接扩展，快速对接 NapCat / Lagrange OneBot v11 接入 QQ 私聊与群聊。",
-    facets: ["channel.bridge","perception.ingress","expression.realizer","console.config_schema"],
-    carrierKind: "zero_code_protocol_bridge",
-    tags: ["qq", "onebot", "im", "bridge"],
-    permissions: {
-      read_blackboard_domains: ["D1_WORKING_TURN"],
-      propose_mutation_domains: [],
-      max_audience_scope: "group:default",
-      network_access: true
-    },
-    configFields: [
-      { key: "ws_endpoint", label: "OneBot WebSocket 地址", type: "string", default: "ws://127.0.0.1:3001", hint: "反向或正向 WS 端点" },
-      { key: "access_token", label: "鉴权 Token", type: "secret", default: "", hint: "对应 NapCat 配置的 access_token" },
-      { key: "auto_reply_at", label: "群聊仅响应 @ 提及", type: "bool", default: true, hint: "降低群聊噪声触发" },
-      { key: "rate_limit_rpm", label: "每分钟限频 (RPM)", type: "int", default: 12, min: 1, max: 60 }
-    ]
-  }),
-  ExtensionMarketEntrySchema.parse({
-    id: "community.organ.pomodoro-companion",
-    displayName: "番茄钟专注陪伴器官",
-    version: "1.1.0",
-    author: "ai0-ecosystem",
-    description: "在主人编码或学习专注周期结束时，结合 D2 疲劳度发出温和的休息提醒与小段复盘提议。",
-    facets: ["cognition.context_contributor"],
-    carrierKind: "declarative_blueprint_asset",
-    tags: ["focus", "pomodoro", "care"],
-    permissions: {
-      read_blackboard_domains: ["D2_CONTINUOUS_STATES", "D4_COMMITMENTS_TASKS"],
-      propose_mutation_domains: ["D4_COMMITMENTS_TASKS"],
-      max_audience_scope: "only_owner",
-      network_access: false
-    },
-    configFields: [
-      { key: "focus_minutes", label: "专注时长（分钟）", type: "int", default: 25, min: 10, max: 90 },
-      { key: "break_minutes", label: "休息时长（分钟）", type: "int", default: 5, min: 2, max: 30 },
-      { key: "gentle_tone", label: "提醒语气温柔度", type: "select", default: "warm", options: [{ value: "warm", label: "温柔鼓励" }, { value: "concise", label: "简短提醒" }, { value: "playful", label: "轻快调侃" }] },
-      { key: "auto_mute_during_flow", label: "深度心流期自动静音", type: "bool", default: true }
-    ]
-  }),
-  ExtensionMarketEntrySchema.parse({
-    id: "community.media.live2d-viseme-bridge",
-    displayName: "Live2D 三锚点口型表情桥",
-    version: "1.0.4",
-    author: "ai0-media-lab",
-    description: "将 W1 伴生情感标签与 TTS Viseme 流映射为 Live2D Cubism 参数与眼神先行微表情。",
-    facets: ["expression.media_transcoder"],
-    carrierKind: "zero_code_protocol_bridge",
-    tags: ["live2d", "avatar", "viseme", "embodiment"],
-    permissions: {
-      read_blackboard_domains: ["D2_CONTINUOUS_STATES"],
-      propose_mutation_domains: [],
-      max_audience_scope: "public_all",
-      network_access: false
-    },
-    configFields: [
-      { key: "osc_port", label: "VTubeStudio / OSC 端口", type: "int", default: 8001, min: 1024, max: 65535 },
-      { key: "eye_gaze_lead_ms", label: "视线先行提前量 (ms)", type: "int", default: 180, min: 0, max: 500 },
-      { key: "idle_blink_enabled", label: "待机微呼吸与眨眼", type: "bool", default: true }
-    ]
-  }),
-  ExtensionMarketEntrySchema.parse({
-    id: "community.organ.ambient-weather-diary",
-    displayName: "环境天气与节气感知包",
-    version: "1.0.2",
-    author: "ai0-community",
-    description: "将所在城市天气与日出日落节律转化为低噪声情境线索，让早晚问候贴合真实季节。",
-    facets: ["extension.asset_codec"],
-    carrierKind: "declarative_blueprint_asset",
-    tags: ["weather", "ambient", "ritual"],
-    permissions: {
-      read_blackboard_domains: ["D2_CONTINUOUS_STATES"],
-      propose_mutation_domains: [],
-      max_audience_scope: "only_owner",
-      network_access: true
-    },
-    configFields: [
-      { key: "city_name", label: "城市名称", type: "string", default: "Shanghai", hint: "用于查询公开天气预报" },
-      { key: "refresh_interval_min", label: "刷新间隔（分钟）", type: "int", default: 60, min: 15, max: 360 },
-      { key: "mention_rain_umbrella", label: "雨天主动提醒带伞", type: "bool", default: true }
-    ]
-  }),
-  ExtensionMarketEntrySchema.parse({
-    id: "community.action.web-search-bridge",
-    displayName: "联网检索与摘要工具桥",
-    version: "1.3.0",
-    author: "ai0-ecosystem",
-    description: "对接 SearXNG / Tavily / Brave 检索接口，向 W2 规划器提供标记为 untrusted_external 的只读网页摘要。",
-    facets: ["agent.tool_provider"],
-    carrierKind: "zero_code_protocol_bridge",
-    tags: ["search", "web", "mcp", "rag"],
-    permissions: {
-      read_blackboard_domains: ["D1_WORKING_TURN"],
-      propose_mutation_domains: [],
-      max_audience_scope: "only_owner",
-      network_access: true
-    },
-    configFields: [
-      { key: "engine", label: "检索引擎", type: "select", default: "searxng", options: [{ value: "searxng", label: "SearXNG（自托管）" }, { value: "tavily", label: "Tavily API" }, { value: "brave", label: "Brave Search" }] },
-      { key: "endpoint_url", label: "检索端点 URL", type: "string", default: "http://127.0.0.1:8888/search" },
-      { key: "api_key", label: "API Key（可选）", type: "secret", default: "" },
-      { key: "max_results", label: "最大返回条数", type: "int", default: 5, min: 1, max: 12 }
-    ]
-  })
-]);
 
 export interface DiscoveredPlugin {
   readonly carrier?: CarrierOrigin;
@@ -188,12 +39,6 @@ export interface DiscoveredPlugin {
   readonly missingAssets: string[];
   readonly uiSlots: readonly RuntimeConsoleUiSlot[];
   readonly enabled: boolean;
-}
-
-export interface PluginAssetPayload {
-  readonly content: Buffer;
-  readonly contentType: string;
-  readonly filePath: string;
 }
 
 export interface PluginLoaderOptions {
@@ -213,10 +58,6 @@ export interface InstallExternalPluginInput {
   registryUrl?: string;
 }
 
-function stripLeadingRelative(input: string): string {
-  return input.replace(/^\.\/+/, "").replace(/^\/+/, "");
-}
-
 function sanitizePluginDirSlug(id: string): string {
   const cleaned = id
     .trim()
@@ -228,36 +69,6 @@ function sanitizePluginDirSlug(id: string): string {
     throw new Error("非法的扩展目录名称");
   }
   return cleaned;
-}
-
-function normalizeAssetUrl(extensionId: string, assetPath?: string): string | undefined {
-  if (!assetPath) return undefined;
-  const cleaned = stripLeadingRelative(assetPath);
-  if (!cleaned || cleaned.includes("..")) return undefined;
-  const encodedSegments = cleaned
-    .split("/")
-    .filter(Boolean)
-    .map((segment) => encodeURIComponent(segment))
-    .join("/");
-  return `/api/plugins/${encodeURIComponent(extensionId)}/assets/${encodedSegments}`;
-}
-
-function normalizeSlot(
-  extensionId: string,
-  slot: ConsoleUiSlotContribution
-): RuntimeConsoleUiSlot {
-  const entryModuleUrl = normalizeAssetUrl(extensionId, slot.entry_module);
-  const styleSheetUrls = slot.style_sheets
-    ?.map((item) => normalizeAssetUrl(extensionId, item))
-    .filter((item): item is string => Boolean(item));
-  const iframeSrcUrl = normalizeAssetUrl(extensionId, slot.iframe_src);
-
-  return {
-    ...slot,
-    ...(entryModuleUrl ? { entry_module_url: entryModuleUrl } : {}),
-    ...(styleSheetUrls && styleSheetUrls.length > 0 ? { style_sheet_urls: styleSheetUrls } : {}),
-    ...(iframeSrcUrl ? { iframe_src_url: iframeSrcUrl } : {})
-  };
 }
 
 export function buildDefaultPluginConfig(fields?: readonly PluginConfigField[]): Record<string, unknown> {
@@ -277,10 +88,6 @@ export function buildDefaultPluginConfig(fields?: readonly PluginConfigField[]):
     }
   }
   return defaults;
-}
-
-function parseManifest(raw: unknown): Ai0ExtensionManifest {
-  return Ai0ExtensionManifestSchema.parse(raw);
 }
 
 function collectPluginCandidateDirs(root: string): string[] {
@@ -317,7 +124,8 @@ export class RuntimePluginLoader {
   readonly userPluginsDir: string;
 
   private revisionValue = 0;
-  private readonly forcedReloadTokens = new Map<string, number>();
+  private allHostsGeneration = 0;
+  private readonly hostGenerations = new WeakMap<ExtensionCoreHost, Map<string, number>>();
   private readonly scopes = new Map<ExtensionCoreHost, Map<string, { generation: string; dispose(): Promise<void> }>>();
   private readonly configurations = new WeakMap<ExtensionCoreHost, Map<string, { rev: number; config: Readonly<Record<string, unknown>> }>>();
   private readonly errors = new WeakMap<ExtensionCoreHost, Map<string, string>>();
@@ -326,9 +134,9 @@ export class RuntimePluginLoader {
 
   generation(host: ExtensionCoreHost, id: string) {
     const plugin = this.getPlugin(id);
-    const forced = this.forcedReloadTokens.get(id) ?? 0;
+    const forced = this.hostGenerations.get(host)?.get(id) ?? 0;
     return plugin?.enabled
-      ? `${plugin.generation}.${this.configurations.get(host)?.get(id)?.rev ?? 0}.${forced}`
+      ? `${plugin.generation}.${this.configurations.get(host)?.get(id)?.rev ?? 0}.${this.allHostsGeneration}.${forced}`
       : undefined;
   }
 
@@ -363,14 +171,15 @@ export class RuntimePluginLoader {
     return current + 1;
   }
 
-  forceReload(id?: string): void {
-    if (id) {
-      this.forcedReloadTokens.set(id, (this.forcedReloadTokens.get(id) ?? 0) + 1);
+  forceReload(): void;
+  forceReload(id: string, host: ExtensionCoreHost): void;
+  forceReload(id?: string, host?: ExtensionCoreHost): void {
+    if (host && id) {
+      const generations = this.hostGenerations.get(host) ?? new Map<string, number>();
+      generations.set(id, (generations.get(id) ?? 0) + 1);
+      this.hostGenerations.set(host, generations);
     } else {
-      for (const plugin of this.discovered.values()) {
-        const extId = plugin.manifest.extension_id;
-        this.forcedReloadTokens.set(extId, (this.forcedReloadTokens.get(extId) ?? 0) + 1);
-      }
+      this.allHostsGeneration++;
     }
     this.revisionValue++;
   }
@@ -422,7 +231,7 @@ export class RuntimePluginLoader {
         try {
           const parsedJson = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>;
 
-          const manifest = parseManifest(parsedJson);
+          const manifest = Ai0ExtensionManifestSchema.parse(parsedJson);
           const missingAssets: string[] = [];
           const uiSlots = (manifest.console_contributions?.ui_slots ?? []).flatMap(slot => {
             const entry = ["contribution_module", "web_stage_module"].includes(slot.widget_type) ? slot.entry_module :
@@ -432,7 +241,7 @@ export class RuntimePluginLoader {
               return [];
             }
             const missing = [entry, ...(slot.style_sheets ?? [])].filter((path): path is string => !!path)
-              .filter(path => !this.assetPath(pluginDir, path));
+              .filter(path => !pluginAssetPath(pluginDir, path));
             missingAssets.push(...missing);
             return missing.length ? [] : [normalizeSlot(manifest.extension_id, slot)];
           });
@@ -440,13 +249,13 @@ export class RuntimePluginLoader {
           const moduleUrls = new Set(uiSlots.flatMap(slot =>
             slot.widget_type === "contribution_module" && slot.entry_module_url ? [slot.entry_module_url] : []));
           for (const path of modulePaths) {
-            if (this.assetPath(pluginDir, path)) moduleUrls.add(normalizeAssetUrl(manifest.extension_id, path)!);
+            if (pluginAssetPath(pluginDir, path)) moduleUrls.add(normalizeAssetUrl(manifest.extension_id, path)!);
             else missingAssets.push(path);
           }
           const pages: RuntimeConsolePage[] = [];
           for (const page of manifest.console_contributions?.pages ?? []) {
             const files = [page.entry_module, ...(page.style_sheets ?? [])];
-            const missing = files.filter(file => !this.assetPath(pluginDir, file));
+            const missing = files.filter(file => !pluginAssetPath(pluginDir, file));
             if (missing.length) { missingAssets.push(...missing); continue; }
             pages.push({ path: page.path, title: page.title, aliases: page.aliases, channel_id: page.channel_id,
               navigation: page.navigation, entry_module_url: normalizeAssetUrl(manifest.extension_id, page.entry_module),
@@ -460,9 +269,9 @@ export class RuntimePluginLoader {
           const pageAssets = (manifest.console_contributions?.pages ?? []).flatMap(page => [page.entry_module, ...(page.style_sheets ?? [])]);
           if (manifest.extension_id === "ai0.console" || manifest.extension_id.startsWith("carrier:") || this.discovered.has(manifest.extension_id)) continue;
           const enabled = overrides?.get(manifest.extension_id) ?? (parsedJson.default_enabled !== false);
-          const signature = JSON.stringify([pluginDir, parsedJson, enabled, [...pageAssets, ...modulePaths].map(file => { const path = this.assetPath(pluginDir, file); return path ? statSync(path).mtimeMs : null; }), manifest.entry && this.assetPath(pluginDir, manifest.entry) ? statSync(this.assetPath(pluginDir, manifest.entry)!).mtimeMs : null, missingAssets, uiSlots.flatMap(slot =>
+          const signature = JSON.stringify([pluginDir, parsedJson, enabled, [...pageAssets, ...modulePaths].map(file => { const path = pluginAssetPath(pluginDir, file); return path ? statSync(path).mtimeMs : null; }), manifest.entry && pluginAssetPath(pluginDir, manifest.entry) ? statSync(pluginAssetPath(pluginDir, manifest.entry)!).mtimeMs : null, missingAssets, uiSlots.flatMap(slot =>
             [slot.entry_module, slot.iframe_src, ...(slot.style_sheets ?? [])].filter((path): path is string => !!path)
-              .map(path => statSync(this.assetPath(pluginDir, path)!).mtimeMs))]);
+              .map(path => statSync(pluginAssetPath(pluginDir, path)!).mtimeMs))]);
           const old = previous.get(manifest.extension_id);
           const generation = old?.signature === signature ? old.generation : randomUUID();
           this.discovered.set(manifest.extension_id, {
@@ -511,40 +320,8 @@ export class RuntimePluginLoader {
     if (previous.size !== this.discovered.size || this.listPlugins().some(p => previous.get(p.manifest.extension_id)?.generation !== p.generation)) this.revisionValue++;
   }
 
-  async listMarketCatalog(customRegistryUrl?: string): Promise<ExtensionMarketEntry[]> {
-    const installedMap = new Map(this.listPlugins().map((p) => [p.manifest.extension_id, p]));
-    const entries: ExtensionMarketEntry[] = [...BUILTIN_EXTENSION_MARKET_CATALOG];
-
-    if (customRegistryUrl && /^https?:\/\//iu.test(customRegistryUrl.trim())) {
-      try {
-        const res = await fetch(customRegistryUrl.trim(), { signal: AbortSignal.timeout(8000) });
-        if (res.ok) {
-          const json = (await res.json()) as unknown;
-          const rawList = Array.isArray(json)
-            ? json
-            : json && typeof json === "object" && Array.isArray((json as Record<string, unknown>).extensions)
-              ? ((json as Record<string, unknown>).extensions as unknown[])
-              : [];
-          for (const item of rawList) {
-            const parsed = ExtensionMarketEntrySchema.safeParse(item);
-            if (parsed.success && !entries.some((e) => e.id === parsed.data.id)) {
-              entries.push(parsed.data);
-            }
-          }
-        }
-      } catch {
-        // Gracefully ignore unreachable custom registry URLs
-      }
-    }
-
-    return entries.map((entry) => {
-      const existing = installedMap.get(entry.id);
-      return {
-        ...entry,
-        installed: Boolean(existing),
-        builtin: existing?.origin === "builtin"
-      };
-    });
+  listMarketCatalog(customRegistryUrl?: string) {
+    return listMarketCatalog(this.discovered, customRegistryUrl);
   }
 
   async installExternalPlugin(input: InstallExternalPluginInput): Promise<DiscoveredPlugin> {
@@ -562,7 +339,7 @@ export class RuntimePluginLoader {
         throw new Error("目标目录缺少标准清单文件 ai0.extension.json");
       }
       const rawJson = JSON.parse(readFileSync(manifestFile, "utf8")) as Record<string, unknown>;
-      const manifest = parseManifest(rawJson);
+      const manifest = Ai0ExtensionManifestSchema.parse(rawJson);
       if (manifest.extension_id === "ai0.console") {
         throw new Error("禁止覆盖内置控制台标识");
       }
@@ -578,7 +355,7 @@ export class RuntimePluginLoader {
       if (!input.manifest || typeof input.manifest !== "object") {
         throw new Error("请提供合法的 ai0.extension.json 清单对象");
       }
-      const manifest = parseManifest(input.manifest);
+      const manifest = Ai0ExtensionManifestSchema.parse(input.manifest);
       if (manifest.extension_id === "ai0.console") {
         throw new Error("禁止覆盖内置控制台标识");
       }
@@ -650,7 +427,7 @@ export class RuntimePluginLoader {
     }
     rmSync(plugin.rootDir, { recursive: true, force: true });
     this.discovered.delete(extensionId);
-    this.forcedReloadTokens.delete(extensionId);
+    for (const host of this.scopes.keys()) this.hostGenerations.get(host)?.delete(extensionId);
     this.revisionValue++;
   }
 
@@ -723,37 +500,8 @@ export class RuntimePluginLoader {
     return plugin ? this.toDescriptor(plugin, enabledOverrides, host) : undefined;
   }
 
-  readPluginAsset(extensionId: string, requestedRelativePath: string): PluginAssetPayload | undefined {
-    const plugin = this.discovered.get(extensionId);
-    if (!plugin || plugin.carrier) return undefined;
-    const targetPath = this.assetPath(plugin.rootDir, requestedRelativePath);
-    if (!targetPath) return undefined;
-    const contentType = CONTENT_TYPES[extname(targetPath).toLowerCase()] ?? "application/octet-stream";
-    return {
-      content: readFileSync(targetPath),
-      contentType,
-      filePath: targetPath
-    };
-  }
-
-  private assetPath(rootDir: string, requestedRelativePath: string): string | undefined {
-    const normalized = stripLeadingRelative(requestedRelativePath).replaceAll("\\", "/");
-    if (!normalized || normalized.includes("\0") || normalized.includes("..")) return undefined;
-
-    const allowedRoot = resolve(rootDir, "dist");
-    const targetPath = normalized.startsWith("dist/")
-      ? resolve(rootDir, normalized)
-      : resolve(allowedRoot, normalized);
-    const rel = relative(allowedRoot, targetPath);
-    if (!rel || rel.startsWith("..") || isAbsolute(rel)) return undefined;
-    if (!existsSync(targetPath)) return undefined;
-
-    const physicalRoot = resolve(realpathSync(rootDir), "dist");
-    const physical = relative(physicalRoot, realpathSync(targetPath));
-    if (physical.startsWith("..") || isAbsolute(physical)) return undefined;
-    const info = statSync(targetPath);
-    if (!info.isFile()) return undefined;
-    return targetPath;
+  readPluginAsset(extensionId: string, requestedRelativePath: string) {
+    return readPluginAsset(this.getPlugin(extensionId), requestedRelativePath);
   }
 
   async mountIntoHost(host: ExtensionCoreHost, composition: ExtensionComposition, policy: {
@@ -780,7 +528,7 @@ export class RuntimePluginLoader {
       const fiber = composition.mount(manifest.extension_id, async scope => {
         let definition: ExtensionPackageDefinition | undefined;
         if (manifest.entry) {
-          const entry = this.assetPath(plugin.rootDir, manifest.entry);
+          const entry = pluginAssetPath(plugin.rootDir, manifest.entry);
           if (!entry) throw new Error("Missing entry " + manifest.entry);
           const url = pathToFileURL(entry);
           url.searchParams.set("generation", generation);

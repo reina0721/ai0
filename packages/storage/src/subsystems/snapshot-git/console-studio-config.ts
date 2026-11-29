@@ -1,7 +1,7 @@
-import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
-import { ThemeColorPresetSchema } from "@ai0/protocol";
+import { atomicWriteJson } from "./atomic-file.js";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 import { z } from "zod";
 
 export const RolePresetIdSchema = z.string().min(1);
@@ -89,22 +89,6 @@ export const PromptBrickConfigSchema = z.object({
 });
 export type PromptBrickConfig = z.infer<typeof PromptBrickConfigSchema>;
 
-export const ModelProviderEntrySchema = z.object({
-  id: z.string().min(1),
-  category: z.enum(["llm", "embedding", "reranker", "tts", "stt", "lora"]),
-  vendor: z.string().min(1),
-  name: z.string().min(1),
-  baseUrl: z.string().default(""),
-  apiKeyMasked: z.string().default(""),
-  modelId: z.string().min(1),
-  temperature: z.number().min(0).max(2).default(0.75),
-  maxTokens: z.number().int().min(64).max(128000).default(2048),
-  enabled: z.boolean().default(true),
-  lastLatencyMs: z.number().int().nonnegative().default(0),
-  status: z.enum(["ready", "configured", "untested", "error"]).default("untested")
-});
-export type ModelProviderEntry = z.infer<typeof ModelProviderEntrySchema>;
-
 export const PlatformChannelEntrySchema = z.object({
   id: z.string().min(1),
   kind: z.enum(["webchat", "desktop", "qq_onebot", "wechat", "feishu", "telegram", "discord", "livestream", "live2d"]),
@@ -123,39 +107,6 @@ export const PlatformChannelEntrySchema = z.object({
 });
 export type PlatformChannelEntry = z.infer<typeof PlatformChannelEntrySchema>;
 
-export const SceneProfileEntrySchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
-  description: z.string().default(""),
-  roleArchetype: RolePresetIdSchema,
-  llmProviderId: z.string().min(1),
-  knowledgeBaseIds: z.array(z.string()).default([]),
-  enabledPlugins: z.array(z.string()).default(["*"]),
-  socialMaskEnabled: z.boolean().default(false),
-  socialMaskDampingPct: z.number().int().min(0).max(100).default(70),
-  tokenBudgetPreset: z.number().int().min(600).max(6000).default(2200)
-});
-export type SceneProfileEntry = z.infer<typeof SceneProfileEntrySchema>;
-
-export const CustomSessionRuleSchema = z.object({
-  id: z.string().min(1),
-  umo: z.string().min(1),
-  label: z.string().min(1),
-  platform: z.string().min(1),
-  audienceScope: z.enum(["only_owner", "fixed_group", "public_all"]),
-  profileId: z.string().min(1),
-  triggerAt: z.boolean().default(true),
-  triggerNickname: z.boolean().default(true),
-  triggerKeywords: z.array(z.string()).default([]),
-  proactiveReplyRatePct: z.number().int().min(0).max(100).default(15),
-  continuousWindowSec: z.number().int().min(0).max(600).default(60),
-  opportunityExpireSec: z.number().int().min(5).max(300).default(45),
-  rateLimitPerMin: z.number().int().min(1).max(120).default(12),
-  allowExternalTools: z.boolean().default(true),
-  enabled: z.boolean().default(true)
-});
-export type CustomSessionRule = z.infer<typeof CustomSessionRuleSchema>;
-
 export const GrowthProposalSchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
@@ -173,7 +124,7 @@ export const SubAgentEntrySchema = z.object({
   name: z.string().min(1),
   icon: z.string().default("🤖"),
   specialty: z.string(),
-  modelProviderId: z.string(),
+  modelInstanceId: z.string(),
   systemPrompt: z.string(),
   executionMode: z.enum(["service_executor", "agent_tool_loop"]).default("service_executor"),
   skillIds: z.array(z.string().min(1)).default([]),
@@ -195,6 +146,7 @@ export const CoWorkTaskEntrySchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
   subAgentId: z.string(),
+  completionRequirement: z.enum(["text", "knowledge_search"]).optional(),
   status: z.enum(["queued", "running", "waiting_approval", "completed", "paused"]),
   currentStep: z.number().int().min(0).max(8),
   totalSteps: z.number().int().default(8),
@@ -212,13 +164,16 @@ export type CoWorkTaskEntry = z.infer<typeof CoWorkTaskEntrySchema>;
 export function taskExecutionApprovalDigest(task: CoWorkTaskEntry, agent: SubAgentEntry): string | undefined {
   if (!agent.enabled || task.subAgentId !== agent.id) return undefined;
   if (agent.executionMode === "agent_tool_loop") {
-    if (agent.allowedTools.length === 0) return undefined;
+    if (!task.completionRequirement) return undefined;
     const approved = [
       task.id,
       task.title,
       agent.id,
       "agent_tool_loop",
-      agent.modelProviderId,
+      agent.modelInstanceId,
+      task.completionRequirement,
+      agent.executor ?? null,
+      task.approvedExecutor ?? null,
       [...new Set(agent.allowedTools)].sort(),
       [...new Set(agent.skillIds)].sort()
     ];
@@ -234,6 +189,7 @@ export function taskExecutionApprovalDigest(task: CoWorkTaskEntry, agent: SubAge
     ref.name,
     ref.version,
     ref.provider,
+    ...(task.completionRequirement ? [task.completionRequirement] : []),
     [...new Set(agent.allowedTools)].sort()
   ];
   return createHash("sha256").update(JSON.stringify(approved)).digest("hex");
@@ -268,7 +224,7 @@ export const ScheduledPromiseEntrySchema = z.object({
 export type ScheduledPromiseEntry = z.infer<typeof ScheduledPromiseEntrySchema>;
 
 export const InstanceConsoleStudioConfigSchema = z.object({
-  version: z.number().int().default(2),
+  version: z.literal(2),
   onboardingCompleted: z.boolean().default(false),
   agentStudio: z.object({
     displayName: z.string().min(1),
@@ -326,30 +282,7 @@ export const InstanceConsoleStudioConfigSchema = z.object({
       })
     )
   }),
-  providers: z.array(ModelProviderEntrySchema),
-  computeRouting: z.object({
-    W1_fast_dialogue: z.object({ primaryId: z.string(), fallbackId: z.string(), label: z.string() }),
-    W2_agency_planner: z.object({ primaryId: z.string(), fallbackId: z.string(), label: z.string() }),
-    W3_background_consolidation: z.object({ primaryId: z.string(), fallbackId: z.string(), label: z.string() }),
-    W4_multimodal: z.object({ primaryId: z.string(), fallbackId: z.string(), label: z.string() }),
-    L0_policy_guard: z.object({ primaryId: z.string(), fallbackId: z.string(), label: z.string() })
-  }),
-  computeBudgetPolicy: z.object({
-    dailyTokenBudget: z.number().int().min(10000).max(10000000).default(300000),
-    usedTokensToday: z.number().int().nonnegative().default(0),
-    fallbackThresholdPct: z.number().int().min(5).max(50).default(25),
-    emergencyReservePct: z.number().int().min(1).max(15).default(5),
-    autoDowngradeEnabled: z.boolean().default(true)
-  }),
   platforms: z.array(PlatformChannelEntrySchema),
-  attentionPolicy: z.object({
-    focusHysteresisMs: z.number().int().min(500).max(30000).default(4000),
-    neverBroadcastAll: z.boolean().default(true),
-    retractDraftAwareness: z.boolean().default(true),
-    habituationDecayRate: z.number().min(0.01).max(1).default(0.18)
-  }),
-  profiles: z.array(SceneProfileEntrySchema),
-  customRules: z.array(CustomSessionRuleSchema),
   evolution: z.object({
     consolidationFirewall: z.object({
       level0Only: z.boolean().default(true),
@@ -376,14 +309,6 @@ export const InstanceConsoleStudioConfigSchema = z.object({
       })
     ),
     growthProposals: z.array(GrowthProposalSchema)
-  }),
-  ragSettings: z.object({
-    chunkSize: z.number().int().min(100).max(2000).default(500),
-    chunkOverlap: z.number().int().min(0).max(500).default(80),
-    topK: z.number().int().min(1).max(20).default(4),
-    denseWeight: z.number().min(0).max(1).default(0.65),
-    bm25Weight: z.number().min(0).max(1).default(0.35),
-    uncertaintyThreshold: z.number().min(0).max(1).default(0.38)
   }),
   agency: z.object({
     subAgents: z.array(SubAgentEntrySchema),
@@ -458,16 +383,7 @@ export const InstanceConsoleStudioConfigSchema = z.object({
       })
     )
   }),
-  systemSettings: z.object({
-    auth2faEnabled: z.boolean().default(false),
-    proxyUrl: z.string().default(""),
-    codeSandboxEnabled: z.boolean().default(true),
-    breakReminderMinutes: z.number().int().min(30).max(180).default(180),
-    safetyContactInfo: z.string().default(""),
-    appearance: z.enum(["light", "dark"]).default("light"),
-    accentTheme: ThemeColorPresetSchema.default("astral-blue")
-  })
-});
+}).strict();
 
 export type InstanceConsoleStudioConfig = z.infer<typeof InstanceConsoleStudioConfigSchema>;
 
@@ -475,7 +391,6 @@ export function createDefaultConsoleStudioConfig(
   displayName = "Agent",
   onboardingCompleted = false
 ): InstanceConsoleStudioConfig {
-  const unbound = { primaryId: "", fallbackId: "", label: "" };
   return InstanceConsoleStudioConfigSchema.parse({
     version: 2,
     onboardingCompleted,
@@ -493,21 +408,7 @@ export function createDefaultConsoleStudioConfig(
       scheduleAnchors: [],
       referenceBooks: []
     },
-    providers: [],
     platforms: [],
-    profiles: [],
-    customRules: [],
-    computeRouting: {
-      W1_fast_dialogue: unbound,
-      W2_agency_planner: unbound,
-      W3_background_consolidation: unbound,
-      W4_multimodal: unbound,
-      L0_policy_guard: unbound
-    },
-    computeBudgetPolicy: {},
-    attentionPolicy: {},
-    ragSettings: {},
-    systemSettings: {},
     evolution: { consolidationFirewall: {}, curiositySources: [], consolidationJournal: [], growthProposals: [] },
     agency: { subAgents: [], activeTasks: [], scheduledPromises: [] },
     ecosystem: { plugins: [], commands: [], mcpServers: [], skills: [], ecaFlows: [] }
@@ -537,19 +438,12 @@ export function writeConsoleStudioConfig(
   instanceDirPath: string,
   config: InstanceConsoleStudioConfig
 ): InstanceConsoleStudioConfig {
-  const validated = InstanceConsoleStudioConfigSchema.parse({ ...config, version: 2 });
+  const validated = InstanceConsoleStudioConfigSchema.parse(config);
   const filePath = getConsoleStudioConfigPath(instanceDirPath);
-  mkdirSync(dirname(filePath), { recursive: true });
   for (const brick of validated.agentStudio.promptBricks) {
     brick.provenance ??= "studio";
   }
-  const temporary = filePath + "." + randomUUID() + ".tmp";
-  try {
-    writeFileSync(temporary, JSON.stringify(validated, null, 2) + "\n", { flag: "wx" });
-    renameSync(temporary, filePath);
-  } finally {
-    rmSync(temporary, { force: true });
-  }
+  atomicWriteJson(filePath, validated);
   return validated;
 }
 
@@ -646,5 +540,3 @@ export function compileStudioPrompt(
     bricks: renderedBricks
   };
 }
-
-export const compileStudioPromptPreview = compileStudioPrompt;

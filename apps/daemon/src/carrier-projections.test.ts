@@ -8,10 +8,12 @@ import { bindActuatorDelivery, RealizerVocabularyNegotiator } from "@ai0/express
 import { McpServerConfigSchema, type CarrierProjection } from "@ai0/protocol";
 import { agentToolProviderFacet, agentContextContributorFacet, agentSkillManualFacet, cognitionContextContributorFacet,
   cognitionSleepOrganFacet, consoleUiSlotFacet, expressionIntentDecoratorFacet, ExtensionComposition, ExtensionCoreHost } from "@ai0/sdk";
-import { importUserSkillMarkdown, listAgentSkills, setAgentSkillEnabled } from "@ai0/storage";
+import { importUserSkillMarkdown, listAgentSkills, setAgentSkillEnabled, upsertMcpServerConfig } from "@ai0/storage";
 import { RuntimePluginLoader } from "./plugin-loader.js";
 import { probeMcpServer, withCurrentMcpDiscovery } from "./mcp-probe.js";
 import { captionAudit, captionService } from "./test-support/caption-audit.js";
+import { createStandaloneCliAgent, parseAgentCliArgs } from "./agent-cli.js";
+import { createDefaultDaemonRuntime, createUnifiedDaemonHttpApp } from "./index.js";
 
 const intent = { intent: "communicate" as const, intentId: "reply", correlationEventId: "turn",
   utterance: "OK", deliveryConstraints: { audienceScope: "only_owner" as const } };
@@ -111,10 +113,17 @@ it("uses MCP tool discovery, calls, static resource reads and live resource chan
       'const write = body => process.stdout.write(JSON.stringify({jsonrpc:"2.0",...body})+"\\n"); let revision=1;',
       'const tools=[{name:"measure",description:"Measure text",inputSchema:{type:"object",properties:{text:{type:"string"}},required:["text"]}},',
       '{name:"highlight",inputSchema:{type:"object"},outputSchema:{type:"object"}}];',
+      'const resources=[{name:"Timeline",uri:"caption://timeline"},{name:"Archive",uri:"caption://archive"}];',
       'createInterface({input:process.stdin}).on("line", line => { const {id,method,params} = JSON.parse(line);',
       'appendFileSync(process.argv[2], method+"\\n"); if(id===undefined) return; let result={};',
-      'if (method==="initialize") result={protocolVersion:params.protocolVersion,serverInfo:{name:"captions",version:"1"},capabilities:{...(process.argv[3]?{}:{tools:{}}),resources:{subscribe:true}}};',
-      'if (method==="tools/list") result={tools};',
+      'if (method==="initialize") result={protocolVersion:params.protocolVersion,serverInfo:{name:"captions",version:"1"},capabilities:{...(process.argv[3]==="resource-only"?{}:{tools:{}}),resources:{subscribe:true}}};',
+      'if (method==="tools/list" || method==="resources/list") {',
+      '  const cursor = params?.cursor; const resource = method==="resources/list";',
+      '  const expectedCursor = resource ? "resource cursor % 📚" : "";',
+      '  if(cursor!==undefined && cursor!==expectedCursor) return write({id,error:{code:-32602,message:"cursor changed"}});',
+      '  if(resource && cursor!==undefined && process.argv[3]==="fail") return write({id,error:{code:-32002,message:"page unavailable"}});',
+      '  result={[resource?"resources":"tools"]:[(resource?resources:tools)[cursor===undefined?0:1]], ...(cursor===undefined?{nextCursor:expectedCursor}:{})};',
+      '}',
       'if (method==="tools/call") result=params.name==="highlight"?{content:[],structuredContent:{intent_id:params.arguments.intent_id,chunk_seq:params.arguments.chunk_seq,status:"rendered"}}:{content:[{type:"text",text:String(params.arguments.text.length)}]};',
       'if (method==="resources/read") result={contents:[{uri:params.uri,text:"revision "+revision}]};',
       'if (method==="resources/read" && params.uri==="caption://offline") return write({id,error:{code:-32002,message:"offline"}});',
@@ -130,11 +139,71 @@ it("uses MCP tool discovery, calls, static resource reads and live resource chan
         route("resource:caption://offline", "cognition.context_contributor")] });
     const probe = await probeMcpServer(server);
     expect(probe.ok, probe.detail).toBe(true);
+    expect(probe.tools.map(({ name }) => name)).toEqual(["measure", "highlight"]);
+    expect(probe.resources.map(({ uri }) => uri)).toEqual(["caption://timeline", "caption://archive"]);
     server.status = "connected"; server.discoveredTools = probe.tools;
     const resourceOnly = { ...server, args: [...server.args, "resource-only"] };
     expect(withCurrentMcpDiscovery(resourceOnly, server)).toMatchObject({ status: "untested", discoveredTools: [] });
     const resourceProbe = await probeMcpServer(resourceOnly);
-    expect(resourceProbe).toMatchObject({ ok: true, tools: [] });
+    expect(resourceProbe).toMatchObject({ ok: true, tools: [], resources: probe.resources });
+    const failingServer = { ...server, args: [...server.args, "fail"] };
+    expect(await probeMcpServer(failingServer)).toMatchObject({
+      ok: false, tools: [], resources: [], error: expect.stringContaining("page unavailable")
+    });
+    const daemon = createDefaultDaemonRuntime({ instanceDir: join(root, "captions.agent"),
+      builtinPluginsDir: join(root, "empty"), ownerMasterToken: "caption-fixture-token" });
+    try {
+      const app = createUnifiedDaemonHttpApp(daemon);
+      upsertMcpServerConfig(daemon.hostDir, { ...server, status: "untested", discoveredTools: [] });
+      const runProbe = () => app.request("/api/admin/v1/extensions/mcp/editor/probe", {
+        method: "POST", headers: { "x-ai0-owner-token": daemon.ownerMasterToken }
+      });
+      const result = await runProbe();
+      expect(result.status).toBe(200);
+      expect(await result.json()).toMatchObject({
+        status: "connected", tools: probe.tools, resources: probe.resources, server: { discoveredTools: probe.tools }
+      });
+      upsertMcpServerConfig(daemon.hostDir, { ...failingServer, status: "connected", discoveredTools: probe.tools });
+      expect(await (await runProbe()).json()).toMatchObject({
+        status: "error", tools: [], resources: [], server: { status: "error", discoveredTools: probe.tools }
+      });
+    } finally {
+      daemon.close();
+    }
+
+    for (const spec of [server, failingServer]) {
+      const configPath = join(root, "mcp.json");
+      writeFileSync(configPath, JSON.stringify({ mcpServers: { captions: { command: spec.command, args: spec.args } } }));
+      const listTool = "mcp.list_servers_and_tools";
+      const { runtime, host } = await createStandaloneCliAgent(
+        parseAgentCliArgs(["--workspace", root, "--mcp-config", configPath]),
+        { adapter: {
+          capabilities: { tools: true, structuredOutput: false },
+          async *model({ rounds, tools }) {
+            if (!rounds.length) {
+              expect(tools.some(item => item.name === listTool)).toBe(true);
+              yield { kind: "tool", id: "list", name: listTool, input: {} };
+            }
+            yield { kind: "finish" };
+          }
+        } }
+      );
+      try {
+        const result = await runtime.ingest({ text: "List the local caption tools and resources." }, new AbortController().signal);
+        const listed = result.cycles.at(-1)!.action.rounds[0]!.receipts[0]!.result;
+        if (spec === server) {
+          expect(listed).toMatchObject({ status: "verified", value: { servers: [{
+            tools: [{ name: "measure" }, { name: "highlight" }],
+            resources: probe.resources
+          }] } });
+        } else {
+          expect(listed).toEqual({ status: "failed", error: expect.stringContaining("page unavailable") });
+        }
+      } finally {
+        host.setPackageEnabled("builtin.mcp-bridge", false);
+        runtime.stop();
+      }
+    }
     const requests = () => readFileSync(journal, "utf8").trim().split("\n");
     const count = requests().length;
     const host = new ExtensionCoreHost();

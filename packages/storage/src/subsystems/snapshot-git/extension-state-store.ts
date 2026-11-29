@@ -1,6 +1,6 @@
-import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { atomicWriteJson } from "./atomic-file.js";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 import {
   ExtensionsStateJsonSchema,
@@ -13,17 +13,6 @@ import {
 
 export function getExtensionsStateFilePath(instanceDirPath: string): string {
   return join(resolve(instanceDirPath), "config", "extensions_state.json");
-}
-
-function atomicWriteJson(filePath: string, payload: unknown): void {
-  mkdirSync(dirname(filePath), { recursive: true });
-  const tempPath = `${filePath}.${randomUUID()}.tmp`;
-  try {
-    writeFileSync(tempPath, `${JSON.stringify(payload, null, 2)}\n`, { flag: "wx", encoding: "utf8" });
-    renameSync(tempPath, filePath);
-  } finally {
-    rmSync(tempPath, { force: true });
-  }
 }
 
 export function readExtensionsState(instanceDirPath: string): ExtensionsStateJson {

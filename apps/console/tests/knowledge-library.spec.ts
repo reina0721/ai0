@@ -1,9 +1,33 @@
 import { expect, test } from "./console-preferences.js";
+import type { InstanceProfileAndCapabilitiesConfig } from "@ai0/protocol";
+
+const withTwoProfiles = test.extend<{ extraProfile: string }>({
+  extraProfile: async ({ request }, use) => {
+    const { ownerToken } = await (await request.get("/api/studio/bootstrap?mode=live")).json();
+    const headers = { "x-ai0-owner-token": ownerToken };
+    const path = "/api/admin/v1/config/profiles?target_instance=live";
+    const original = await (await request.get(path, { headers })).json() as InstanceProfileAndCapabilitiesConfig;
+    const extraProfile = "维修班配置";
+    const configured = await request.put(path, { headers, data: {
+      ...original,
+      profiles: [...original.profiles, { id: "knowledge-fixture-profile", name: extraProfile }]
+    } });
+    expect(configured.ok()).toBe(true);
+    try {
+      await use(extraProfile);
+    } finally {
+      const current = await (await request.get(path, { headers })).json() as InstanceProfileAndCapabilitiesConfig;
+      await request.put(path, { headers, data: {
+        ...current, profiles: current.profiles.filter((profile) => profile.id !== "knowledge-fixture-profile")
+      } });
+    }
+  }
+});
 
 test("imports a source, inspects its location, searches it and mounts it from the directory", async ({
   page, consolePreferences
 }, testInfo) => {
-  await consolePreferences.set({ appearance: "light", soulTheme: "astral-blue" });
+  await consolePreferences.set({ appearance: "light", accentTheme: "astral-blue" });
   await page.goto("/capabilities/knowledge");
   const library = page.locator("[data-rag-page]");
   await expect(library.getByRole("heading", { name: "知识库", exact: true })).toBeVisible();
@@ -112,10 +136,10 @@ test("imports a source, inspects its location, searches it and mounts it from th
   await expect(chat.locator("summary").filter({ hasText: "光轴.md" }).last()).toBeVisible();
 });
 
-test("shows mounted empty libraries, group scope, duplicate imports and failed replacements", async ({
-  page, consolePreferences
+withTwoProfiles("shows mounted empty libraries, group scope, duplicate imports and failed replacements", async ({
+  page, consolePreferences, extraProfile
 }, testInfo) => {
-  await consolePreferences.set({ soulTheme: "astral-blue" });
+  await consolePreferences.set({ accentTheme: "astral-blue" });
   await page.goto("/capabilities/knowledge");
   const library = page.locator("[data-rag-page]");
   const button = (name: string) => library.getByRole("button", { name, exact: true });
@@ -132,8 +156,9 @@ test("shows mounted empty libraries, group scope, duplicate imports and failed r
   const profiles = library.getByRole("switch");
   await profiles.nth(0).click();
   await expect(profiles.nth(0)).toBeChecked();
-  await profiles.nth(1).click();
-  await expect(profiles.nth(1)).toBeChecked();
+  const extra = library.getByRole("switch", { name: extraProfile, exact: true });
+  await extra.click();
+  await expect(extra).toBeChecked();
   await button("知识库目录").click();
   const row = library
     .locator("[data-pack-id]")

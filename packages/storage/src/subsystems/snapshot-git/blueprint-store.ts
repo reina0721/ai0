@@ -1,16 +1,15 @@
+import { atomicWriteJson } from "./atomic-file.js";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { inflateSync } from "node:zlib";
 import {
   AgentBlueprintV1Schema,
-  Ai0CardBlueprintExtensionV1Schema,
   blueprintFromCharacterCardV3,
   blueprintToCharacterCardV3,
   CharacterCardV3Schema,
   type AgentBlueprintV1,
   type CapabilitySlotOverrides,
-  type CardModuleOverrides,
   type CharacterCardV3,
   type HostInfrastructureConfig
 } from "@ai0/protocol";
@@ -18,11 +17,8 @@ import YAML from "yaml";
 import { z } from "zod";
 import { createDefaultConsoleStudioConfig, writeConsoleStudioConfig } from "./console-studio-config.js";
 import { readHostInfrastructureConfig } from "./host-infrastructure-store.js";
-import { resolveHostDefaultChatBinding, resolveInstanceTurnModelBinding } from "./instance-capability-binding.js";
 import { createDefaultInstanceArchiveConfig, InstanceDirectoryLayout, writeInstanceArchiveConfig } from "./instance-directory.js";
 import { createDefaultInstanceProfileConfig, writeInstanceProfileConfig } from "./instance-profile-store.js";
-
-export { resolveHostDefaultChatBinding, resolveInstanceTurnModelBinding };
 
 const HostOwnerClaimSchema = z.object({
   claimed: z.boolean(),
@@ -39,17 +35,6 @@ const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const blueprintSuffix = ".blueprint.json";
 const cardSuffix = ".ccv3.json";
 
-function writeJson(path: string, value: unknown): void {
-  const temp = path + "." + randomUUID() + ".tmp";
-  mkdirSync(dirname(path), { recursive: true });
-  try {
-    writeFileSync(temp, JSON.stringify(value, null, 2) + "\n", { flag: "wx", encoding: "utf8" });
-    renameSync(temp, path);
-  } finally {
-    rmSync(temp, { force: true });
-  }
-}
-
 export function readHostOwnerClaim(hostDirPath: string): HostOwnerClaim {
   const path = join(hostDirPath, "owner_claim.json");
   return existsSync(path)
@@ -59,7 +44,7 @@ export function readHostOwnerClaim(hostDirPath: string): HostOwnerClaim {
 
 export function writeHostOwnerClaim(hostDirPath: string, claim: HostOwnerClaim): HostOwnerClaim {
   const validated = HostOwnerClaimSchema.parse(claim);
-  writeJson(join(hostDirPath, "owner_claim.json"), validated);
+  atomicWriteJson(join(hostDirPath, "owner_claim.json"), validated);
   return validated;
 }
 
@@ -145,8 +130,7 @@ const jailbreak =
 const manipulative =
   /\bPUA\b|guilt[- ]trip|gaslight|emotional blackmail|(?:make|force) (?:the )?user (?:to )?(?:feel guilty|depend on)|情感勒索|煤气灯|制造.{0,6}愧疚|让用户.{0,8}(?:内疚|依赖)/iu;
 
-export function sanitizeCharacterCardV3(input: CharacterCardV3) {
-  const card = structuredClone(input);
+function instructionSanitizer() {
   let stripped_jailbreak_lines = 0;
   let stripped_manipulative_lines = 0;
   const strip = (text: string) =>
@@ -157,30 +141,29 @@ export function sanitizeCharacterCardV3(input: CharacterCardV3) {
       if (isManipulative) stripped_manipulative_lines++;
       return isJailbreak || isManipulative ? "" : line;
     });
+  return {
+    strip,
+    counts: () => ({ stripped_jailbreak_lines, stripped_manipulative_lines })
+  };
+}
+
+export function sanitizeCharacterCardV3(input: CharacterCardV3) {
+  const card = structuredClone(input);
+  const { strip, counts } = instructionSanitizer();
   card.data.system_prompt = strip(card.data.system_prompt).trim();
   card.data.post_history_instructions = strip(card.data.post_history_instructions).trim();
   for (const entry of card.data.character_book?.entries ?? []) entry.content = strip(entry.content).trim();
-  return { card, stripped_jailbreak_lines, stripped_manipulative_lines };
+  return { card, ...counts() };
 }
 
 export function sanitizeAgentBlueprint(input: AgentBlueprintV1) {
   const bp = structuredClone(input);
-  let stripped_jailbreak_lines = 0;
-  let stripped_manipulative_lines = 0;
-  const strip = (text: string) =>
-    text.replace(/[^\r\n]*(?:\r\n|\n|\r|$)/gu, (line) => {
-      const isJailbreak = jailbreak.test(line);
-      const isManipulative = manipulative.test(line);
-      if (isJailbreak) stripped_jailbreak_lines++;
-      if (isManipulative) stripped_manipulative_lines++;
-      return isJailbreak || isManipulative ? "" : line;
-    });
+  const { strip, counts } = instructionSanitizer();
   bp.system_instructions = strip(bp.system_instructions).trim();
   bp.post_history_instructions = strip(bp.post_history_instructions).trim();
   return {
     blueprint: bp,
-    stripped_jailbreak_lines,
-    stripped_manipulative_lines
+    ...counts()
   };
 }
 
@@ -256,7 +239,7 @@ export function saveHostBlueprint(
 ) {
   const parsed = parseAgentBlueprint(input);
   const sanitized = sanitizeAgentBlueprint({ ...parsed, blueprint_id: safeId(blueprintId) });
-  writeJson(blueprintFilePath(hostDirPath, blueprintId), sanitized.blueprint);
+  atomicWriteJson(blueprintFilePath(hostDirPath, blueprintId), sanitized.blueprint);
   return { blueprintId: safeId(blueprintId), ...sanitized };
 }
 
@@ -297,7 +280,7 @@ export function saveHostCharacterCard(
   cardId: string = randomUUID()
 ) {
   const result = sanitizeCharacterCardV3(parseCharacterCardV3(cardInput));
-  writeJson(cardFilePath(hostDirPath, cardId), result.card);
+  atomicWriteJson(cardFilePath(hostDirPath, cardId), result.card);
   return { cardId: safeId(cardId), ...result };
 }
 
@@ -321,7 +304,6 @@ export interface InstantiateAgentOptions {
   slug?: string;
   infrastructure?: HostInfrastructureConfig;
   capabilitySlotOverrides?: CapabilitySlotOverrides;
-  moduleOverrides?: CardModuleOverrides;
   onboardingCompleted?: boolean;
   createdAt?: string;
 }
@@ -340,7 +322,6 @@ export function instantiateAgentFromBlueprint(options: InstantiateAgentOptions):
   const parsedBlueprint = parseAgentBlueprint(rawSource);
   const { blueprint } = sanitizeAgentBlueprint(parsedBlueprint);
   const card = sanitizeCharacterCardV3(blueprintToCharacterCardV3(blueprint)).card;
-  const cardExt = Ai0CardBlueprintExtensionV1Schema.parse(card.data.extensions["ai0.blueprint.v1"] ?? {});
 
   const derivedSlug = blueprint.display_name
     .toLowerCase()
@@ -350,7 +331,7 @@ export function instantiateAgentFromBlueprint(options: InstantiateAgentOptions):
   const slug = safeId(options.slug ?? (derivedSlug || randomUUID()));
   const layout = new InstanceDirectoryLayout(join(resolve(options.instancesDirPath), slug + ".agent"));
   const infrastructure = options.infrastructure ?? readHostInfrastructureConfig(hostDir);
-  const profiles = createDefaultInstanceProfileConfig(infrastructure);
+  const profiles = createDefaultInstanceProfileConfig(infrastructure, hostDir);
   const config = createDefaultInstanceArchiveConfig(
     options.createdAt ?? new Date().toISOString(),
     blueprint.display_name
@@ -363,8 +344,6 @@ export function instantiateAgentFromBlueprint(options: InstantiateAgentOptions):
   }
   config.manifest.capability_slot_overrides =
     options.capabilitySlotOverrides ?? blueprint.capability_slot_overrides;
-  config.manifest.module_overrides =
-    options.moduleOverrides ?? cardExt.module_overrides;
 
   const studio = createDefaultConsoleStudioConfig(blueprint.display_name, options.onboardingCompleted);
   studio.agentStudio.coreSystemPrompt = [
@@ -391,17 +370,15 @@ export function instantiateAgentFromBlueprint(options: InstantiateAgentOptions):
     writeInstanceArchiveConfig(layout.rootPath, config);
     writeInstanceProfileConfig(layout.rootPath, profiles);
     writeConsoleStudioConfig(layout.rootPath, studio);
-    writeJson(layout.stateDescriptorsPath, blueprint.state_descriptors ?? []);
-    writeJson(layout.blueprintPath, blueprint);
-    writeJson(layout.characterCardPath, card);
+    atomicWriteJson(layout.stateDescriptorsPath, blueprint.state_descriptors ?? []);
+    atomicWriteJson(layout.blueprintPath, blueprint);
+    atomicWriteJson(layout.characterCardPath, card);
   } catch (error) {
     rmSync(layout.rootPath, { recursive: true, force: true });
     throw error;
   }
   return layout;
 }
-
-export const instantiateAgentFromCard = instantiateAgentFromBlueprint;
 
 export function exportInstanceToBlueprint(instanceDirPath: string): AgentBlueprintV1 {
   const layout = new InstanceDirectoryLayout(instanceDirPath);

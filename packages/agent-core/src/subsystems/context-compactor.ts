@@ -1,26 +1,25 @@
-import { createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { sortFacetsByPriority, type ExtensionHostView } from "@ai0/extension-core";
 import type {
   AgentContextCompactionResult,
   AgentRound,
+  AgentToolDefinition,
   AgentToolResult,
+  AgentToolScope,
+  ArtifactOffloadEntry,
   AudienceScope
 } from "@ai0/protocol";
+import { sameAgentToolScope } from "@ai0/protocol";
 import { agentContextCompactorFacet } from "./facets.js";
 
-export interface ArtifactOffloadEntry {
-  readonly artifactId: string;
-  readonly callId: string;
-  readonly toolName: string;
-  readonly byteLength: number;
-  readonly fullContent: string;
-  readonly previewText: string;
-}
+export type { ArtifactOffloadEntry } from "@ai0/protocol";
 
 export interface ArtifactOffloadStorePort {
-  saveArtifact(entry: ArtifactOffloadEntry): void;
+  saveArtifact(entry: ArtifactOffloadEntry): void | boolean;
   getArtifact(artifactId: string): ArtifactOffloadEntry | undefined;
+  hasArtifact(artifactId: string, scope?: AgentToolScope): boolean;
   listArtifacts(): readonly ArtifactOffloadEntry[];
+  hasArtifactsForScope(scope: AgentToolScope): boolean;
 }
 
 export class InMemoryArtifactOffloadStore implements ArtifactOffloadStorePort {
@@ -35,8 +34,17 @@ export class InMemoryArtifactOffloadStore implements ArtifactOffloadStorePort {
     return found ? structuredClone(found) : undefined;
   }
 
+  hasArtifact(artifactId: string, scope?: AgentToolScope): boolean {
+    const found = this.items.get(artifactId);
+    return found !== undefined && (scope ? Boolean(found.scope && sameAgentToolScope(found.scope, scope)) : !found.scope);
+  }
+
   listArtifacts(): readonly ArtifactOffloadEntry[] {
     return [...this.items.values()].map((item) => structuredClone(item));
+  }
+
+  hasArtifactsForScope(scope: AgentToolScope): boolean {
+    return [...this.items.values()].some(entry => entry.scope && sameAgentToolScope(entry.scope, scope));
   }
 }
 
@@ -44,6 +52,61 @@ export interface ToolOutputOffloadOptions {
   readonly maxInlineChars?: number;
   readonly headPreviewChars?: number;
   readonly tailPreviewChars?: number;
+}
+
+export const ARTIFACT_READER = "agent.read_tool_result";
+
+export function createArtifactReader(store: ArtifactOffloadStorePort): AgentToolDefinition {
+  return {
+    name: ARTIFACT_READER,
+    description: "Read the next page of a tool result from this session, starting with an artifact ID and then the returned cursor.",
+    capabilityRisk: "read_only_safe",
+    inputSchema: {
+      jsonSchema: {
+        type: "object",
+        required: ["artifactId"],
+        properties: { artifactId: { type: "string" }, cursor: { type: "string" } },
+        additionalProperties: false
+      },
+      parse(input) {
+        if (!input || typeof input !== "object" || !("artifactId" in input) || typeof input.artifactId !== "string" ||
+          !/^art_[a-f0-9-]{36}$/u.test(input.artifactId)) throw new TypeError("Invalid artifact ID");
+        const cursor = "cursor" in input ? input.cursor : undefined;
+        if (cursor !== undefined && (typeof cursor !== "string" || cursor.length > 128)) throw new TypeError("Invalid artifact cursor");
+        return { artifactId: input.artifactId, cursor };
+      }
+    },
+    resultSchema: { jsonSchema: { type: "object" }, parse: value => value },
+    execute(call, signal, context) {
+      signal.throwIfAborted();
+      const { artifactId, cursor } = call.input as { artifactId: string; cursor?: string };
+      const entry = context?.scope ? store.getArtifact(artifactId) : undefined;
+      if (!entry?.scope || !context?.scope || !sameAgentToolScope(entry.scope, context.scope)) {
+        return { status: "failed", error: "TOOL_RESULT_NOT_AVAILABLE" };
+      }
+      const bytes = Buffer.from(entry.fullContent, "utf8");
+      const boundary = (offset: number) => offset === bytes.length || (bytes[offset]! & 0xc0) !== 0x80;
+      const encode = (offset: number) => Buffer.from(`${artifactId}:${offset}`).toString("base64url");
+      const decoded = cursor === undefined ? undefined : Buffer.from(cursor, "base64url").toString("utf8");
+      const start = decoded === undefined ? 0 : Number(decoded.slice(artifactId.length + 1));
+      if (!Number.isSafeInteger(start) || start < 0 || start >= bytes.length || !boundary(start) ||
+        (cursor !== undefined && encode(start) !== cursor)) {
+        return { status: "failed", error: "INVALID_TOOL_RESULT_CURSOR" };
+      }
+      let end = Math.min(start + 2048, bytes.length);
+      while (!boundary(end)) end--;
+      return {
+        status: "verified",
+        value: { content: bytes.toString("utf8", start, end), nextCursor: end < bytes.length ? encode(end) : null },
+        artifactRefId: entry.artifactId,
+        resultTaint: entry.taint,
+        ...(entry.provenanceRefs ? { provenanceRefs: structuredClone({
+          memoryIds: [...entry.provenanceRefs.memoryIds], eventIds: [...entry.provenanceRefs.eventIds]
+        }) } : {})
+      };
+    },
+    project: value => value
+  };
 }
 
 /**
@@ -56,12 +119,13 @@ export function offloadOversizedToolProjection(
   toolName: string,
   projected: AgentToolResult,
   store: ArtifactOffloadStorePort,
-  options: ToolOutputOffloadOptions = {}
+  options: ToolOutputOffloadOptions = {},
+  metadata: Pick<ArtifactOffloadEntry, "runId" | "scope" | "taint" | "provenanceRefs"> = {}
 ): { projected: AgentToolResult; offloaded?: ArtifactOffloadEntry } {
   if (projected.status === "failed") return { projected };
   const maxInlineChars = options.maxInlineChars ?? 16_384;
   const serialized = typeof projected.value === "string" ? projected.value : JSON.stringify(projected.value);
-  if (serialized.length <= maxInlineChars) {
+  if (serialized === undefined || serialized.length <= maxInlineChars) {
     return { projected };
   }
 
@@ -70,8 +134,7 @@ export function offloadOversizedToolProjection(
   const head = serialized.slice(0, headChars);
   const tail = serialized.slice(Math.max(headChars, serialized.length - tailChars));
   const omitted = Math.max(0, serialized.length - head.length - tail.length);
-  const hash = createHash("sha256").update(serialized).digest("hex").slice(0, 12);
-  const artifactId = `art_${callId}_${hash}`;
+  const artifactId = `art_${randomUUID()}`;
   const previewText = `${head}\n... [${omitted} chars offloaded to ${artifactId}] ...\n${tail}`;
   const byteLength = Buffer.byteLength(serialized, "utf8");
 
@@ -81,13 +144,17 @@ export function offloadOversizedToolProjection(
     toolName,
     byteLength,
     fullContent: serialized,
-    previewText
+    previewText,
+    ...metadata
   };
-  store.saveArtifact(entry);
+  if (store.saveArtifact(entry) === false) {
+    return { projected: { status: "unverified", value: { execution: "returned", projection: "revoked" } } };
+  }
 
   return {
     projected: {
-      status: projected.status,
+      ...projected,
+      artifactRefId: artifactId,
       value: {
         type: "artifact_ref",
         artifactId,

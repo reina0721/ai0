@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   AgentToolCallSchema,
   AgentToolResultSchema,
+  type AgentContextProvenanceStamp,
   type AgentModelAdapter,
   type AgentModelEvent,
   type AgentOutputProfile,
@@ -12,6 +13,7 @@ import {
   type AgentToolAdvertisement,
   type AgentToolCall,
   type AgentToolDefinition,
+  type AgentToolExecutionContext,
   type AgentToolResult,
   type AgentTurnReport,
   type ApprovalResumeDecision,
@@ -53,12 +55,15 @@ export interface KernelDispatchedTool {
   lease?(): { signal: AbortSignal; dispose(): void };
   checkApproval?(call: AgentToolCall, step: number): ToolPreExecutionCheckResult | Promise<ToolPreExecutionCheckResult>;
   isConcurrencySafe?(): boolean;
+  executionContext?(callId: string): AgentToolExecutionContext;
+  projectResult?(result: AgentToolResult, context: AgentToolExecutionContext): AgentToolResult;
 }
 
 export interface KernelStepCompilation {
   request: PreparedAgentRequest;
   bound: ReadonlyMap<string, KernelDispatchedTool>;
   canSend(): boolean;
+  onModelRequest?(): void;
   compactedRounds?: readonly AgentRound[];
   compactedRoundCount?: number;
 }
@@ -67,6 +72,7 @@ export interface KernelStepCompiler {
   selectModel(direct: AgentModelAdapter | undefined): KernelSelectedModel;
   compile(options: {
     stepId: string;
+    runId: string;
     step: number;
     signal: AbortSignal;
     inputs: readonly AgentPromptInput[];
@@ -77,6 +83,8 @@ export interface KernelStepCompiler {
     projections?: AgentStepManifest["projections"];
     model: KernelSelectedModel;
     disableTools?: boolean;
+    resumingToolCalls?: boolean;
+    priorContextProvenance?: AgentContextProvenanceStamp;
   }): Promise<KernelStepCompilation>;
 }
 
@@ -162,7 +170,8 @@ async function readRound(
   request: PreparedAgentRequest,
   retry: { remaining: number; irreversible: boolean },
   canSend: () => boolean,
-  signal: AbortSignal
+  signal: AbortSignal,
+  onModelRequest?: () => void
 ) {
   const requireModel = () => {
     signal.throwIfAborted();
@@ -198,7 +207,10 @@ async function readRound(
       let started = false;
       for (;;) {
         const event = await abortable(() => {
-          if (!started) requireRequest();
+          if (!started) {
+            requireRequest();
+            onModelRequest?.();
+          }
           started = true;
           return stream.next();
         }, signal);
@@ -263,28 +275,30 @@ export async function invokeBoundTool(
   live: () => boolean,
   combined: AbortSignal,
   signal: AbortSignal,
-  audience: AudienceScope = "only_owner"
+  audience: AudienceScope = "only_owner",
+  tool?: KernelDispatchedTool
 ) {
   if (!live() || call.name !== definition.name) return failure("Tool permission or generation expired");
   let started = false;
+  const context = tool?.executionContext?.(call.id) ?? { audience, callId: call.id };
   try {
     const input = definition.inputSchema.parse(structuredClone(call.input));
     const raw = await abortable(() => {
       if (!live()) throw new Error("Tool permission or generation expired");
       started = true;
-      return definition.execute({ ...call, input }, combined, { audience });
+      return definition.execute({ ...call, input }, combined, context);
     }, combined);
     if (!live()) return unknownOutcome();
     const result = AgentToolResultSchema.parse(raw);
     if (result.status === "failed") return sameReceipt(result);
     const value = structuredClone(definition.resultSchema.parse(result.value));
     if (!live()) return unknownOutcome();
-    const canonical: AgentToolResult = { status: result.status, value };
+    const canonical: AgentToolResult = { ...result, value };
     try {
-      const material = definition.project(structuredClone(value));
+      const material = definition.project(structuredClone(value), context);
       if (!live()) throw new Error("Tool no longer visible");
-      const projected: AgentToolResult = { status: result.status, value: JSON.parse(JSON.stringify(material)) };
-      return { canonical, projected };
+      const projected: AgentToolResult = { ...result, value: JSON.parse(JSON.stringify(material)) };
+      return { canonical, projected: tool?.projectResult?.(projected, context) ?? projected };
     } catch {
       return {
         canonical,
@@ -328,7 +342,8 @@ async function dispatchTool(
       bound.live,
       lease ? AbortSignal.any([signal, lease.signal]) : signal,
       signal,
-      options.audience
+      options.audience,
+      bound
     );
   } finally {
     lease?.dispose();
@@ -440,6 +455,7 @@ async function executeAgentLoop(
       if (stepCompiler) {
         return stepCompiler.compile({
           stepId: `${runId}/${step}`,
+          runId,
           step,
           inputs,
           signal,
@@ -449,7 +465,9 @@ async function executeAgentLoop(
           rounds: projectedRounds,
           projections: options.projections,
           contextBudgetChars: options.contextBudgetChars,
-          disableTools: disableToolsForFinalConvergence
+          disableTools: disableToolsForFinalConvergence,
+          resumingToolCalls: pendingStepResume !== undefined,
+          priorContextProvenance: steps.at(-1)?.contextProvenance
         });
       }
       const request = assembleKernelStep({
@@ -508,7 +526,7 @@ async function executeAgentLoop(
     } else {
       const lease = model.lease?.();
       const stepSignal = lease ? AbortSignal.any([signal, lease.signal]) : signal;
-      const roundOut = await readRound(options, runId, step, model, request, retry, canSend, stepSignal).finally(() =>
+      const roundOut = await readRound(options, runId, step, model, request, retry, canSend, stepSignal, compiled.onModelRequest).finally(() =>
         lease?.dispose()
       );
       text = roundOut.text;

@@ -5,7 +5,7 @@ const settingsPath = "/api/admin/v1/system/settings";
 const rootSelector = "[data-console-root]";
 const initialPreferences: ConsolePreferences = {
   appearance: "light",
-  soulTheme: "sakura-pink",
+  accentTheme: "sakura-pink",
   navRailMode: "expanded",
   inspectorView: "trace"
 };
@@ -35,13 +35,13 @@ test("shared controls persist without presentation parameters and remain read-on
   await selectPreference(page, "运行检视类型", "沙盒 A/B 对照");
   expect((await finalWrite).ok()).toBe(true);
   expect(await consolePreferences.read()).toEqual({
-    appearance: "dark", soulTheme: "astral-blue", navRailMode: "dual", inspectorView: "sandbox-diff"
+    appearance: "dark", accentTheme: "astral-blue", navRailMode: "dual", inspectorView: "sandbox-diff"
   });
   await expect(page).toHaveURL(/\/system\/security$/u);
 
   await page.reload();
   await expect(root).toHaveAttribute("data-appearance", "dark");
-  await expect(root).toHaveAttribute("data-soul-theme", "astral-blue");
+  await expect(root).toHaveAttribute("data-accent-theme", "astral-blue");
   await expect(root).toHaveAttribute("data-nav-rail-mode", "dual");
   await expect(root).toHaveAttribute("data-inspector-mode", "mini");
 
@@ -55,10 +55,10 @@ test("shared controls persist without presentation parameters and remain read-on
     const sandboxRoot = sandbox.locator(rootSelector);
     await expect(sandboxRoot).toHaveAttribute("data-sovereignty-mode", "sandbox");
     await expect(sandboxRoot).toHaveAttribute("data-appearance", "dark");
-    await expect(sandboxRoot).toHaveAttribute("data-soul-theme", "astral-blue");
+    await expect(sandboxRoot).toHaveAttribute("data-accent-theme", "astral-blue");
     await expect(sandboxRoot).toHaveAttribute("data-nav-rail-mode", "dual");
     await expect(sandbox.locator('[data-set-appearance="light"]')).toBeDisabled();
-    for (const name of ["主题色", "导航栏布局", "运行检视类型", "Soul 配色"]) {
+    for (const name of ["主题色", "导航栏布局", "运行检视类型", "主题配色"]) {
       await expect(sandbox.getByRole("combobox", { name, exact: true })).toBeDisabled();
     }
     await expect(sandbox.getByRole("button", { name: "切换浅色或深色外观" })).toBeDisabled();

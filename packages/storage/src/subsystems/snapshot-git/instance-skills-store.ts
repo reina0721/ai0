@@ -1,15 +1,10 @@
-import { randomUUID } from "node:crypto";
+import { atomicWriteText } from "./atomic-file.js";
 import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync
+  existsSync, readdirSync,
+  readFileSync, rmSync,
+  statSync
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
 
 import {
@@ -32,17 +27,6 @@ export function getInstanceSkillsDir(instanceDirPath: string): string {
 
 export function getInstanceSkillsStatePath(instanceDirPath: string): string {
   return join(resolve(instanceDirPath), "config", "skills_state.json");
-}
-
-function atomicWriteText(filePath: string, content: string): void {
-  mkdirSync(dirname(filePath), { recursive: true });
-  const tempPath = `${filePath}.${randomUUID()}.tmp`;
-  try {
-    writeFileSync(tempPath, content, { flag: "wx", encoding: "utf8" });
-    renameSync(tempPath, filePath);
-  } finally {
-    rmSync(tempPath, { force: true });
-  }
 }
 
 export function sanitizeSkillSlug(input: string): string {

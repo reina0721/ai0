@@ -79,7 +79,7 @@ describe("builtin.workspace-tools polymorphic workspace plugin", () => {
         },
         signal
       );
-      expect(edited.status).toBe("verified");
+      expect(edited.status, edited.status === "failed" ? edited.error : undefined).toBe("verified");
 
       const readBack = await byName.get("workspace.read_file")!.execute(
         { kind: "tool", id: "r1", name: "workspace.read_file", input: { path: "src/hello.ts", startLine: 1, endLine: 2 } },

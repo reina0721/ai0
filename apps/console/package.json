@@ -18,11 +18,13 @@
     "test:browser": "playwright test"
   },
   "dependencies": {
+    "@ai0/model-providers": "workspace:*",
     "@ai0/protocol": "workspace:*",
     "@ai0/sdk": "workspace:*",
     "@emotion/react": "11.14.0",
     "@emotion/styled": "11.14.1",
     "@mui/material": "9.5.0",
+    "@xterm/xterm": "6.0.0",
     "lucide-react": "1.77.0",
     "motion": "14.14.0",
     "react": "^19.3.1",

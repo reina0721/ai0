@@ -3,7 +3,7 @@ import { ExtensionCoreHost, type FacetPoint } from "@ai0/extension-core";
 import type { AgentToolDefinition, PreparedAgentRequest } from "@ai0/protocol";
 import {
   AgentCoreRuntime, agentContextContributorFacet, agentModelAdapterFacet,
-  agentToolProviderFacet, runAgentTurn, singleStepDriver
+  agentSkillManualFacet, agentToolProviderFacet, runAgentTurn, singleStepDriver
 } from "./index.js";
 
 function mount<T>(host: ExtensionCoreHost, id: string, point: FacetPoint<T>, value: T) {
@@ -74,6 +74,68 @@ it("binds tools and context anew at each step and exposes only the projected rec
   expect(JSON.stringify(second)).not.toContain("private payload");
   expect(second.messages.at(-1)).toEqual({ role: "tool", name: "measure", callId: "c1", result: { status: "verified", value: 15 } });
   expect(report.steps[0]?.stepId).not.toBe(report.steps[1]?.stepId);
+});
+it("reserves invocation-local tool names even when the host binding becomes unavailable", async () => {
+  const host = new ExtensionCoreHost();
+  const mountedExecution = vi.fn(tool().execute);
+  const hostExecution = vi.fn(() => ({ status: "verified" as const, value: "local receipt" }));
+  mount(host, "test.tools", agentToolProviderFacet, { tools: [{ ...tool(), execute: mountedExecution }] });
+  let isLive = true;
+  const report = await runAgentTurn({
+    inputs,
+    signal,
+    bindings: {
+      host,
+      hostTools: [{ definition: { ...tool(), execute: hostExecution }, isLive: () => isLive }],
+      allowsTool: () => true
+    },
+    async *model({ step, tools }) {
+      if (step === 0) {
+        expect(tools.map(({ name }) => name)).toEqual(["measure"]);
+      } else if (step === 1) {
+        expect(tools).toEqual([]);
+        yield { kind: "tool", id: "expired", name: "measure", input: "test" };
+        return;
+      } else {
+        return;
+      }
+      yield { kind: "tool", id: "active", name: "measure", input: "test" };
+    },
+    onLifecycleEvent(event) {
+      if (event.kind === "tool_execution_end" && event.call.id === "active") isLive = false;
+    }
+  });
+  expect(report.steps[0]?.tools[0]?.packageId).toBe("host.task");
+  expect(report.rounds[0]?.receipts[0]?.result).toEqual({ status: "verified", value: "local receipt" });
+  expect(report.rounds[1]?.receipts[0]?.result.status).toBe("failed");
+  expect(hostExecution).toHaveBeenCalledTimes(1);
+  expect(mountedExecution).not.toHaveBeenCalled();
+  expect(host.listFacets(agentToolProviderFacet).map((entry) => entry.packageId)).toEqual(["test.tools"]);
+});
+it.each(["manual", "audience"] as const)("does not let an invocation-local tool bypass %s grants", async (restriction) => {
+  const host = new ExtensionCoreHost();
+  const mountedExecution = vi.fn(tool().execute);
+  const hostExecution = vi.fn(tool().execute);
+  mount(host, "test.tools", agentToolProviderFacet, { tools: [{ ...tool(), execute: mountedExecution }] });
+  mount(host, "test.manual", agentSkillManualFacet, { id: "manual", instructions: "Use an approved tool.", allowedTools: [] });
+  const report = await runAgentTurn({
+    inputs,
+    signal,
+    bindings: {
+      host,
+      hostTools: [{ definition: { ...tool(), execute: hostExecution } }],
+      allowsTool: () => true,
+      audience: restriction === "audience" ? "public_all" : "only_owner",
+      manualPackageIds: restriction === "manual" ? ["test.manual"] : []
+    },
+    async *model({ step, tools }) {
+      expect(tools).toEqual([]);
+      if (step === 0) yield { kind: "tool", id: "disallowed", name: "measure", input: "test" };
+    }
+  });
+  expect(report.rounds[0]?.receipts[0]?.result.status).toBe("failed");
+  expect(hostExecution).not.toHaveBeenCalled();
+  expect(mountedExecution).not.toHaveBeenCalled();
 });
 it.each(["revocation", "hot replacement", "invalid argument", "hallucinated name"])("refuses dispatch after %s", async scenario => {
   const host = new ExtensionCoreHost();

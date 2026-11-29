@@ -50,7 +50,7 @@ export interface ArchivedDynamicContractRecord {
   readonly namespace: string;
   readonly name: string;
   readonly version: number;
-  readonly tier: DynamicContractTier;
+  readonly tier: DynamicContractTier | null;
   readonly description?: string;
   readonly jsonSchema: Readonly<Record<string, unknown>>;
   readonly schemaFingerprint: string;
@@ -62,7 +62,7 @@ export interface ArchivedDynamicContractRecord {
  * Prevents dangling historical events/checkpoints when all runtime holder plugins unload.
  */
 export interface ContractArchiveLedgerPort {
-  saveContract(record: ArchivedDynamicContractRecord): void;
+  saveContracts(records: readonly ArchivedDynamicContractRecord[]): void;
   getArchivedContract(id: string): ArchivedDynamicContractRecord | undefined;
   listArchivedContracts(kind?: DynamicContractKind): readonly ArchivedDynamicContractRecord[];
 }

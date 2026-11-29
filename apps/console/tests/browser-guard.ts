@@ -20,7 +20,7 @@ export async function workspaceGeometry(page: Page) {
     const root = document.querySelector("[data-console-root]")!;
     const bar = root.querySelector(".ai0-hybrid-top-bar")!;
     const main = root.querySelector("main")!;
-    const body = main.querySelector(".ai0-main-scrollable-body")!;
+    const body = main.querySelector(".ai0-main-scrollable-body, .ai0-chat-viewport") ?? main;
     return {
       document: document.documentElement.scrollWidth - innerWidth,
       topBar: bar.scrollWidth - bar.clientWidth,

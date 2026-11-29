@@ -1,83 +1,30 @@
+import { findOwnershipViolations } from "./architecture/ownership.mjs";
+import {
+  checkModelMetadataGraph,
+  isModelSdkSpecifier,
+  modelProvidersImportViolation,
+  modelProvidersManifestViolations
+} from "./architecture/model-providers-boundaries.mjs";
+import {
+  HEADLESS_CORES,
+  INTERNAL_ALLOWLIST,
+  SHARED_LIBRARY_DEPENDENCIES,
+  PLUGIN_ALLOWED_INTERNAL_DEPENDENCIES,
+  AGENT_DOMAIN_TERMS,
+  HOST_CONSOLE_FORBIDDEN_PLUGIN_DEPS,
+  DEPENDENCY_SECTIONS,
+  SOURCE_EXTENSIONS,
+  WALK_IGNORED_DIRECTORIES,
+  DESIGN_SYSTEM_DIRECTORIES,
+  HEADLESS_FORBIDDEN_DEPENDENCIES
+} from "./architecture/package-policy.mjs";
+import { stripComments, executableCodeOnly, moduleSpecifiers, facetDeclarations } from "./architecture/source-scanner.mjs";
 import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-
-const HEADLESS_CORES = ["agent-core", "agent-runtime", "perception-core", "expression-core", "cognition-core", "extension-core"];
-const INTERNAL_ALLOWLIST = {
-  protocol: [],
-  "extension-core": ["protocol"],
-  "agent-core": ["protocol", "extension-core"],
-  "perception-core": ["protocol", "extension-core"],
-  "expression-core": ["protocol", "extension-core"],
-  storage: ["protocol"],
-  sdk: ["protocol", "extension-core"],
-  "cognition-core": ["protocol", "extension-core", "agent-core"],
-  "agent-runtime": ["protocol", "extension-core", "agent-core", "perception-core", "cognition-core", "expression-core"],
-  gateway: ["protocol", "extension-core", "perception-core", "cognition-core", "expression-core", "storage"]
-};
-const WORKSPACE_PACKAGES = Object.keys(INTERNAL_ALLOWLIST);
-const PLUGIN_ALLOWED_INTERNAL_DEPENDENCIES = new Set(["@ai0/protocol", "@ai0/sdk"]);
-const AGENT_DOMAIN_TERMS = /D2_HOMEOSTASIS_AFFECT|SoulArchive|Lorebook|blush_level|user_eyes|local-persona-synthesizer/u;
-const HOST_CONSOLE_FORBIDDEN_PLUGIN_DEPS = [
-  "@assistant-ui/react",
-  "streamdown",
-  "@streamdown/",
-  "eventsource-parser",
-];
-const HOST_DAEMON_FORBIDDEN_PLUGIN_DEPS = ["ai"];
-const DEPENDENCY_SECTIONS = [
-  "dependencies",
-  "devDependencies",
-  "peerDependencies",
-  "optionalDependencies",
-];
-const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".mjs"]);
-const WALK_IGNORED_DIRECTORIES = new Set([
-  ".git",
-  ".pnpm-store",
-  ".turbo",
-  ".vite",
-  "build",
-  "coverage",
-  "dist",
-  "node_modules",
-  "out",
-]);
-const DESIGN_SYSTEM_DIRECTORIES = [
-  "tokens",
-  "primitives",
-  "shell",
-  "domain-visualizers",
-  "composites",
-];
-
-// Headless core code must stay independent of UI runtimes, browser/desktop renderers,
-// chat-platform SDKs, and Live2D/rendering SDKs. Prefix entries ending in "/"
-// intentionally cover their entire package namespace.
-const HEADLESS_FORBIDDEN_DEPENDENCIES = [
-  "react",
-  "react-dom",
-  "next",
-  "preact",
-  "solid-js",
-  "vue",
-  "nuxt",
-  "svelte",
-  "sveltekit",
-  "electron",
-  "discord.js",
-  "pixi.js",
-  "three",
-  "@angular/",
-  "@discordjs/",
-  "@live2d/",
-  "@pixi/",
-  "@sveltejs/",
-  "live2d",
-];
 
 const violations = [];
 
@@ -173,218 +120,39 @@ function isForbiddenHeadlessDependency(name) {
   });
 }
 
-// Removes comments while retaining quoted strings. This keeps module
-// specifiers available to the import scanner without treating commented-out
-// imports as live dependencies.
-function stripComments(source) {
-  let result = "";
-  let state = "code";
-  let escaped = false;
-
-  for (let index = 0; index < source.length; index += 1) {
-    const character = source[index];
-    const next = source[index + 1];
-
-    if (state === "line-comment") {
-      if (character === "\n" || character === "\r") {
-        state = "code";
-        result += character;
-      } else {
-        result += " ";
-      }
-      continue;
-    }
-
-    if (state === "block-comment") {
-      if (character === "*" && next === "/") {
-        result += "  ";
-        index += 1;
-        state = "code";
-      } else {
-        result += character === "\n" || character === "\r" ? character : " ";
-      }
-      continue;
-    }
-
-    if (state === "single-quote" || state === "double-quote" || state === "template") {
-      result += character;
-      if (escaped) {
-        escaped = false;
-      } else if (character === "\\") {
-        escaped = true;
-      } else if (
-        (state === "single-quote" && character === "'") ||
-        (state === "double-quote" && character === '"') ||
-        (state === "template" && character === "`")
-      ) {
-        state = "code";
-      }
-      continue;
-    }
-
-    if (character === "/" && next === "/") {
-      result += "  ";
-      index += 1;
-      state = "line-comment";
-    } else if (character === "/" && next === "*") {
-      result += "  ";
-      index += 1;
-      state = "block-comment";
-    } else {
-      result += character;
-      if (character === "'") state = "single-quote";
-      else if (character === '"') state = "double-quote";
-      else if (character === "`") state = "template";
-    }
-  }
-
-  return result;
-}
-
-// Masks comments and literal text while preserving executable template-literal
-// expressions. It is intentionally separate from stripComments(): import
-// scanning needs quoted module names, whereas call scanning must not mistake a
-// documentation string such as "Date.now()" for executable code.
-function executableCodeOnly(source) {
-  let result = "";
-  let state = "code";
-  let escaped = false;
-  const templateExpressionDepths = [];
-
-  const mask = (character) => (character === "\n" || character === "\r" ? character : " ");
-
-  for (let index = 0; index < source.length; index += 1) {
-    const character = source[index];
-    const next = source[index + 1];
-
-    if (state === "line-comment") {
-      if (character === "\n" || character === "\r") {
-        result += character;
-        state = "code";
-      } else {
-        result += " ";
-      }
-      continue;
-    }
-
-    if (state === "block-comment") {
-      if (character === "*" && next === "/") {
-        result += "  ";
-        index += 1;
-        state = "code";
-      } else {
-        result += mask(character);
-      }
-      continue;
-    }
-
-    if (state === "single-quote" || state === "double-quote") {
-      result += mask(character);
-      if (escaped) {
-        escaped = false;
-      } else if (character === "\\") {
-        escaped = true;
-      } else if (
-        (state === "single-quote" && character === "'") ||
-        (state === "double-quote" && character === '"')
-      ) {
-        state = "code";
-      }
-      continue;
-    }
-
-    if (state === "template") {
-      result += mask(character);
-      if (escaped) {
-        escaped = false;
-      } else if (character === "\\") {
-        escaped = true;
-      } else if (character === "$" && next === "{") {
-        result += " ";
-        index += 1;
-        templateExpressionDepths.push(1);
-        state = "code";
-      } else if (character === "`") {
-        state = "code";
-      }
-      continue;
-    }
-
-    if (character === "/" && next === "/") {
-      result += "  ";
-      index += 1;
-      state = "line-comment";
-    } else if (character === "/" && next === "*") {
-      result += "  ";
-      index += 1;
-      state = "block-comment";
-    } else if (character === "'") {
-      result += " ";
-      state = "single-quote";
-    } else if (character === '"') {
-      result += " ";
-      state = "double-quote";
-    } else if (character === "`") {
-      result += " ";
-      state = "template";
-    } else if (templateExpressionDepths.length > 0 && character === "{") {
-      templateExpressionDepths[templateExpressionDepths.length - 1] += 1;
-      result += character;
-    } else if (templateExpressionDepths.length > 0 && character === "}") {
-      const lastIndex = templateExpressionDepths.length - 1;
-      templateExpressionDepths[lastIndex] -= 1;
-      result += character;
-      if (templateExpressionDepths[lastIndex] === 0) {
-        templateExpressionDepths.pop();
-        state = "template";
-      }
-    } else {
-      result += character;
-    }
-  }
-
-  return result;
-}
-
-function moduleSpecifiers(source) {
-  const withoutComments = stripComments(source);
-  const specifiers = new Set();
-  const patterns = [
-    /\b(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/g,
-    /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g,
-    /\brequire\s*\(\s*["']([^"']+)["']\s*\)/g,
-  ];
-
-  for (const pattern of patterns) {
-    for (const match of withoutComments.matchAll(pattern)) specifiers.add(match[1]);
-  }
-  return [...specifiers];
-}
-
 async function verifyPackageLayout() {
   const rule = "Invariant 1: declared workspace package layout";
   const packagesDirectory = path.join(repoRoot, "packages");
   const info = await pathInfo(packagesDirectory);
   if (!info?.isDirectory()) {
     report(rule, "Required packages/ directory is missing.");
-    return;
+    return [];
   }
 
   const entries = await readdir(packagesDirectory, { withFileTypes: true });
   const actualDirectories = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
-  const unexpectedDirectories = actualDirectories.filter((name) => !WORKSPACE_PACKAGES.includes(name));
-  const missingDirectories = WORKSPACE_PACKAGES.filter((name) => !actualDirectories.includes(name));
+  const unregisteredDirectories = actualDirectories.filter((name) => !Object.hasOwn(INTERNAL_ALLOWLIST, name));
+  const missingDirectories = Object.keys(INTERNAL_ALLOWLIST).filter((name) => !actualDirectories.includes(name));
   const unexpectedFiles = entries.filter((entry) => !entry.isDirectory()).map((entry) => entry.name).sort();
 
-  if (unexpectedDirectories.length > 0) {
-    report(rule, `Unexpected package directories: ${unexpectedDirectories.join(", ")}.`);
+  if (unregisteredDirectories.length > 0) {
+    report(rule, `Workspace packages need an internal dependency policy: ${unregisteredDirectories.join(", ")}.`);
   }
   if (missingDirectories.length > 0) {
-    report(rule, `Missing core package directories: ${missingDirectories.join(", ")}.`);
+    report(rule, `Missing registered workspace packages: ${missingDirectories.join(", ")}.`);
   }
   if (unexpectedFiles.length > 0) {
     report(rule, `Unexpected entries at the package root: ${unexpectedFiles.join(", ")}.`);
   }
+
+  for (const name of actualDirectories) {
+    const packageJsonPath = path.join(packagesDirectory, name, "package.json");
+    const pkg = await readJson(packageJsonPath, rule);
+    if (pkg && pkg.name !== `@ai0/${name}`) {
+      report(rule, `${relativePath(packageJsonPath)} must declare the name @ai0/${name}.`);
+    }
+  }
+  return actualDirectories;
 }
 
 async function verifyProtocolBoundaries() {
@@ -418,7 +186,7 @@ async function verifyProtocolBoundaries() {
 
   for (const filePath of sourceFiles) {
     const source = await readFile(filePath, "utf8");
-    for (const specifier of moduleSpecifiers(source)) {
+    for (const specifier of moduleSpecifiers(source, filePath)) {
       if (
         forbiddenNodeModules.some((name) => matchesPackage(specifier, name)) ||
         specifier === "@ai0" ||
@@ -430,7 +198,7 @@ async function verifyProtocolBoundaries() {
   }
 }
 
-async function verifyPluginBoundaries() {
+async function verifyPluginBoundaries(workspacePackages) {
   const rule = "Invariant 3: plugins universal zero-backdoor";
   const pluginsDirectory = path.join(repoRoot, "plugins");
   if (!(await pathInfo(pluginsDirectory))?.isDirectory()) {
@@ -465,7 +233,7 @@ async function verifyPluginBoundaries() {
     include: (filePath) => SOURCE_EXTENSIONS.has(path.extname(filePath)),
   });
   const forbiddenHostDirectories = [
-    ...WORKSPACE_PACKAGES.filter(name => !PLUGIN_ALLOWED_INTERNAL_DEPENDENCIES.has("@ai0/" + name))
+    ...workspacePackages.filter(name => !PLUGIN_ALLOWED_INTERNAL_DEPENDENCIES.has("@ai0/" + name))
       .map(name => ({ packageName: "@ai0/" + name, directory: path.resolve(repoRoot, "packages", name) })),
     { packageName: "@ai0/console-webui", directory: path.resolve(repoRoot, "apps", "console") },
     { packageName: "@ai0/daemon", directory: path.resolve(repoRoot, "apps", "daemon") },
@@ -473,7 +241,7 @@ async function verifyPluginBoundaries() {
 
   for (const filePath of sourceFiles) {
     const source = await readFile(filePath, "utf8");
-    for (const specifier of moduleSpecifiers(source)) {
+    for (const specifier of moduleSpecifiers(source, filePath)) {
       if (specifier.startsWith("@ai0/") &&
           ![...PLUGIN_ALLOWED_INTERNAL_DEPENDENCIES].some(name => matchesPackage(specifier, name))) {
         report(rule, `${relativePath(filePath)} imports forbidden package "${specifier}".`);
@@ -497,23 +265,28 @@ async function verifyPluginBoundaries() {
   }
 }
 
-async function verifyCoreDependencies() {
-  const rule = "Invariant 4: core dependency direction and headless purity";
+async function verifyWorkspaceDependencies(workspacePackages) {
+  const rule = "Invariant 4: workspace dependency direction and headless purity";
   const packagesRoot = path.join(repoRoot, "packages");
-  for (const name of WORKSPACE_PACKAGES) {
+  for (const name of workspacePackages) {
     const packageRoot = path.join(packagesRoot, name);
     const packageJsonPath = path.join(packageRoot, "package.json");
-    const allowed = INTERNAL_ALLOWLIST[name];
+    const manifest = await readJson(packageJsonPath, rule);
+    const allowed = Object.hasOwn(INTERNAL_ALLOWLIST, name) ? INTERNAL_ALLOWLIST[name] : [];
     const headless = HEADLESS_CORES.includes(name);
+    const sharedLibrary = Object.hasOwn(SHARED_LIBRARY_DEPENDENCIES, name);
     const check = (specifier, file) => {
-      if (specifier.startsWith("@ai0/") && !allowed.some(dep => matchesPackage(specifier, "@ai0/" + dep))) {
+      const self = "@ai0/" + name;
+      const publicSelfReference = matchesPackage(specifier, self) &&
+        Object.hasOwn(manifest?.exports ?? {}, "." + specifier.slice(self.length));
+      if (specifier.startsWith("@ai0/") && !publicSelfReference && !allowed.some(dep => matchesPackage(specifier, "@ai0/" + dep))) {
         report(rule, relativePath(file) + ' uses forbidden internal dependency "' + specifier + '".');
       }
-      if (headless && isForbiddenHeadlessDependency(specifier)) {
+      if ((headless || sharedLibrary) && isForbiddenHeadlessDependency(specifier)) {
         report(rule, relativePath(file) + ' uses non-headless dependency "' + specifier + '".');
       }
     };
-    for (const dependency of dependencyEntries(await readJson(packageJsonPath, rule))) {
+    for (const dependency of dependencyEntries(manifest)) {
       if (dependency.invalid) report(rule, relativePath(packageJsonPath) + " has an invalid " + dependency.section + " section.");
       else check(dependency.name, packageJsonPath);
     }
@@ -522,12 +295,12 @@ async function verifyCoreDependencies() {
     });
     for (const file of files) {
       const source = await readFile(file, "utf8");
-      for (const specifier of moduleSpecifiers(source)) {
+      for (const specifier of moduleSpecifiers(source, file)) {
         check(specifier, file);
         if (!specifier.startsWith(".")) continue;
         const target = path.resolve(path.dirname(file), specifier.replace(/[?#].*$/, "").replaceAll("\\", path.sep));
         const [other] = path.relative(packagesRoot, target).split(path.sep);
-        if (WORKSPACE_PACKAGES.includes(other) && other !== name) check("@ai0/" + other, file);
+        if (workspacePackages.includes(other) && other !== name) check("@ai0/" + other, file);
       }
       if (name === "agent-core" && AGENT_DOMAIN_TERMS.test(stripComments(source))) {
         report(rule, relativePath(file) + " contains a cognition or persona domain term.");
@@ -619,12 +392,6 @@ async function verifyHostZeroPluginPollution() {
             `${relPkg} ${dep.section} contains plugin-specific UI dependency "${dep.name}"; move it into the plugin package's own dependency closure.`,
           );
         }
-        if (relPkg === "apps/daemon/package.json" && matchesAnyPrefix(dep.name, HOST_DAEMON_FORBIDDEN_PLUGIN_DEPS)) {
-          report(
-            rule,
-            `${relPkg} ${dep.section} contains plugin-specific dependency "${dep.name}"; keep the daemon protocol layer self-contained.`,
-          );
-        }
       }
     }
 
@@ -637,7 +404,7 @@ async function verifyHostZeroPluginPollution() {
     for (const filePath of srcFiles) {
       const source = await readFile(filePath, "utf8");
       const relFile = relativePath(filePath);
-      for (const specifier of moduleSpecifiers(source)) {
+      for (const specifier of moduleSpecifiers(source, filePath)) {
         if (specifier.startsWith("@ai0/plugin-")) {
           report(
             rule,
@@ -670,30 +437,6 @@ async function verifyHostZeroPluginPollution() {
 
 let verification;
 
-// Read descriptor declarations without loading plugin or application code. Shared contracts
-// are identified by their public symbol, inline descriptors by the same ID/version as the host.
-function facetDeclarations(file, source) {
-  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-  const facets = [];
-  for (const statement of tree.statements) {
-    if (!ts.isVariableStatement(statement) || !statement.modifiers?.some(item => item.kind === ts.SyntaxKind.ExportKeyword)) continue;
-    for (const variable of statement.declarationList.declarations) {
-      const call = variable.initializer;
-      if (!call || !ts.isCallExpression(call) || call.expression.getText(tree) !== "defineFacetPoint") continue;
-      const spec = call.arguments[0];
-      if (!spec) continue;
-      let contract = spec.getText(tree);
-      if (ts.isObjectLiteralExpression(spec)) {
-        const fields = Object.fromEntries(spec.properties.filter(ts.isPropertyAssignment)
-          .map(property => [property.name.getText(tree), property.initializer.getText(tree)]));
-        contract = JSON.stringify([fields.owner, fields.name, fields.version]);
-      }
-      facets.push([variable.name.getText(tree), contract]);
-    }
-  }
-  return facets;
-}
-
 const STATEFUL_STRATIFIED_PACKAGES = [
   "extension-core",
   "agent-core",
@@ -705,7 +448,7 @@ const STATEFUL_STRATIFIED_PACKAGES = [
   "gateway",
 ];
 
-async function verifyDomainAndAuthorBoundaries() {
+async function verifyDomainAndAuthorBoundaries(workspacePackages) {
   const rule = "Invariant 8: domain ownership, clean-slate v1 purity, and bidirectional public author contracts";
   const domainTerms = /COMPANION_HOMEOSTASIS_DESCRIPTORS|theatrical_subtext|W1FastDialogueWorker|LorebookMatcher|digitalLifeDialogueProfile|drive_social_longing|romantic_partner|vtuber_partner|gapMoeIntensity|钻进被窝|builtin\.lorebook-contributor/;
   const legacyShimTerms = /legacySeedDigests|D2_HOMEOSTASIS_AFFECT|legacyToolContract|legacy_unknown|migrateLegacyAffect|agentToolDefinitionFacet/;
@@ -714,7 +457,7 @@ async function verifyDomainAndAuthorBoundaries() {
   const sdkExportsHost = /export\s+\*\s+from\s+["']@ai0\/extension-core["']/.test(
     await readFile(path.join(repoRoot, "packages/sdk/src/index.ts"), "utf8"));
   const productionTs = file => file.endsWith(".ts") && !file.endsWith(".test.ts");
-  for (const name of WORKSPACE_PACKAGES) {
+  for (const name of workspacePackages) {
     const directory = path.join(repoRoot, "packages", name, "src");
     for (const file of await walkFiles(directory, { include: productionTs })) {
       const source = await readFile(file, "utf8");
@@ -725,7 +468,7 @@ async function verifyDomainAndAuthorBoundaries() {
       if (name !== "sdk" && name !== "protocol" && domainTerms.test(stripped)) {
         report(rule, relativePath(file) + " embeds a digital-life strategy or companion preset in a neutral package.");
       }
-      for (const specifier of moduleSpecifiers(source)) {
+      for (const specifier of moduleSpecifiers(source, file)) {
         if (!specifier.startsWith(".")) continue;
         const target = relativePath(path.resolve(path.dirname(file), specifier));
         if (target.startsWith("apps/") || target.startsWith("plugins/")) {
@@ -771,7 +514,7 @@ async function verifyDomainAndAuthorBoundaries() {
 }
 
 async function verifyTwoTierMicrokernelStratification() {
-  const rule = "Invariant 9: seven-package two-tier microkernel stratification (kernel <- subsystems)";
+  const rule = "Invariant 9: two-tier microkernel stratification (kernel <- subsystems)";
   for (const name of STATEFUL_STRATIFIED_PACKAGES) {
     const pkgRoot = path.join(repoRoot, "packages", name);
     const pkgJsonPath = path.join(pkgRoot, "package.json");
@@ -793,7 +536,7 @@ async function verifyTwoTierMicrokernelStratification() {
     });
     for (const filePath of kernelFiles) {
       const source = await readFile(filePath, "utf8");
-      for (const specifier of moduleSpecifiers(source)) {
+      for (const specifier of moduleSpecifiers(source, filePath)) {
         if (specifier === `@ai0/${name}/subsystems` || specifier.startsWith(`@ai0/${name}/subsystems/`)) {
           report(rule, `${relativePath(filePath)} imports L1 subsystems package "${specifier}" from L0 kernel.`);
           continue;
@@ -809,20 +552,80 @@ async function verifyTwoTierMicrokernelStratification() {
   }
 }
 
+async function verifyBehaviorOwnership() {
+  const rule = "Invariant 13: behavior ownership";
+  const modelProviders = "packages/model-providers/";
+  const console = "apps/console/";
+  const directory = path.join(repoRoot, modelProviders);
+  const modelManifestPath = path.join(directory, "package.json");
+  const modelManifest = await readJson(modelManifestPath, rule);
+  function checkSdk(specifier, file) {
+    if (isModelSdkSpecifier(specifier) && !file.startsWith(modelProviders)) {
+      report(rule, `${file} uses "${specifier}" outside ${modelProviders.slice(0, -1)}.`);
+    }
+  }
+  const manifestPaths = [path.join(repoRoot, "package.json")];
+  for (const dir of ["apps", "packages", "plugins"]) {
+    const files = await walkFiles(path.join(repoRoot, dir), {
+      include: file => path.basename(file) === "package.json" || SOURCE_EXTENSIONS.has(path.extname(file))
+    });
+    for (const file of files) {
+      if (path.basename(file) === "package.json") {
+        manifestPaths.push(file);
+        continue;
+      }
+      const rel = relativePath(file);
+      const source = await readFile(file, "utf8");
+      const production = !/\.(?:spec|test)\./u.test(file);
+      for (const specifier of moduleSpecifiers(source, file)) {
+        checkSdk(specifier, rel);
+        if (rel.startsWith(modelProviders)) {
+          const issue = modelProvidersImportViolation(directory, file, specifier, modelManifest, production && rel.startsWith(modelProviders + "src/"));
+          if (issue) report(rule, `${rel} ${issue}.`);
+        }
+        if (!rel.startsWith(console)) continue;
+        const relativeImport = specifier.startsWith(".")
+          ? relativePath(path.resolve(path.dirname(file), specifier.replaceAll("\\", path.sep)))
+          : "";
+        if ((matchesPackage(specifier, "@ai0/model-providers") && specifier !== "@ai0/model-providers/metadata") ||
+          relativeImport.startsWith(modelProviders)) {
+          report(rule, `${rel} must consume @ai0/model-providers through its ./metadata export.`);
+        }
+      }
+      if (production) {
+        for (const finding of findOwnershipViolations(rel, source)) report(rule, rel + " " + finding);
+      }
+    }
+  }
+  for (const file of manifestPaths) {
+    const manifest = file === modelManifestPath ? modelManifest : await readJson(file, rule);
+    for (const dependency of dependencyEntries(manifest)) {
+      if (!dependency.invalid) checkSdk(dependency.name, relativePath(file));
+    }
+  }
+  for (const issue of modelProvidersManifestViolations(modelManifest)) {
+    report(rule, `${modelProviders}package.json ${issue}.`);
+  }
+  for (const issue of await checkModelMetadataGraph(directory, modelManifest)) {
+    report(rule, modelProviders + issue);
+  }
+}
+
 export function verifyArchitectureBoundaries() {
   verification ??= (async () => {
-    await verifyPackageLayout();
+    const workspacePackages = await verifyPackageLayout();
     await verifyProtocolBoundaries();
-    await verifyPluginBoundaries();
-    await verifyCoreDependencies();
+    await verifyPluginBoundaries(workspacePackages);
+    await verifyWorkspaceDependencies(workspacePackages);
     await verifyDesignSystemModularity();
     await verifyNoStaticSchemas();
     await verifyHostZeroPluginPollution();
-    await verifyDomainAndAuthorBoundaries();
+    await verifyDomainAndAuthorBoundaries(workspacePackages);
     await verifyTwoTierMicrokernelStratification();
     await verifyZeroLegacyAndCompanionSymbols();
     await verifySingleRuntimeSpine();
     await verifyFullModalityAndFacetSymmetry();
+    await verifyBehaviorOwnership();
     return Object.freeze([...violations]);
   })();
   return verification;
@@ -973,6 +776,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     for (const violation of result) console.error(`  - ${violation}`);
     process.exitCode = 1;
   } else {
-    console.log("Architecture boundary verification passed: all 12 invariants hold.");
+    console.log("Architecture boundary verification passed: all 13 invariants hold.");
   }
 }

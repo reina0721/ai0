@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
+import { fetchEmbeddings, rerankDocuments, type RetrievalModelConnection } from "@ai0/model-providers";
+import { PROVIDER_VENDOR_TEMPLATES } from "@ai0/model-providers/metadata";
 import type { AudienceScope, KnowledgeSearch, ModelSlotBinding } from "@ai0/protocol";
 import {
   knowledgeCandidates,
   knowledgeDigest,
   knowledgeWords,
   prepareKnowledgeLibrary,
-  PROVIDER_VENDOR_TEMPLATES,
   readHostInfrastructureConfig,
   readInstanceProfileConfig,
+  resolveBoundProviderModel,
   resolveEffectiveSourceApiKeys,
   saveIndexedDocument,
   type CoordinatorStorageMutator,
@@ -75,76 +77,32 @@ export function allowedCollections(
     .map((c) => c.id);
 }
 
-function provider(runtime: KnowledgeRuntime, binding: ModelSlotBinding, kind: "embedding" | "rerank") {
+function resolveKnowledgeModel(
+  runtime: KnowledgeRuntime,
+  binding: ModelSlotBinding,
+  kind: "embedding" | "rerank"
+): RetrievalModelConnection & { indexKey: string } {
   const infra = readHostInfrastructureConfig(runtime.hostDir);
-  const sourceId =
-    infra.providerSources.find((s) => s.id === binding.providerId)?.id ??
-    infra.providerSources.find((s) => binding.providerId === s.id + "__" + kind)?.id ??
-    binding.providerId;
-  const instance = infra.modelInstances.find((m) =>
-    binding.modelInstanceId
-      ? m.id === binding.modelInstanceId
-      : m.sourceId === sourceId && m.modelId === binding.modelId && m.capabilityKind === kind
-  );
-  const source = infra.providerSources.find((s) => s.id === (instance?.sourceId ?? sourceId));
-  if (
-    !source?.enabled ||
-    !source.supportedCapabilities.includes(kind) ||
-    instance?.enabled === false ||
-    (binding.modelInstanceId && (!instance || instance.capabilityKind !== kind))
-  )
+  const resolved = resolveBoundProviderModel(binding, infra);
+  if (!resolved || !resolved.source.enabled || !resolved.model.enabled ||
+      !resolved.source.supportedCapabilities.includes(kind) || resolved.model.capabilityKind !== kind)
     throw Error("绑定的模型或服务商不可用");
+  const { source, model: instance } = resolved;
   const keys = resolveEffectiveSourceApiKeys(runtime.hostDir, source);
   if (
     !keys.length &&
     PROVIDER_VENDOR_TEMPLATES.some((t) => t.requiresApiKey && t.defaultBaseUrl === source.baseUrl)
   )
     throw Error("请配置服务商凭据");
-  const base = source.baseUrl.replace(/\/+$/, "");
-  const model = instance?.modelId ?? binding.modelId;
-  const key = JSON.stringify([source.id, base, model]);
-  async function call(payload: Record<string, unknown>, signal?: AbortSignal) {
-    const timeout = AbortSignal.timeout(Math.min(15000, source!.timeoutMs ?? 8000));
-    const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    for (const apiKey of keys.length ? keys : [""]) {
-      const response = await fetch(base + (kind === "embedding" ? "/embeddings" : "/rerank"), {
-        method: "POST",
-        headers: {
-          ...source!.customHeaders,
-          "content-type": "application/json",
-          ...(apiKey ? { Authorization: "Bearer " + apiKey } : {})
-        },
-        body: JSON.stringify({ model, ...payload }),
-        signal: requestSignal
-      });
-      if (response.ok) return response.json();
-      if (apiKey && apiKey !== keys.at(-1) && [401, 403, 429].includes(response.status)) continue;
-      throw Error("服务返回 HTTP " + response.status);
-    }
-    throw Error("模型服务不可用");
-  }
-  return { key, call };
-}
-
-async function embed(client: ReturnType<typeof provider>, input: string[], signal?: AbortSignal) {
-  const response = (await client.call({ input }, signal)) as {
-    data?: { index: number; embedding: number[] }[];
+  const baseUrl = source.baseUrl.replace(/\/+$/u, "");
+  return {
+    baseUrl,
+    modelId: instance.modelId,
+    apiKeys: keys,
+    customHeaders: source.customHeaders,
+    timeoutMs: source.timeoutMs,
+    indexKey: JSON.stringify([source.id, baseUrl, instance.modelId])
   };
-  const data = response.data?.slice().sort((a, b) => a.index - b.index);
-  if (
-    !Array.isArray(data) ||
-    data.length !== input.length ||
-    data.some(
-      (r, i) =>
-        r.index !== i ||
-        !Array.isArray(r.embedding) ||
-        !r.embedding.length ||
-        r.embedding.length !== data[0]?.embedding.length ||
-        !r.embedding.every(Number.isFinite)
-    )
-  )
-    throw Error("向量格式或维度无效");
-  return data.map((r) => r.embedding);
 }
 
 export async function readKnowledgePages(original: Uint8Array, format: string) {
@@ -251,18 +209,18 @@ export async function importKnowledge(
     warning = "";
   if (config.embeddingBinding) {
     try {
-      const client = provider(runtime, config.embeddingBinding, "embedding");
+      const connection = resolveKnowledgeModel(runtime, config.embeddingBinding, "embedding");
       const values: number[][] = [];
       for (let i = 0; i < slices.length; i += 32)
         values.push(
-          ...(await embed(
-            client,
+          ...(await fetchEmbeddings(
+            connection,
             slices.slice(i, i + 32).map((s) => s.text)
           ))
         );
       if (values.some((v) => v.length !== values[0]!.length)) throw Error("向量维度发生变化");
       vectors = values;
-      embeddingKey = client.key;
+      embeddingKey = connection.indexKey;
     } catch (error) {
       if (match?.embedding_key) throw Error("向量索引失败，已保留上一版 · " + message(error));
       warning = "仅全文索引 · " + message(error);
@@ -311,7 +269,7 @@ export async function searchKnowledge(
   let embedding: { key: string; vector: number[] } | undefined;
   if (config.embeddingBinding) {
     try {
-      const client = provider(runtime, config.embeddingBinding, "embedding");
+      const connection = resolveKnowledgeModel(runtime, config.embeddingBinding, "embedding");
       const rows = storage.sqlite
         .prepare(
           `SELECT d.embedding_key AS key,json_array_length(v.embedding_json) dim
@@ -320,11 +278,11 @@ export async function searchKnowledge(
         GROUP BY key,dim`
         )
         .all(JSON.stringify(allowed));
-      if (rows.some((r) => r.key === client.key)) {
-        const [vector] = await embed(client, [query], signal);
-        if (rows.some((r) => r.key === client.key && r.dim === vector!.length))
-          embedding = { key: client.key, vector: vector! };
-        if (rows.some((r) => r.key !== client.key || r.dim !== vector!.length))
+      if (rows.some((r) => r.key === connection.indexKey)) {
+        const [vector] = await fetchEmbeddings(connection, [query], signal);
+        if (rows.some((r) => r.key === connection.indexKey && r.dim === vector!.length))
+          embedding = { key: connection.indexKey, vector: vector! };
+        if (rows.some((r) => r.key !== connection.indexKey || r.dim !== vector!.length))
           warnings.push("部分向量索引需要重建");
       } else if (rows.length) warnings.push("向量索引待建立");
     } catch (error) {
@@ -356,20 +314,10 @@ export async function searchKnowledge(
   if (config.rerankBinding && hits.length) {
     try {
       const items = hits.slice(0, Math.max(16, config.topK * 2));
-      const client = provider(runtime, config.rerankBinding, "rerank");
-      const data = (await client.call({ query, documents: items.map((h) => h.excerpt) }, signal)) as {
-        results?: { index: number; relevance_score: number }[];
-      };
-      if (
-        !data.results?.length ||
-        data.results.some(
-          (r) => !Number.isInteger(r.index) || !items[r.index] || !Number.isFinite(r.relevance_score)
-        ) ||
-        new Set(data.results.map((r) => r.index)).size !== data.results.length
-      )
-        throw Error("精排响应无效");
-      const ranked = data.results
-        .map((r) => ({ ...items[r.index]!, score: r.relevance_score, rerankScore: r.relevance_score }))
+      const connection = resolveKnowledgeModel(runtime, config.rerankBinding, "rerank");
+      const data = await rerankDocuments(connection, query, items.map((h) => h.excerpt), signal);
+      const ranked = data
+        .map(({ index, score }) => ({ ...items[index]!, score, rerankScore: score }))
         .sort((a, b) => b.score - a.score);
       hits.splice(0, hits.length, ...ranked);
       stages.push("模型精排");

@@ -40,11 +40,11 @@ async function expectListbox(root: Locator, trigger: Locator, page: Page) {
 
 test("dark channel select opens a themed listbox, takes keyboard selection, and restores focus", async ({ page, consolePreferences }) => {
   const browser = watchBrowser(page);
-  await consolePreferences.set({ appearance: "dark", soulTheme: "astral-blue" });
+  await consolePreferences.set({ appearance: "dark", accentTheme: "astral-blue" });
   await page.goto("/dashboard");
   const root = page.locator("[data-console-root]");
-  await expect(root.getByRole("combobox", { name: "Soul 配色", exact: true })).toBeVisible();
-  const trigger = root.locator('[role="combobox"][aria-label="Soul 配色"]');
+  await expect(root.getByRole("combobox", { name: "主题配色", exact: true })).toBeVisible();
+  const trigger = root.locator('[role="combobox"][aria-label="主题配色"]');
   await trigger.focus();
   await trigger.press("Space");
   const listbox = await expectListbox(root, trigger, page);
@@ -59,7 +59,7 @@ test("dark channel select opens a themed listbox, takes keyboard selection, and 
   await expect(listbox).toBeHidden();
   await expect(trigger).toBeFocused();
   await expect(trigger).toContainText("翠绿");
-  await expect(root).toHaveAttribute("data-soul-theme", "cyber-emerald");
+  await expect(root).toHaveAttribute("data-accent-theme", "cyber-emerald");
   expect((await saved).ok()).toBe(true);
   expect(browser.takeErrors()).toEqual([]);
 });
@@ -70,7 +70,7 @@ test.describe("touch Select and responsive portal", () => {
   test("related-page selector uses an on-screen listbox and navigates by tapping an option", async ({ page, consolePreferences }) => {
     const browser = watchBrowser(page);
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await consolePreferences.set({ appearance: "dark", soulTheme: "astral-blue" });
+    await consolePreferences.set({ appearance: "dark", accentTheme: "astral-blue" });
     await page.goto("/soul/homeostasis");
     const root = page.locator("[data-console-root]");
     await expect(root.getByRole("combobox", { name: "相关页面", exact: true })).toBeVisible();
@@ -87,7 +87,7 @@ test.describe("touch Select and responsive portal", () => {
 
 test("a nested configuration selector changes its field and Escape dismisses just the top layer", async ({ page, consolePreferences }) => {
   const browser = watchBrowser(page);
-  await consolePreferences.set({ appearance: "dark", soulTheme: "cyber-emerald" });
+  await consolePreferences.set({ appearance: "dark", accentTheme: "cyber-emerald" });
   await page.goto("/dashboard");
   const root = page.locator("[data-console-root]");
   const start = root.locator('main [data-open-onboarding="true"]');
@@ -96,6 +96,7 @@ test("a nested configuration selector changes its field and Escape dismisses jus
   await expect(onboarding).toBeVisible();
   await expect(onboarding.getByRole("combobox", { name: /^服务商预设/u })).toBeVisible();
   const provider = root.locator("#onb-provider-id");
+  await expect(provider).toBeEnabled();
   await provider.press("Space");
   const listbox = await expectListbox(root, provider, page);
   await page.keyboard.press("Escape");
@@ -104,7 +105,7 @@ test("a nested configuration selector changes its field and Escape dismisses jus
   await expect(provider).toBeFocused();
 
   await provider.click();
-  await listbox.getByRole("option", { name: /Ollama 本地模型/u }).click();
+  await listbox.getByRole("option", { name: /^Ollama/u }).click();
   await expect(onboarding.getByRole("textbox", { name: "API Base URL" })).toHaveValue(/127\.0\.0\.1:11434/u);
   await expect(provider).toBeFocused();
   await page.keyboard.press("Escape");
@@ -113,12 +114,12 @@ test("a nested configuration selector changes its field and Escape dismisses jus
   expect(browser.takeErrors()).toEqual([]);
 });
 
-test("runtime configuration selector retains its stable marker and disables saved configuration in sandbox", async ({ page, consolePreferences }) => {
+test("profile model selector disables saved configuration in sandbox", async ({ page, consolePreferences }) => {
   const browser = watchBrowser(page);
   await consolePreferences.set({ appearance: "dark" });
   await page.goto("/models/routing?mode=sandbox");
   const root = page.locator("[data-console-root]");
-  const primary = root.locator('[data-route-primary="W1_fast_dialogue"]');
+  const primary = root.getByRole("combobox", { name: "主力对话服务提供商", exact: true });
   await expect(primary).toHaveAttribute("role", "combobox");
   await expect(primary).toBeDisabled();
   await primary.dispatchEvent("keydown", { key: "ArrowDown" });

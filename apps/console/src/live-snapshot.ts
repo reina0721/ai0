@@ -6,8 +6,10 @@ import type {
   InstanceProfileAndCapabilitiesConfig,
   PluginConfigField,
   PluginOrigin,
+  ProviderVendorTemplate,
   RuntimeConsolePage,
   RuntimeConsoleUiSlot,
+  StateObservation,
   VerifiableTurnTrace
 } from "@ai0/protocol";
 
@@ -75,11 +77,13 @@ export interface LiveTelemetryEntry {
   traceId?: string;
 }
 
-export interface LiveHomeostasisSample {
-  hour: number;
-  circadian: number;
-  fastAffect: number;
-  slowAffect: number;
+export type LiveHomeostasisSample = StateObservation["samples"][number];
+
+export function formatStateAndRhythm(state?: Pick<StateObservation, "stateValence" | "scheduleEnergy">): string {
+  const parts: string[] = [];
+  if (state?.stateValence !== undefined) parts.push(`状态 ${state.stateValence >= 0 ? "+" : ""}${state.stateValence.toFixed(2)}`);
+  if (state?.scheduleEnergy !== undefined) parts.push(`节律 ${Math.round(state.scheduleEnergy * 100)}%`);
+  return parts.join(" · ");
 }
 
 export interface PromptBrickView {
@@ -151,31 +155,6 @@ export interface ConsoleStudioState {
       enabled: boolean;
     }>;
   };
-  providers: Array<{
-    id: string;
-    category: "llm" | "embedding" | "reranker" | "tts" | "stt" | "lora";
-    vendor: string;
-    name: string;
-    baseUrl: string;
-    apiKeyMasked: string;
-    modelId: string;
-    temperature: number;
-    maxTokens: number;
-    enabled: boolean;
-    lastLatencyMs: number;
-    status: "ready" | "configured" | "untested" | "error";
-  }>;
-  computeRouting: Record<
-    "W1_fast_dialogue" | "W2_agency_planner" | "W3_background_consolidation" | "W4_multimodal" | "L0_policy_guard",
-    { primaryId: string; fallbackId: string; label: string }
-  >;
-  computeBudgetPolicy: {
-    dailyTokenBudget: number;
-    usedTokensToday: number;
-    fallbackThresholdPct: number;
-    emergencyReservePct: number;
-    autoDowngradeEnabled: boolean;
-  };
   platforms: Array<{
     id: string;
     kind: "webchat" | "desktop" | "qq_onebot" | "wechat" | "feishu" | "telegram" | "discord" | "livestream" | "live2d";
@@ -191,41 +170,6 @@ export interface ConsoleStudioState {
     sensorTtlSeconds: number;
     debounceMs: number;
     messagesToday: number;
-  }>;
-  attentionPolicy: {
-    focusHysteresisMs: number;
-    neverBroadcastAll: boolean;
-    retractDraftAwareness: boolean;
-    habituationDecayRate: number;
-  };
-  profiles: Array<{
-    id: string;
-    name: string;
-    description: string;
-    roleArchetype: string;
-    llmProviderId: string;
-    knowledgeBaseIds: string[];
-    enabledPlugins: string[];
-    socialMaskEnabled: boolean;
-    socialMaskDampingPct: number;
-    tokenBudgetPreset: number;
-  }>;
-  customRules: Array<{
-    id: string;
-    umo: string;
-    label: string;
-    platform: string;
-    audienceScope: "only_owner" | "fixed_group" | "public_all";
-    profileId: string;
-    triggerAt: boolean;
-    triggerNickname: boolean;
-    triggerKeywords: string[];
-    proactiveReplyRatePct: number;
-    continuousWindowSec: number;
-    opportunityExpireSec: number;
-    rateLimitPerMin: number;
-    allowExternalTools: boolean;
-    enabled: boolean;
   }>;
   evolution: {
     consolidationFirewall: {
@@ -259,22 +203,15 @@ export interface ConsoleStudioState {
       createdAt: string;
     }>;
   };
-  ragSettings: {
-    chunkSize: number;
-    chunkOverlap: number;
-    topK: number;
-    denseWeight: number;
-    bm25Weight: number;
-    uncertaintyThreshold: number;
-  };
-  agency: {
+ agency: {
     subAgents: Array<{
       id: string;
       name: string;
       icon: string;
       specialty: string;
-      modelProviderId: string;
+      modelInstanceId?: string;
       systemPrompt: string;
+      executionMode?: "service_executor" | "agent_tool_loop";
       allowedTools: string[];
       executor?: ExtensionServiceRef & { provider: string };
       maxSteps: number;
@@ -285,6 +222,9 @@ export interface ConsoleStudioState {
       title: string;
       subAgentId: string;
       approvalCurrent?: boolean;
+      completionRequirement?: "text" | "knowledge_search";
+      evidenceId?: string;
+      searchReceipt?: { query: string; chunkIds: string[]; callId: string };
       status: "queued" | "running" | "waiting_approval" | "completed" | "paused";
       currentStep: number;
       totalSteps: number;
@@ -356,19 +296,21 @@ export interface ConsoleStudioState {
       enabled: boolean;
     }>;
   };
-  systemSettings: {
-    auth2faEnabled: boolean;
-    proxyUrl: string;
-    codeSandboxEnabled: boolean;
-    breakReminderMinutes: number;
-    safetyContactInfo: string;
-    appearance: "light" | "dark";
-    accentTheme: "sakura-pink" | "astral-blue" | "cyber-emerald";
-  };
+}
+
+export type StudioCompletionRequirement = NonNullable<ConsoleStudioState["agency"]["activeTasks"][number]["completionRequirement"]>;
+
+export function taskDeliveryDescription(requirement: StudioCompletionRequirement | undefined, title: string) {
+  if (requirement === "text") return "交付文本，以最终正文为准。";
+  if (requirement === "knowledge_search") {
+    return `由 host.knowledge.search@1 在当前实例获准读取的知识库中检索「${title}」，返回达到阈值的片段，允许零命中。`;
+  }
+  return "";
 }
 
 export interface LiveConversationSession {
   canOpenOwnerThread?: boolean;
+  conversationId: string;
   umo: string;
   label: string;
   platform: string;
@@ -425,6 +367,7 @@ export interface ConsoleLiveSnapshot {
   recentTranscript: Array<{ id: string; role: "user" | "assistant"; text: string; timestamp?: string }>;
   studioConfig?: ConsoleStudioState;
   infrastructure?: HostInfrastructureConfig;
+  providerTemplates?: readonly ProviderVendorTemplate[];
   instanceProfiles?: InstanceProfileAndCapabilitiesConfig;
   providerUsages?: Record<string, Array<{ scope: string; targetId: string; targetLabel: string }>>;
   modelUsages?: Record<string, Array<{ scope: string; targetId: string; targetLabel: string }>>;

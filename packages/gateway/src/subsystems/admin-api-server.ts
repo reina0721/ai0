@@ -5,6 +5,8 @@ import { VirtualClock, type IVirtualClock } from "@ai0/cognition-core";
 export const ADMIN_API_PREFIX = "/api/admin/v1";
 
 const ROUTES = [
+  { methods: ["GET"], pattern: /^\/api\/admin\/v1\/runtime\/approvals\/(?<checkpointId>[^/]+)\/changes$/, operation: "workspace.approvalChanges" },
+  { methods: ["GET", "POST"], pattern: /^\/api\/admin\/v1\/runtime\/workspace$/, operation: "workspace.developerTools" },
   { methods: ["GET", "POST"], pattern: /^\/api\/admin\/v1\/capabilities\/knowledge\/collections$/, operation: "knowledge.library" },
   { methods: ["GET"], pattern: /^\/api\/admin\/v1\/capabilities\/knowledge\/collections\/(?<collection>[^/]+)$/, operation: "knowledge.library" },
   { methods: ["POST"], pattern: /^\/api\/admin\/v1\/capabilities\/knowledge\/collections\/(?<collection>[^/]+)\/(?<action>import|mount|search|audience)$/, operation: "knowledge.library" },
@@ -39,7 +41,9 @@ const ROUTES = [
   { methods: ["DELETE"], pattern: /^\/api\/admin\/v1\/extensions\/(?<extensionId>[^/]+)$/, operation: "extensions.uninstall" },
   { methods: ["GET"], pattern: /^\/api\/admin\/v1\/runtime\/traces$/, operation: "runtime.traces" },
   { methods: ["POST"], pattern: /^\/api\/admin\/v1\/runtime\/agent$/, operation: "runtime.agent" },
+  { methods: ["GET"], pattern: /^\/api\/admin\/v1\/runtime\/subagents$/, operation: "runtime.subagents" },
   { methods: ["POST"], pattern: /^\/api\/admin\/v1\/runtime\/approvals\/(?<checkpointId>[^/]+)$/, operation: "runtime.approvalDecision" },
+  { methods: ["GET"], pattern: /^\/api\/admin\/v1\/runtime\/approvals$/, operation: "runtime.approvals" },
   { methods: ["GET"], pattern: /^\/api\/admin\/v1\/runtime\/model-requests\/(?<stepId>[^/]+)$/, operation: "runtime.modelRequest" },
   { methods: ["GET", "POST"], pattern: /^\/api\/admin\/v1\/sessions$/, operation: "sessions.collection" },
   { methods: ["POST"], pattern: /^\/api\/admin\/v1\/sessions\/(?<sessionId>[^/]+)\/fork$/, operation: "sessions.fork" },
@@ -59,9 +63,6 @@ const ROUTES = [
   { methods: ["GET", "POST"], pattern: /^\/api\/admin\/v1\/integrations\/models$/, operation: "integrations.models" },
   { methods: ["PATCH", "DELETE"], pattern: /^\/api\/admin\/v1\/integrations\/models\/(?<instanceId>[^/]+)$/, operation: "integrations.modelItem" },
   { methods: ["POST"], pattern: /^\/api\/admin\/v1\/integrations\/models\/(?<instanceId>[^/]+)\/test$/, operation: "integrations.modelTest" },
-  { methods: ["GET", "POST"], pattern: /^\/api\/admin\/v1\/integrations\/providers$/, operation: "integrations.providers" },
-  { methods: ["PATCH", "DELETE"], pattern: /^\/api\/admin\/v1\/integrations\/providers\/(?<providerId>[^/]+)$/, operation: "integrations.providerItem" },
-  { methods: ["POST"], pattern: /^\/api\/admin\/v1\/integrations\/providers\/(?<providerId>[^/]+)\/ping$/, operation: "integrations.providerPing" },
   { methods: ["GET", "POST"], pattern: /^\/api\/admin\/v1\/integrations\/platforms$/, operation: "integrations.platforms" },
   { methods: ["PATCH", "DELETE"], pattern: /^\/api\/admin\/v1\/integrations\/platforms\/(?<platformId>[^/]+)$/, operation: "integrations.platformItem" },
   { methods: ["GET", "PUT", "PATCH"], pattern: /^\/api\/admin\/v1\/config\/profiles$/, operation: "config.profiles" },

@@ -1,0 +1,100 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AgentToolResult } from "@ai0/protocol";
+import { agentModelAdapterFacet, defineExtensionPackage } from "@ai0/sdk";
+import { expect, it } from "vitest";
+import { createDefaultDaemonRuntime } from "./index.js";
+
+const modelPackageId = "fixture.subagent-model";
+const sessionId = "session:parent";
+const ownerMasterToken = "mailbox-fixture-owner";
+
+it("queues scoped subagent mail, consumes it once in order, and exposes status only to the owning session", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "ai0-subagent-e2e-"));
+  const runtime = createDefaultDaemonRuntime({ instanceDir: join(directory, "mailbox.agent"), ownerMasterToken });
+  let releaseChild!: () => void;
+  const pauseChild = new Promise<void>(resolve => { releaseChild = resolve; });
+  const requests: string[][] = [];
+  let subagentId: string;
+  const admin = (method: string, path: string, body?: object, authenticated = true) => runtime.adminServer.handleRequest({
+    method, path: `/api/admin/v1/runtime/${path}`,
+    headers: authenticated ? { "x-ai0-owner-token": ownerMasterToken } : {}, body,
+    query: method === "GET" ? (body as Record<string, string>) : undefined
+  });
+  const turn = async (text: string, session = sessionId) => {
+    const response = await admin("POST", "agent", { modelPackageId, text, sessionId: session });
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    return (response.body as { rounds: { receipts: { result: AgentToolResult }[] }[] }).rounds[0]!.receipts.map(({ result }) => result);
+  };
+  const list = async (session = sessionId) => {
+    const response = await admin("GET", "subagents", { sessionId: session });
+    expect(response.status).toBe(200);
+    return (response.body as { subagents: { status: string; inbox: unknown[] }[] }).subagents;
+  };
+
+  try {
+    runtime.extensionHost.mountPackage(defineExtensionPackage({
+      manifest: {
+        extension_id: modelPackageId,
+        version: "1", author: "fixture", display_name: "Subagent fixture model",
+        carrier_kind: "native_code_plugin", facets: [agentModelAdapterFacet.id],
+        permissions: {
+          read_blackboard_domains: [], propose_mutation_domains: [],
+          max_audience_scope: "only_owner", network_access: false
+        }
+      },
+      activate(scope) {
+        scope.contributeFacet(agentModelAdapterFacet, {
+          capabilities: { tools: true, structuredOutput: false },
+          async *model({ prompt, step, signal }) {
+            const [intent] = prompt.users;
+            if (intent === "child-task") {
+              requests.push([...prompt.users]);
+              if (step === 0) await pauseChild;
+              signal.throwIfAborted();
+              if (step < 2) yield { kind: "tool", name: "fixture.advance", id: `child-${step}`, input: {} };
+              else yield { kind: "delta", text: "Subagent complete" };
+            } else if (step === 0 && intent === "start") {
+              yield { kind: "tool", name: "agent.spawn_background_subagent", id: "spawn", input: { task: "child-task" } };
+            } else if (step === 0 && intent === "send") {
+              yield { kind: "tool", name: "agent.send_subagent_message", id: "send-first", input: { subagentId, message: "first note" } };
+              yield { kind: "tool", name: "agent.send_subagent_message", id: "send-second", input: { subagentId, message: "second note" } };
+            } else if (step === 0 && intent === "inspect-and-cancel") {
+              yield { kind: "tool", name: "agent.check_subagents", id: "check", input: { subagentId, message: "must be ignored" } };
+              yield { kind: "tool", name: "agent.cancel_subagent", id: "cancel", input: { subagentId } };
+            }
+            yield { kind: "finish" };
+          }
+        });
+      }
+    }));
+
+    const [spawned] = await turn("start");
+    expect(spawned?.status).toBe("verified");
+    subagentId = (spawned as { value: { subagentId: string } }).value.subagentId;
+    expect((await admin("GET", "subagents", { sessionId }, false)).status).toBe(401);
+    expect(await list("session:someone-else")).toEqual([]);
+    const [checked, rejected] = await turn("inspect-and-cancel", "session:someone-else");
+    expect(checked).toMatchObject({ status: "verified", value: { count: 0 } });
+    expect(rejected?.status).toBe("failed");
+    expect((await turn("send", "session:someone-else")).every(result => result.status === "failed")).toBe(true);
+    expect((await turn("send")).every(result => result.status === "verified")).toBe(true);
+    const [queued] = await list();
+    expect(queued).toMatchObject({ status: "running", inbox: [{ content: "first note" }, { content: "second note" }] });
+    expect(queued?.inbox[0]).not.toHaveProperty("enteredRequestAtMs");
+
+    releaseChild();
+    await expect.poll(async () => (await list())[0]?.status).toBe("completed");
+    expect(requests).toEqual([["child-task"], ["child-task", "first note", "second note"], ["child-task"]]);
+    expect((await list())[0]?.inbox).toMatchObject([
+      { content: "first note", enteredRequestAtMs: expect.any(Number) },
+      { content: "second note", enteredRequestAtMs: expect.any(Number) }
+    ]);
+    expect((await turn("send"))[0]).toEqual({ status: "failed", error: "SUBAGENT_ALREADY_FINISHED" });
+  } finally {
+    releaseChild();
+    runtime.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

@@ -2,21 +2,24 @@ import { existsSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { UpstreamModelClient, type LlmProviderConfig } from "@ai0/agent-core";
+import { UpstreamModelClient, type LlmProviderConfig } from "@ai0/model-providers";
 import { createUniversalAgent, type ComposedAgentRuntime } from "@ai0/agent-runtime";
+import { resolveHostChatProvider } from "./runtime-provider.js";
+import { createUpstreamAgentAdapter } from "./upstream-agent-adapter.js";
+import { deliverCliTurn } from "./cli-tool-approval.js";
 import type { AgentModelAdapter } from "@ai0/protocol";
 import { discoverAndMountExtensions, ExtensionCoreHost } from "@ai0/sdk";
 import {
   getHostInfrastructureFilePath,
-  readHostInfrastructureConfig,
-  resolveEffectiveSourceApiKeys,
-  resolveHostDefaultChatBinding
+  readHostInfrastructureConfig
 } from "@ai0/storage";
 
 export interface StandaloneCliArgs {
   readonly workspace: string;
   readonly prompt?: string;
   readonly allowCommand: boolean;
+  readonly dockerImage?: string;
+  readonly dockerWslDistribution?: string;
   readonly readOnly: boolean;
   readonly enableWeb: boolean;
   readonly sandbox: boolean;
@@ -33,6 +36,8 @@ export function parseAgentCliArgs(argv: readonly string[], cwd = process.cwd()):
   let workspace = cwd;
   let prompt: string | undefined;
   let allowCommand = false;
+  let dockerImage: string | undefined;
+  let dockerWslDistribution: string | undefined;
   let readOnly = false;
   let enableWeb = false;
   let sandbox = false;
@@ -83,6 +88,14 @@ export function parseAgentCliArgs(argv: readonly string[], cwd = process.cwd()):
       if (val === "openai-compatible" || val === "anthropic" || val === "ollama") provider = val;
     } else if (arg === "--allow-command") {
       allowCommand = true;
+    } else if (arg === "--docker-image" && argv[i + 1]) {
+      dockerImage = argv[++i]!.trim();
+    } else if (arg.startsWith("--docker-image=")) {
+      dockerImage = arg.slice("--docker-image=".length).trim();
+    } else if (arg === "--docker-wsl-distribution" && argv[i + 1]) {
+      dockerWslDistribution = argv[++i]!.trim();
+    } else if (arg.startsWith("--docker-wsl-distribution=")) {
+      dockerWslDistribution = arg.slice("--docker-wsl-distribution=".length).trim();
     } else if (arg === "--read-only") {
       readOnly = true;
     } else if (arg === "--enable-web") {
@@ -96,6 +109,8 @@ export function parseAgentCliArgs(argv: readonly string[], cwd = process.cwd()):
     workspace,
     ...(prompt !== undefined ? { prompt } : {}),
     allowCommand,
+    ...(dockerImage ? { dockerImage } : {}),
+    ...(dockerWslDistribution ? { dockerWslDistribution } : {}),
     readOnly,
     enableWeb,
     sandbox,
@@ -163,7 +178,7 @@ function resolveCliModelAdapter(args: StandaloneCliArgs): AgentModelAdapter {
       ...(envApiKey ? { apiKey: envApiKey } : {}),
       model: modelId
     };
-    return new UpstreamModelClient(cfg).asModelAdapter(modelId);
+    return createUpstreamAgentAdapter(new UpstreamModelClient(cfg), modelId);
   }
 
   // Strictly read-only lookup against host infrastructure (never creates or mutates agents/host/*).
@@ -171,31 +186,10 @@ function resolveCliModelAdapter(args: StandaloneCliArgs): AgentModelAdapter {
     const hostDir = join(resolve(process.cwd(), "agents"), "host");
     if (existsSync(getHostInfrastructureFilePath(hostDir))) {
       const infra = readHostInfrastructureConfig(hostDir);
-      const defaultBinding = resolveHostDefaultChatBinding(infra);
-      if (defaultBinding) {
-        const source = infra.providerSources.find((s) => s.id === defaultBinding.providerId && s.enabled);
-        const keys = source ? resolveEffectiveSourceApiKeys(hostDir, source) : [];
-        const modelId = args.model ?? defaultBinding.modelId;
-        if (source && modelId && (keys.length > 0 || source.adapterType === "ollama")) {
-          const cfg: LlmProviderConfig = {
-            provider:
-              source.adapterType === "anthropic"
-                ? "anthropic"
-                : source.adapterType === "ollama"
-                  ? "ollama"
-                  : "openai-compatible",
-            adapterType: source.adapterType,
-            sourceId: source.id,
-            baseUrl: args.baseUrl ?? source.baseUrl,
-            apiKey: keys[0],
-            apiKeys: keys,
-            keyRotationStrategy: source.keyRotationStrategy,
-            customHeaders: source.customHeaders,
-            timeoutMs: source.timeoutMs,
-            model: modelId
-          };
-          return new UpstreamModelClient(cfg).asModelAdapter(modelId);
-        }
+      const config = resolveHostChatProvider(infra, hostDir)?.config;
+      if (config?.model) {
+        const modelId = args.model ?? config.model;
+        return createUpstreamAgentAdapter(new UpstreamModelClient({ ...config, baseUrl: args.baseUrl ?? config.baseUrl, model: modelId }), modelId);
       }
     }
   } catch {
@@ -211,6 +205,7 @@ export async function createStandaloneCliAgent(
   args: StandaloneCliArgs,
   options: { adapter?: AgentModelAdapter; agentToolsDir?: string; builtinSkillsDir?: string } = {}
 ): Promise<{ runtime: ComposedAgentRuntime; host: ExtensionCoreHost }> {
+  const adapter = options.adapter ?? resolveCliModelAdapter(args);
   const host = new ExtensionCoreHost();
   const defaultAgentToolsDir =
     options.agentToolsDir ?? resolve(fileURLToPath(new URL("../../../plugins/agent-tools", import.meta.url)));
@@ -227,7 +222,9 @@ export async function createStandaloneCliAgent(
       "builtin.workspace-tools": {
         workspace_root: args.workspace,
         enable_write_edit: !args.readOnly,
-        enable_command_execution: args.allowCommand
+        enable_command_execution: args.allowCommand,
+        ...(args.dockerImage ? { docker_image: args.dockerImage } : {}),
+        ...(args.dockerWslDistribution ? { docker_wsl_distribution: args.dockerWslDistribution } : {})
       },
       ...(args.searchUrl
         ? {
@@ -257,7 +254,6 @@ export async function createStandaloneCliAgent(
     host.setPackageEnabled("builtin.mcp-bridge", true);
   }
 
-  const adapter = options.adapter ?? resolveCliModelAdapter(args);
   const runtime = createUniversalAgent({
     host,
     adapter,
@@ -283,7 +279,13 @@ export async function runAgentCli(
   }
 ): Promise<number> {
   const args = parseAgentCliArgs(argv);
-  const { runtime } = await createStandaloneCliAgent(args);
+  const { runtime, host } = await createStandaloneCliAgent(args);
+  const session = { sessionId: "session:cli", principalId: "owner:local", principalTrust: "owner_verified" as const };
+  const shutdown = new AbortController();
+  const close = () => {
+    runtime.stop();
+    return host.dispose();
+  };
 
   let activeTurnAbort: AbortController | null = null;
   const onSigint = () => {
@@ -291,38 +293,43 @@ export async function runAgentCli(
       activeTurnAbort.abort(new DOMException("Interrupted by Ctrl+C", "AbortError"));
       io.writeErr("\n[Cancelled active turn]\n");
     } else {
-      runtime.stop();
-      process.exit(130);
+      shutdown.abort(new DOMException("Interrupted by Ctrl+C", "AbortError"));
     }
   };
 
   if (args.prompt !== undefined) {
     activeTurnAbort = new AbortController();
-    process.once("SIGINT", onSigint);
+    process.on("SIGINT", onSigint);
     try {
-      const report = await runtime.ingest({ text: args.prompt }, activeTurnAbort.signal);
-      const reply = report.cycles.at(-1)?.delivery.text ?? "";
-      io.writeOut(`${reply}\n`);
-      return 0;
+      const report = await runtime.ingest({ ...session, text: args.prompt }, activeTurnAbort.signal);
+      const rl = process.stdin.isTTY ? createInterface({ input: process.stdin, output: process.stderr }) : undefined;
+      try {
+        return await deliverCliTurn(runtime, host, report.cycles.at(-1), activeTurnAbort.signal, io,
+          rl ? prompt => rl.question(prompt, {signal: activeTurnAbort!.signal}) : undefined);
+      } finally { rl?.close(); }
+    } catch (error) {
+      if (activeTurnAbort.signal.aborted) return 130;
+      throw error;
     } finally {
       process.removeListener("SIGINT", onSigint);
-      runtime.stop();
+      await close();
     }
   }
 
   process.on("SIGINT", onSigint);
   const rl = createInterface({ input: process.stdin, output: process.stdout });
+  rl.on("SIGINT", onSigint);
   io.writeOut(`ai0 standalone agent ready (workspace: ${args.workspace}). Type 'exit' to quit.\n`);
   try {
-    while (true) {
-      const line = (await rl.question("agent> ")).trim();
+    while (!shutdown.signal.aborted) {
+      const line = (await rl.question("agent> ", { signal: shutdown.signal })).trim();
       if (!line) continue;
       if (line === "exit" || line === "quit") break;
       activeTurnAbort = new AbortController();
       try {
-        const report = await runtime.ingest({ text: line }, activeTurnAbort.signal);
-        const reply = report.cycles.at(-1)?.delivery.text ?? "";
-        io.writeOut(`${reply}\n`);
+        const report = await runtime.ingest({ ...session, text: line }, activeTurnAbort.signal);
+        await deliverCliTurn(runtime, host, report.cycles.at(-1), activeTurnAbort.signal, io,
+          prompt => rl.question(prompt, {signal: activeTurnAbort!.signal}));
       } catch (error) {
         if (activeTurnAbort.signal.aborted) continue;
         io.writeErr(`Error: ${error instanceof Error ? error.message : String(error)}\n`);
@@ -330,11 +337,14 @@ export async function runAgentCli(
         activeTurnAbort = null;
       }
     }
-    return 0;
+    return shutdown.signal.aborted ? 130 : 0;
+  } catch (error) {
+    if (shutdown.signal.aborted) return 130;
+    throw error;
   } finally {
     process.removeListener("SIGINT", onSigint);
     rl.close();
-    runtime.stop();
+    await close();
   }
 }
 

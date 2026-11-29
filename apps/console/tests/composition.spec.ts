@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { startStudioTaskModel } from "./studio-task-model.js";
 
 test("composes external page, button and submenu through host activation and removal", async ({ page, request }) => {
   const bootstrap = await (await request.get("/api/studio/bootstrap")).json();
@@ -78,5 +79,127 @@ test("WebChat owns its navigation, page and composer extensions", async ({ page,
     await expect(page.getByRole("textbox", { name: "输入聊天消息" })).toBeVisible();
   } finally {
     await request.post("/api/studio/config", { headers, data: { ecosystem: { plugins } } });
+  }
+});
+
+test("shows the same state forecast as the management API while its provider is mounted", async ({ page, request }) => {
+  const bootstrap = await (await request.get("/api/studio/bootstrap?mode=live")).json();
+  const headers = { "x-ai0-owner-token": bootstrap.ownerToken };
+  const plugins = bootstrap.snapshot.studioConfig.ecosystem.plugins as { id: string; enabled: boolean }[];
+  const providerId = "builtin.companion-homeostasis";
+  expect(plugins.some(plugin => plugin.id === providerId)).toBe(true);
+  async function toggle(enabled: boolean) {
+    const response = await request.post("/api/studio/config", { headers, data: {
+      ecosystem: { plugins: plugins.map(plugin => plugin.id === providerId ? { ...plugin, enabled } : plugin) }
+    } });
+    expect(response.ok()).toBe(true);
+  }
+  async function samples() {
+    const resource = await request.get("/api/admin/v1/instance/continuous-state?target_instance=live", { headers });
+    expect(resource.ok()).toBe(true);
+    return (await resource.json()).samples;
+  }
+  try {
+    await toggle(true);
+    await page.goto("/soul/homeostasis");
+    const forecast = page.getByRole("img", { name: "节律、即时情绪与基准心境预测" });
+    await expect(forecast).toBeVisible();
+    const observed = await samples();
+    expect(observed).toHaveLength(24);
+    const latest = await (await request.get("/api/studio/bootstrap?mode=live")).json();
+    expect(latest.snapshot.homeostasisSamples).toEqual(observed);
+    await toggle(false);
+    await expect(forecast).toHaveCount(0);
+    expect(await samples()).toEqual([]);
+    await expect(page.getByRole("heading", { name: "24 小时作息活力曲线" })).toBeVisible();
+  } finally {
+    await request.post("/api/studio/config", { headers, data: { ecosystem: { plugins } } });
+  }
+});
+
+test("Studio P0 runs direct and multi-step tasks with their selected completion condition", async ({ page, request }) => {
+  const bootstrap = await (await request.get("/api/studio/bootstrap?mode=live")).json();
+  const { agency } = bootstrap.snapshot.studioConfig;
+  const headers = { "x-ai0-owner-token": bootstrap.ownerToken };
+  const upstream = await startStudioTaskModel();
+  const sourceId = "studio-task-fixture-source";
+  const sources = "/api/admin/v1/integrations/sources";
+  const live = "?target_instance=live";
+  try {
+    const source = await request.post(sources + live, { headers, data: {
+      id: sourceId, label: "Studio task test", vendor: "Fixture", baseUrl: upstream.baseUrl,
+      adapterType: "openai_compatible", supportedCapabilities: ["chat"], initialApiKey: "fixture", enabled: true
+    } });
+    expect(source.ok()).toBe(true);
+    const located = await request.post(sources + "/" + sourceId + "/fetch-models" + live, { headers });
+    expect(await located.json()).toMatchObject({ ok: true });
+    const imported = await request.post(sources + "/" + sourceId + "/import-models" + live, {
+      headers, data: { modelIds: [upstream.modelId] }
+    });
+    expect(imported.ok()).toBe(true);
+    const { models } = await imported.json() as { models: Array<{ id: string }> };
+    expect(models).toHaveLength(1);
+    const agent = {
+      specialty: "验证 Studio 交付条件",
+      modelInstanceId: models[0]!.id,
+      systemPrompt: "Follow the approved completion condition.",
+      allowedTools: ["rag.search_docs"],
+      enabled: true
+    };
+    const configured = await request.post("/api/studio/config", { headers, data: {
+      agency: { subAgents: [
+        { ...agent, id: "fixture.direct-search", name: "直接检索", executionMode: "service_executor",
+          executor: { owner: "host.knowledge", name: "search", version: 1, provider: "host.knowledge" } },
+        { ...agent, id: "fixture.w2-analyst", name: "多步研究", executionMode: "agent_tool_loop" }
+      ] }
+    } });
+    expect(configured.ok()).toBe(true);
+    await page.goto("/capabilities/agents");
+    const title = page.getByRole("textbox", { name: "任务目标" });
+    const create = page.getByRole("button", { name: "派发任务" });
+    const tasks = [
+      { agentName: "直接检索", goal: "直接检索测试的资料", condition: undefined },
+      { agentName: "多步研究", goal: "起草只交付文本的报告", condition: "交付文本" },
+      { agentName: "多步研究", goal: "查询用于多步研究的资料", condition: "执行知识库检索" },
+      { agentName: "多步研究", goal: "缺少回执的检索", condition: "执行知识库检索", pendingReview: true }
+    ];
+    for (const { agentName, goal, condition, pendingReview } of tasks) {
+      await page.getByRole("combobox", { name: "专项子代理" }).click();
+      await page.getByRole("option", { name: agentName, exact: true }).click();
+      await title.fill(goal);
+      if (condition) {
+        await page.getByRole("combobox", { name: "交付条件" }).click();
+        await page.getByRole("option", { name: condition, exact: true }).click();
+      }
+      await create.click();
+      const task = page.locator("[data-task-card]", { hasText: goal });
+      await task.getByRole("button", { name: "批准执行" }).click();
+      await task.getByRole("button", { name: "执行任务" }).click();
+      if (pendingReview) {
+        await expect(task.getByText("已暂停", { exact: true })).toBeVisible();
+        await expect(task).toContainText("执行结果未知，等待核查");
+        continue;
+      }
+      await expect(task.getByText("已完成并归档", { exact: true })).toBeVisible();
+      if (condition === "交付文本") await expect(task).toContainText("已生成研究草稿。");
+      else {
+        await expect(task).toContainText("检索完成，0 个片段");
+        await task.getByText("查看检索回执", { exact: true }).click();
+        await expect(task.getByText(`查询词「${goal}」`, { exact: true })).toBeVisible();
+        await expect(task.getByText(/事件 evt_task_/)).toBeVisible();
+      }
+    }
+    await page.reload();
+    for (const { goal, pendingReview } of tasks) {
+      const status = pendingReview ? "已暂停" : "已完成并归档";
+      await expect(page.locator("[data-task-card]", { hasText: goal }).getByText(status, { exact: true })).toBeVisible();
+    }
+  } finally {
+    try {
+      await request.post("/api/studio/config", { headers, data: { agency: { subAgents: agency.subAgents } } });
+      await request.delete(sources + "/" + sourceId + live, { headers });
+    } finally {
+      await upstream.close();
+    }
   }
 });

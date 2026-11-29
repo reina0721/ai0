@@ -1,0 +1,39 @@
+{
+  "name": "@ai0/model-providers",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Model discovery, connectivity probes and inference for HTTP model providers",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./metadata": {
+      "development": "./src/metadata/index.ts",
+      "types": "./dist/metadata/index.d.ts",
+      "default": "./dist/metadata/index.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --config vitest.config.ts",
+    "test:entrypoints": "node --conditions=development --import tsx --test tests/entrypoints.test.mjs && node --test tests/entrypoints.test.mjs"
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "4.0.107",
+    "@ai-sdk/deepseek": "3.0.89",
+    "@ai-sdk/openai-compatible": "3.0.94",
+    "ai": "7.0.179"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}

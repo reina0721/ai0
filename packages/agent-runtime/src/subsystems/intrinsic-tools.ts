@@ -16,15 +16,21 @@ import type {
 } from "@ai0/extension-core";
 import type {
   AgentToolDefinition,
+  AgentToolExecutionContext,
   AgentToolProvider,
+  AgentToolScope,
   AgentValueSchema,
   AudienceScope,
+  BackgroundSubagentRecord,
   CapabilityRisk,
   CognitionMemoryQuery,
   CognitionMemoryRecord,
   CognitionMemoryTier,
-  StateDomain
+  StateDomain,
+  SubagentDelegationResult
 } from "@ai0/protocol";
+
+export type { BackgroundSubagentRecord, SubagentDelegationResult, SubagentMailboxMessage } from "@ai0/protocol";
 
 export const INTRINSIC_TOOLS_PACKAGE_ID = "runtime.intrinsic";
 
@@ -53,34 +59,6 @@ export interface SubagentDelegationParams {
   readonly maxSteps?: number;
 }
 
-export interface SubagentDelegationResult {
-  readonly summary: string;
-  readonly stopReason: string;
-  readonly rounds: number;
-  readonly toolCallsExecuted: number;
-  readonly goalVerification: string;
-}
-
-export interface SubagentMailboxMessage {
-  readonly messageId: string;
-  readonly from: "parent" | "subagent";
-  readonly content: string;
-  readonly createdAtMs: number;
-}
-
-export interface BackgroundSubagentRecord {
-  readonly subagentId: string;
-  readonly parentSessionId: string;
-  readonly task: string;
-  readonly status: "running" | "completed" | "failed" | "cancelled";
-  readonly inbox: readonly SubagentMailboxMessage[];
-  readonly outbox: readonly SubagentMailboxMessage[];
-  readonly result?: SubagentDelegationResult;
-  readonly error?: string;
-  readonly startedAtMs: number;
-  readonly finishedAtMs?: number;
-}
-
 export interface SkillDirectoryEntry {
   readonly packageId: string;
   readonly skillId: string;
@@ -104,10 +82,11 @@ export interface IntrinsicToolRuntimePort {
     steps: readonly AgentPlanStep[],
     basedOnMemoryIds?: readonly string[]
   ): AgentActivePlan;
-  delegateSubagent(params: SubagentDelegationParams, signal: AbortSignal): Promise<SubagentDelegationResult>;
-  spawnBackgroundSubagent?(params: SubagentDelegationParams): BackgroundSubagentRecord;
-  listBackgroundSubagents?(): readonly BackgroundSubagentRecord[];
-  sendSubagentMessage?(subagentId: string, content: string): BackgroundSubagentRecord;
+  delegateSubagent(params: SubagentDelegationParams, signal: AbortSignal, context: AgentToolExecutionContext): Promise<SubagentDelegationResult>;
+  spawnBackgroundSubagent?(params: SubagentDelegationParams, context: AgentToolExecutionContext): BackgroundSubagentRecord;
+  listBackgroundSubagents?(scope: AgentToolScope): readonly BackgroundSubagentRecord[];
+  sendSubagentMessage?(scope: AgentToolScope, subagentId: string, content: string): BackgroundSubagentRecord;
+  cancelBackgroundSubagent?(scope: AgentToolScope, subagentId: string): BackgroundSubagentRecord;
   listSkills(query?: string): readonly SkillDirectoryEntry[];
   activateSkill(packageOrSkillId: string): ActivatedSkillManual;
   dispatchBackgroundGoal(params: {
@@ -313,10 +292,11 @@ export function createIntrinsicAgentTools(
         }
       },
       resultSchema: passthroughResultSchema,
-      async execute(call, signal) {
+      async execute(call, signal, context) {
+        if (!context?.scope) return { status: "failed", error: "SUBAGENT_SCOPE_REQUIRED" };
         try {
           const parsed = call.input as SubagentDelegationParams;
-          const outcome = await port.delegateSubagent(parsed, signal);
+          const outcome = await port.delegateSubagent(parsed, signal, context);
           return {
             status: outcome.stopReason === "finished" ? "verified" : "unverified",
             value: outcome
@@ -500,7 +480,10 @@ export function createIntrinsicAgentTools(
         try {
           const parsed = call.input as { query: string; limit?: number };
           const memories = await port.recallMemories(parsed, signal);
-          return { status: "verified", value: { count: memories.length, memories } };
+          return {
+            status: "verified", value: { count: memories.length, memories },
+            provenanceRefs: { memoryIds: memories.map(memory => memory.memoryId), eventIds: [] }
+          };
         } catch (error) {
           if (signal.aborted) throw error;
           return { status: "failed", error: error instanceof Error ? error.message : String(error) };
@@ -684,7 +667,7 @@ export function createIntrinsicAgentTools(
             name: "agent.spawn_background_subagent",
             description:
               "Launch an asynchronous background subagent under an attenuated ScopedExtensionView with a mailbox.",
-            capabilityRisk: options.subagentCapabilityRisk ?? "read_only_safe",
+            capabilityRisk: options.subagentCapabilityRisk ?? "low_read_and_scoped_write",
             inputSchema: {
               jsonSchema: {
                 type: "object",
@@ -717,9 +700,10 @@ export function createIntrinsicAgentTools(
               }
             },
             resultSchema: passthroughResultSchema,
-            execute(call) {
+            execute(call, _signal, context) {
+              if (!context?.scope) return { status: "failed" as const, error: "SUBAGENT_SCOPE_REQUIRED" };
               try {
-                const rec = port.spawnBackgroundSubagent!(call.input as SubagentDelegationParams);
+                const rec = port.spawnBackgroundSubagent!(call.input as SubagentDelegationParams, context);
                 return { status: "verified" as const, value: rec };
               } catch (error) {
                 return {
@@ -743,46 +727,82 @@ export function createIntrinsicAgentTools(
               jsonSchema: {
                 type: "object",
                 properties: {
-                  subagentId: { type: "string" },
-                  message: { type: "string" }
+                  subagentId: { type: "string" }
                 },
                 additionalProperties: false
               },
               parse(raw: unknown) {
                 const obj = raw === undefined || raw === null ? {} : expectRecord(raw, "agent.check_subagents");
                 return {
-                  ...(typeof obj.subagentId === "string" && obj.subagentId.trim()
-                    ? { subagentId: obj.subagentId.trim() }
-                    : {}),
-                  ...(typeof obj.message === "string" && obj.message.trim()
-                    ? { message: obj.message.trim() }
-                    : {})
+                  ...(typeof obj.subagentId === "string" && obj.subagentId.trim() ? { subagentId: obj.subagentId.trim() } : {})
                 };
               }
             },
             resultSchema: passthroughResultSchema,
-            execute(call) {
-              try {
-                const parsed = (call.input ?? {}) as { subagentId?: string; message?: string };
-                if (parsed.subagentId && parsed.message && port.sendSubagentMessage) {
-                  const updated = port.sendSubagentMessage(parsed.subagentId, parsed.message);
-                  return { status: "verified" as const, value: { count: 1, subagents: [updated] } };
-                }
-                const all = port.listBackgroundSubagents!();
-                const filtered = parsed.subagentId ? all.filter((s) => s.subagentId === parsed.subagentId) : all;
-                return { status: "verified" as const, value: { count: filtered.length, subagents: filtered } };
-              } catch (error) {
-                return {
-                  status: "failed" as const,
-                  error: error instanceof Error ? error.message : String(error)
-                };
-              }
+            execute(call, _signal, context) {
+              if (!context?.scope) return { status: "failed" as const, error: "SUBAGENT_SCOPE_REQUIRED" };
+              const { subagentId } = call.input as { subagentId?: string };
+              const all = port.listBackgroundSubagents!(context.scope);
+              const subagents = subagentId ? all.filter(item => item.subagentId === subagentId) : all;
+              return { status: "verified" as const, value: { count: subagents.length, subagents } };
             },
             project: (value: unknown) => value
           }
         ] satisfies AgentToolDefinition[])
-      : [])
+      : []),
+    ...(port.sendSubagentMessage ? [subagentMutationTool(
+      "agent.send_subagent_message", "Queue a message for the next model request of this session's subagent.", true,
+      (scope, subagentId, message) => port.sendSubagentMessage!(scope, subagentId, message!)
+    )] : []),
+    ...(port.cancelBackgroundSubagent ? [subagentMutationTool(
+      "agent.cancel_subagent", "Cancel a running background subagent owned by this session.", false,
+      (scope, subagentId) => port.cancelBackgroundSubagent!(scope, subagentId)
+    )] : [])
   ];
+}
+
+function subagentMutationTool(
+  name: string,
+  description: string,
+  requiresMessage: boolean,
+  mutate: (scope: AgentToolScope, subagentId: string, message?: string) => BackgroundSubagentRecord
+): AgentToolDefinition {
+  return {
+    name,
+    description,
+    capabilityRisk: "low_read_and_scoped_write",
+    inputSchema: {
+      jsonSchema: {
+        type: "object",
+        required: requiresMessage ? ["subagentId", "message"] : ["subagentId"],
+        properties: {
+          subagentId: { type: "string", minLength: 1 },
+          ...(requiresMessage ? { message: { type: "string", minLength: 1, maxLength: 4096 } } : {})
+        },
+        additionalProperties: false
+      },
+      parse(raw: unknown) {
+        const { subagentId, message } = expectRecord(raw, name);
+        if (typeof subagentId !== "string" || !subagentId.trim()) throw new TypeError("A subagent ID is required");
+        if (requiresMessage && (typeof message !== "string" || !message.trim() || message.length > 4096)) {
+          throw new TypeError("Invalid subagent message");
+        }
+        return { subagentId, message };
+      }
+    },
+    resultSchema: passthroughResultSchema,
+    execute(call, signal, context) {
+      signal.throwIfAborted();
+      if (!context?.scope) return { status: "failed", error: "SUBAGENT_SCOPE_REQUIRED" };
+      const { subagentId, message } = call.input as { subagentId: string; message?: string };
+      try {
+        return { status: "verified", value: mutate(context.scope, subagentId, message) };
+      } catch (error) {
+        return { status: "failed", error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+    project: value => value
+  };
 }
 
 /**

@@ -24,6 +24,7 @@ const processes = [
       ...process.env,
       AI0_PLUGINS_DIR: [createCompositionFixtures(scratch), process.env.AI0_PLUGINS_DIR].filter(Boolean).join(delimiter),
       AI0_USER_PLUGINS_DIR: join(scratch, "user-plugins"),
+      AI0_WORKSPACE_STATE_DIR: join(scratch, "workspace-state"),
       AI0_INSTANCE_DIR: instanceDir,
       AI0_AGENTS_ROOT: dirname(instanceDir),
       AI0_TEST_DETERMINISTIC_MODEL: "1",

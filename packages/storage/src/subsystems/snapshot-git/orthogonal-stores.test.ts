@@ -1,28 +1,23 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HostInfrastructureConfigSchema } from "@ai0/protocol";
+import { HostInfrastructureConfigSchema, ProviderSourceSchema, ModelInstanceSchema } from "@ai0/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { resolveHostDefaultChatBinding } from "./instance-capability-binding.js";
+import { resolveHostChatConnection } from "./instance-capability-binding.js";
+import { getHostVaultFilePath, saveHostVaultKey, readHostVaultKey, resolveEffectiveSourceApiKeys } from "./host-vault.js";
+import { findModelReferences } from "./model-references.js";
 import {
+  upsertProviderSource,
+  deleteProviderSource,
   addSourceApiKey,
-  deleteModelInstance,
-  deleteProviderInstance,
-  findProviderReferences,
-  importMcpServersFromJson,
-  readHostInfrastructureConfig,
-  readHostVaultKey,
   removeSourceApiKey,
-  resolveEffectiveSourceApiKeys,
-  resolveHostInfrastructureDir,
-  saveHostVaultKey,
   upsertModelInstance,
-  upsertPlatformChannelInstance,
-  upsertProviderInstance,
-  upsertProviderSource
-} from "./host-infrastructure-store.js";
+  deleteModelInstance
+} from "./host-provider-store.js";
+import { importMcpServersFromJson, upsertPlatformChannelInstance } from "./host-integration-store.js";
+import { getHostInfrastructureFilePath, resolveHostInfrastructureDir, readHostInfrastructureConfig } from "./host-infrastructure-store.js";
 import {
   deleteUserAgentSkill,
   importUserSkillMarkdown,
@@ -36,7 +31,7 @@ import {
   writeExtensionRuntimeConfig
 } from "./extension-state-store.js";
 import {
-  ensureOrthogonalStoresMigrated,
+  ensureOrthogonalStores,
   readInstanceProfileConfig
 } from "./instance-profile-store.js";
 
@@ -64,34 +59,51 @@ describe("orthogonal host infrastructure & instance profile stores", () => {
     dirs.push(root);
     const instanceDir = join(root, "alpha.agent");
     const hostDir = resolveHostInfrastructureDir(instanceDir);
-    const { infrastructure, instanceProfiles } = ensureOrthogonalStoresMigrated(instanceDir, hostDir);
-    expect(resolveHostDefaultChatBinding(infrastructure)).toBeUndefined();
-    expect(instanceProfiles.profiles[0]?.primaryChat).toEqual({ providerId: "unconfigured", modelId: "unconfigured" });
-    expect(ensureOrthogonalStoresMigrated(instanceDir, hostDir).instanceProfiles).toEqual(instanceProfiles);
+    const { infrastructure, instanceProfiles } = ensureOrthogonalStores(instanceDir, hostDir);
+    expect(resolveHostChatConnection(infrastructure, hostDir)).toBeUndefined();
+    expect(instanceProfiles.profiles[0]?.primaryChat).toBeUndefined();
+    expect(ensureOrthogonalStores(instanceDir, hostDir).instanceProfiles).toEqual(instanceProfiles);
 
-    const configuredInfra = upsertProviderInstance(
-      hostDir,
-      {
-        id: "prov_ready_chat",
-        label: "Ready Chat",
-        vendor: "OpenAI Compatible",
-        capabilityKind: "chat",
-        adapterType: "openai_compatible",
-        baseUrl: "https://relay.example.com/v1",
-        apiKeyMasked: "",
-        models: ["gpt-4.1-mini"],
-        defaultTemperature: 0.7,
-        defaultMaxTokens: 4096,
-        enabled: true,
-        health: { status: "ready", latencyMs: 42 }
-      },
-      "sk-live-key-1234567890"
-    );
+    upsertProviderSource(hostDir, ProviderSourceSchema.parse({
+      id: "ready_source", vendor: "Relay", label: "Ready Chat", adapterType: "openai_compatible"
+    }));
+    addSourceApiKey(hostDir, "ready_source", "sk-live-key-1234567890");
+    const configuredInfra = upsertModelInstance(hostDir, ModelInstanceSchema.parse({
+      id: "ready_model", sourceId: "ready_source", displayName: "Ready", modelId: "gpt-4.1-mini",
+      capabilityKind: "chat", health: {status: "ready", latencyMs: 42}
+    }));
     const betaInstanceDir = join(root, "beta.agent");
-    const betaMigrated = ensureOrthogonalStoresMigrated(betaInstanceDir, hostDir);
-    expect(betaMigrated.instanceProfiles.profiles[0]?.primaryChat).toEqual(
-      resolveHostDefaultChatBinding(configuredInfra)
+    const beta = ensureOrthogonalStores(betaInstanceDir, hostDir);
+    expect(beta.instanceProfiles.profiles[0]?.primaryChat).toEqual(
+      resolveHostChatConnection(configuredInfra, hostDir)?.binding
     );
+  });
+
+  it("reports incompatible infrastructure and vault files without rewriting them or losing model bindings", () => {
+    const hostDir = mkdtempSync(join(tmpdir(), "ai0-formats-"));
+    dirs.push(hostDir);
+    const configFile = getHostInfrastructureFilePath(hostDir);
+    const legacyConfig = '{"schemaVersion":1,"providers":[]}';
+    writeFileSync(configFile, legacyConfig);
+    expect(() => readHostInfrastructureConfig(hostDir)).toThrow();
+    expect(readFileSync(configFile, "utf8")).toBe(legacyConfig);
+
+    const freshHost = join(hostDir, "fresh");
+    upsertProviderSource(freshHost, ProviderSourceSchema.parse({
+      id: "source", vendor: "Relay", label: "Relay", adapterType: "openai_compatible"
+    }));
+    const { keyEntry } = addSourceApiKey(freshHost, "source", "fixture-secret");
+    const previous = upsertModelInstance(freshHost, ModelInstanceSchema.parse({
+      id: "model", sourceId: "source", displayName: "Test", modelId: "upstream", capabilityKind: "chat"
+    }));
+    const vaultFile = getHostVaultFilePath(freshHost);
+    const legacyVault = '{"source":"legacy-secret"}';
+    writeFileSync(vaultFile, legacyVault);
+    expect(() => removeSourceApiKey(freshHost, "source", keyEntry.id)).toThrow();
+    expect(readHostInfrastructureConfig(freshHost)).toEqual(previous);
+    expect(() => deleteProviderSource(freshHost, "source")).toThrow();
+    expect(readHostInfrastructureConfig(freshHost)).toEqual(previous);
+    expect(readFileSync(vaultFile, "utf8")).toBe(legacyVault);
   });
 
   it("supports dynamic provider & platform CRUD with isolated host vault secrets", () => {
@@ -100,34 +112,17 @@ describe("orthogonal host infrastructure & instance profile stores", () => {
     const instanceDir = join(root, "alpha.agent");
     const hostDir = resolveHostInfrastructureDir(instanceDir);
 
-    ensureOrthogonalStoresMigrated(instanceDir, hostDir);
+    ensureOrthogonalStores(instanceDir, hostDir);
 
-    const updated = upsertProviderInstance(
-      hostDir,
-      {
-        id: "prov_custom_openai",
-        label: "我的中转站",
-        vendor: "OpenAI Compatible",
-        capabilityKind: "chat",
-        adapterType: "openai_compatible",
-        baseUrl: "https://relay.example.com/v1",
-        apiKeyMasked: "",
-        models: ["gpt-4.1", "gpt-4.1-mini"],
-        defaultTemperature: 0.7,
-        defaultMaxTokens: 4096,
-        enabled: true,
-        health: { status: "untested", latencyMs: 0 }
-      },
-      "sk-test-secret-1234567890"
-    );
-
-    const created = updated.providers.find((p) => p.id === "prov_custom_openai");
-    expect(created?.label).toBe("我的中转站");
-    expect(created?.apiKeyMasked).toContain("••••••");
-    expect(readHostVaultKey(hostDir, "prov_custom_openai")).toBe("sk-test-secret-1234567890");
-
-    saveHostVaultKey(hostDir, "prov_custom_openai", "sk-rotated-999999999");
-    expect(readHostVaultKey(hostDir, "prov_custom_openai")).toBe("sk-rotated-999999999");
+    const source = ProviderSourceSchema.parse({
+      id: "prov_custom_openai", label: "我的中转站", vendor: "Relay", adapterType: "openai_compatible"
+    });
+    upsertProviderSource(hostDir, source);
+    const { keyEntry } = addSourceApiKey(hostDir, source.id, "sk-test-secret-1234567890");
+    expect(keyEntry.maskedPreview).toContain("••••••");
+    expect(readHostVaultKey(hostDir, source.id, keyEntry.id)).toBe("sk-test-secret-1234567890");
+    saveHostVaultKey(hostDir, source.id, "sk-rotated-999999999", keyEntry.id);
+    expect(readHostVaultKey(hostDir, source.id, keyEntry.id)).toBe("sk-rotated-999999999");
 
     const withPlatform = upsertPlatformChannelInstance(hostDir, {
       id: "qq.napcat.main",
@@ -142,10 +137,10 @@ describe("orthogonal host infrastructure & instance profile stores", () => {
     expect(withPlatform.platforms.some((p) => p.id === "qq.napcat.main")).toBe(true);
 
     const instanceCfg = readInstanceProfileConfig(instanceDir);
-    expect(findProviderReferences("prov_custom_openai", instanceCfg)).toHaveLength(0);
-    deleteProviderInstance(hostDir, "prov_custom_openai");
-    expect(readHostInfrastructureConfig(hostDir).providers.some((p) => p.id === "prov_custom_openai")).toBe(false);
-    expect(readHostVaultKey(hostDir, "prov_custom_openai")).toBeUndefined();
+    expect(findModelReferences(["mdl_custom"], instanceCfg)).toHaveLength(0);
+    deleteProviderSource(hostDir, "prov_custom_openai");
+    expect(readHostInfrastructureConfig(hostDir).providerSources.some((p) => p.id === "prov_custom_openai")).toBe(false);
+    expect(readHostVaultKey(hostDir, source.id, keyEntry.id)).toBeUndefined();
   });
 
   it("supports v2 ProviderSource multi-key rotation, $ENV_VAR resolution, ModelInstances, and MCP JSON import", () => {

@@ -9,10 +9,13 @@ apps/console/test-results/
 .env
 .env.*
 !.env.example
+tmp
 souls/**/*.sqlite
 souls/**/*.sqlite-shm
 souls/**/*.sqlite-wal
 souls/**/.snapshots/
 souls/**/vault/
+agents/**/vault/
+agents/**/sandboxes/
 souls/**/plugins/
 user-plugins/

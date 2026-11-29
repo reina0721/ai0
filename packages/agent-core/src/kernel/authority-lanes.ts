@@ -50,6 +50,9 @@ export function collectStepContextProvenance(
   for (const round of rounds) {
     for (const rec of round.receipts) {
       toolCallIds.add(rec.call.id);
+      if (rec.result.status === "failed") continue;
+      for (const id of rec.result.provenanceRefs?.memoryIds ?? []) memoryIds.add(id);
+      for (const id of rec.result.provenanceRefs?.eventIds ?? []) eventIds.add(id);
     }
   }
   return {

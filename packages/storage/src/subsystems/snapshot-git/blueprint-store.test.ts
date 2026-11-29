@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ModelInstanceSchema, ProviderSourceSchema } from "@ai0/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   exportInstanceToBlueprint,
@@ -13,6 +14,9 @@ import {
   writeHostOwnerClaim
 } from "./blueprint-store.js";
 import { readInstanceArchiveConfig } from "./instance-directory.js";
+import { addSourceApiKey, upsertModelInstance, upsertProviderSource } from "./host-provider-store.js";
+import { deleteHostVaultKey } from "./host-vault.js";
+import { ensureOrthogonalStores, readInstanceProfileConfig } from "./instance-profile-store.js";
 
 describe("AgentBlueprint & CharacterCardV3 instantiation and roundtrip", () => {
   const dirs: string[] = [];
@@ -45,7 +49,7 @@ describe("AgentBlueprint & CharacterCardV3 instantiation and roundtrip", () => {
         post_history_instructions: "Cite step provenance.",
         capability_slot_overrides: {
           reasoning: { mode: "Inherit" },
-          embedding: { mode: "Override", sourceId: "prov_bge_embed", modelId: "bge-m3" }
+          embedding: { mode: "Override", modelInstanceId: "mdl_bge" }
         }
       },
       "bp_architect"
@@ -85,5 +89,41 @@ describe("AgentBlueprint & CharacterCardV3 instantiation and roundtrip", () => {
     expect(exportedBp.display_name).toBe("Systems Architect");
     const exportedCard = exportInstanceToCharacterCardV3(layout.rootPath);
     expect(exportedCard.data.name).toBe("Systems Architect");
+  });
+
+  it("writes the first usable chat binding when creating an instance with a stale Vault reference", () => {
+    const root = mkdtempSync(join(tmpdir(), "ai0-blueprint-binding-"));
+    dirs.push(root);
+    const hostDir = join(root, "custom-host");
+    for (const id of ["primary", "fallback"]) {
+      upsertProviderSource(hostDir, ProviderSourceSchema.parse({
+        id, label: id, vendor: "Relay", adapterType: "openai_compatible"
+      }));
+      const { keyEntry } = addSourceApiKey(hostDir, id, "fixture-secret-" + id);
+      upsertModelInstance(hostDir, ModelInstanceSchema.parse({
+        id: "mdl_" + id,
+        sourceId: id,
+        displayName: id,
+        modelId: id,
+        capabilityKind: "chat",
+        health: { status: id === "primary" ? "ready" : "configured" }
+      }));
+      if (id === "primary") deleteHostVaultKey(hostDir, id, keyEntry.id);
+    }
+
+    const layout = instantiateAgentFromBlueprint({
+      instancesDirPath: root,
+      hostDirPath: hostDir,
+      blueprint: {
+        spec: "agent_blueprint_v1",
+        spec_version: "1.0",
+        blueprint_id: "bp_binding",
+        display_name: "Binding"
+      }
+    });
+    const expected = { modelInstanceId: "mdl_fallback" };
+    expect(readInstanceProfileConfig(layout.rootPath).profiles[0]?.primaryChat).toEqual(expected);
+    const { instanceProfiles } = ensureOrthogonalStores(join(root, "other.agent"), hostDir);
+    expect(instanceProfiles.profiles[0]?.primaryChat).toEqual(expected);
   });
 });

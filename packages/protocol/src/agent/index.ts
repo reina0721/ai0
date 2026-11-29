@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TaintLevelSchema } from "../control-plane/index.js";
 
 export const AuthorityRoleSchema = z.enum([
   "system_invariant",
@@ -134,7 +135,13 @@ export const AgentToolCallSchema = z.object({
 });
 
 export const AgentToolResultSchema = z.union([
-  z.object({ status: z.enum(["verified", "unverified"]), value: z.unknown() }),
+  z.object({
+    status: z.enum(["verified", "unverified"]),
+    value: z.unknown(),
+    resultTaint: TaintLevelSchema.optional(),
+    artifactRefId: z.string().optional(),
+    provenanceRefs: z.object({ memoryIds: z.array(z.string()), eventIds: z.array(z.string()) }).optional()
+  }),
   z.object({ status: z.literal("failed"), error: z.string() })
 ]);
 
@@ -178,3 +185,5 @@ export type TaskExecutorInput = z.infer<typeof TaskExecutorInputSchema>;
 export type TaskExecutorReceipt = z.infer<typeof TaskExecutorReceiptSchema>;
 
 export * from "./contracts.js";
+export * from "./structured-model.js";
+export * from "./subagent-mailbox.js";

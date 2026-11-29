@@ -257,14 +257,14 @@ it("uses bound HTTP models, checks evidence in both channel requests and counts 
     writeInstanceProfileConfig(rt.instanceDir, {
       ...cfg,
       profiles: cfg.profiles.map(profile => ({
-        ...profile, primaryChat: { providerId: "prov_ollama_local", modelId: "qwen2.5:7b-instruct" }
+        ...profile, primaryChat: { modelInstanceId: "mdl_ollama_qwen25" }
       })),
       capabilities: {
         ...cfg.capabilities,
         knowledge: {
           ...cfg.capabilities.knowledge,
-          embeddingBinding: { providerId: "prov_bge_embed", modelId: "bge-m3" },
-          rerankBinding: { providerId: "prov_bge_rerank", modelId: "BAAI/bge-reranker-v2-m3" }
+          embeddingBinding: { modelInstanceId: "mdl_bge_m3_embed" },
+          rerankBinding: { modelInstanceId: "mdl_bge_reranker_v2" }
         }
       }
     });

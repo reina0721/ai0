@@ -1,19 +1,18 @@
+import type { AgentCore } from "@ai0/agent-core";
 import {
   planContextWindow,
   ProviderNotConfiguredError,
   requestFingerprint,
-  tracePreparedRequest,
   UpstreamModelClient,
-  type AgentCore,
-  type LlmProviderConfig,
-  type ModelTraceLease,
-  type StructuredModelRequest
-} from "@ai0/agent-core";
+  type LlmProviderConfig
+} from "@ai0/model-providers";
 import { createUniversalAgent, type ComposedAgentRuntime } from "@ai0/agent-runtime";
 import { CapabilityPolicyGate, ProfiledInferenceClient, type StructuredInferenceProfile } from "@ai0/cognition-core";
 import type {
   AgentModelAdapter,
   AgentPromptInput,
+  StructuredModelRequest,
+  StructuredModelTransport,
   AudienceScope,
   ChannelTokenUsage,
   CognitionResponseContract,
@@ -21,6 +20,7 @@ import type {
 } from "@ai0/protocol";
 import { cognitionResponseContractFacet, type ExtensionCoreHost } from "@ai0/sdk";
 import type { InstanceConsoleStudioConfig } from "@ai0/storage";
+import { createUpstreamAgentAdapter, recordPreparedModelStep, tracePreparedRequest, type AgentModelTraceLease } from "./upstream-agent-adapter.js";
 
 export interface CognitionResponseOutput {
   surface_utterance: string;
@@ -144,13 +144,13 @@ export function planDialogueWindow(
 }
 
 export class ProfiledDialogueClient {
-  private readonly upstream: Pick<UpstreamModelClient, "generateStructured">;
+  private readonly upstream: StructuredModelTransport<LlmProviderConfig>;
 
   constructor(
     private readonly config?: LlmProviderConfig,
     private readonly allowDeterministicSandbox = false,
     private readonly profile?: StructuredInferenceProfile<DialogueSynthesisInput, CognitionResponseOutput>,
-    transport?: Pick<UpstreamModelClient, "generateStructured">
+    transport?: StructuredModelTransport<LlmProviderConfig>
   ) {
     this.upstream = transport ?? new UpstreamModelClient(config);
   }
@@ -173,13 +173,14 @@ export class ProfiledDialogueClient {
       throw new Error("Structured dialogue profile is required for generateDialogue");
     }
     try {
-      const client = new ProfiledInferenceClient(this.upstream as Pick<UpstreamModelClient, "generateStructured">, this.profile);
+      const client = new ProfiledInferenceClient(this.upstream, this.profile);
+      const dynamicLlmConfig = input.dynamicLlmConfig ?? this.config;
       const res = await client.generate(
         input,
         {
-          model: input.routedModelId || this.config?.model || "default",
+          model: dynamicLlmConfig?.model ?? (input.routedModelId || this.config?.model || "default"),
           stepId: input.stepId ?? "dialogue-step",
-          dynamicLlmConfig: input.dynamicLlmConfig ?? this.config
+          dynamicLlmConfig
         },
         signal,
         onReasoning
@@ -220,20 +221,38 @@ export function selectResponseContract(host: ExtensionCoreHost, id: string | und
   return matches[0];
 }
 
+function visibleDialogueText(output: unknown): string {
+  const text = String(output);
+  const candidate = text.trim();
+  if (!candidate.startsWith("{") || !candidate.endsWith("}")) return text;
+  try {
+    const envelope = JSON.parse(candidate) as Partial<DialogueSynthesisOutput>;
+    if (typeof envelope.surface_utterance === "string" &&
+        typeof envelope.provider_used === "string" && typeof envelope.model_used === "string") {
+      return envelope.surface_utterance;
+    }
+  } catch {
+    return text;
+  }
+  return text;
+}
+
 export function channelInference(options: {
   studio: InstanceConsoleStudioConfig;
   host: ExtensionCoreHost;
   agent?: ComposedAgentRuntime;
   upstream: UpstreamModelClient;
+  fallbackModel?: string;
   currentStudio?: () => InstanceConsoleStudioConfig;
   response?: ReturnType<typeof selectResponseContract>;
   modelPackageId?: string;
   sandboxFallback: boolean;
   preview?: boolean;
-  trace?: ModelTraceLease;
+  trace?: AgentModelTraceLease;
   channelId?: string;
   sessionId?: string;
   principalId?: string;
+  principalTrust?: import("@ai0/protocol").PrincipalTrust;
 }) {
   const runtimeAgent = options.agent ?? createUniversalAgent({ host: options.host, bypassPerception: true, bypassExpression: true });
 
@@ -312,14 +331,22 @@ export function channelInference(options: {
     let model = input.routedModelId;
     let provider = options.modelPackageId ?? "upstream";
     let usage: ChannelTokenUsage | undefined;
-    const textAdapter = options.upstream.asModelAdapter(model, options.trace, input.dynamicLlmConfig, {
-      onReasoning,
-      onFinish(actualProvider, actualModel, counts) {
-        provider = actualProvider;
-        model = actualModel;
-        usage = counts;
+    const textAdapter = createUpstreamAgentAdapter(
+      options.upstream,
+      input.dynamicLlmConfig?.model ?? options.fallbackModel ?? model,
+      {
+        trace: options.trace,
+        providerConfig: input.dynamicLlmConfig,
+        observer: {
+          onReasoning,
+          onFinish(actualProvider, actualModel, counts) {
+            provider = actualProvider;
+            model = actualModel;
+            usage = counts;
+          }
+        }
       }
-    });
+    );
     const adapter: AgentModelAdapter = {
       capabilities: { tools: true, structuredOutput: true },
       async *model(request) {
@@ -328,13 +355,15 @@ export function channelInference(options: {
             yield* textAdapter.model(request);
             return;
           }
-          const structuredReq: StructuredModelRequest<unknown> = {
-            model,
+          const structuredReq: StructuredModelRequest<unknown, LlmProviderConfig> = {
+            model: input.dynamicLlmConfig?.model ?? (model || options.fallbackModel || ""),
             system: [...request.prompt.system, ...request.prompt.developer].join("\n"),
             observation: request.prompt.users.join("\n"),
             trace: { stepId: request.manifest.stepId, fragments: parsed.fragments, outputContract: contract },
             outputSchema: request.output?.schema,
-            dynamicLlmConfig: input.dynamicLlmConfig,
+            dynamicLlmConfig: options.trace
+              ? { ...input.dynamicLlmConfig, traceLease: options.trace }
+              : input.dynamicLlmConfig,
             validate: (value) => {
               try {
                 profile!.parse(JSON.stringify(value));
@@ -378,9 +407,9 @@ export function channelInference(options: {
         runId: input.stepId,
         eventId: input.stepId,
         channelId: options.channelId ?? "channel.default",
-        sessionId: options.sessionId ?? "session:default",
-        principalId: options.principalId ?? "owner:local",
-        principalTrust: input.audienceScope === "only_owner" ? "owner_verified" : "stranger",
+        sessionId: options.sessionId,
+        principalId: options.principalId,
+        principalTrust: options.principalTrust,
         audienceScope: input.audienceScope,
         taintLevel: input.audienceScope === "only_owner" ? "trusted_owner" : "untrusted_external",
         userText: input.userText,
@@ -429,7 +458,7 @@ export function channelInference(options: {
             : { id: contract, version: "1", parse: (text) => text },
         wrapFetch: options.trace && ((request, name, send) => tracePreparedRequest(options.trace!, request, name, send)),
         onStep(manifest) {
-          options.trace?.({ stepId: manifest.stepId, assembly: manifest, attempts: [], model }, [], provider);
+          recordPreparedModelStep(options.trace, manifest, model, provider);
         },
         previewOnly: Boolean(options.preview)
       });
@@ -440,7 +469,7 @@ export function channelInference(options: {
 
       const result = scopedResult.action!;
       if (result.stopReason !== "finished") throw new Error("Dialogue exceeded its step limit");
-      if (!entry) return { surface_utterance: String(result.output), provider_used: provider, model_used: model, usage };
+      if (!entry) return { surface_utterance: visibleDialogueText(result.output), provider_used: provider, model_used: model, usage };
       const reply = options.host.invokeFacet(entry, (facet) => facet.toOutput(result.output));
       if (typeof reply?.surface_utterance !== "string") {
         throw new Error("Response contract produced no deliverable text");

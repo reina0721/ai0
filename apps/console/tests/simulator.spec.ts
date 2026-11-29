@@ -2,11 +2,11 @@ import { expect, test } from "./console-preferences.js";
 import { watchBrowser } from "./browser-guard.js";
 
 test("simulator submits the selected audience and venue to the sandbox daemon", async ({ page, consolePreferences }) => {
-  await consolePreferences.set({ soulTheme: "astral-blue" });
+  await consolePreferences.set({ accentTheme: "astral-blue" });
   const browser = watchBrowser(page);
-  await page.goto("/channels/simulator?mode=sandbox");
+  await page.goto("/system/simulator?mode=sandbox");
   const root = page.locator("[data-console-root]");
-  const main = root.locator('main[data-workspace-id="channels.simulator"]');
+  const main = root.locator('main[data-workspace-id="system.simulator"]');
   const audience = main.getByRole("combobox", { name: "受众", exact: true });
   const text = main.getByRole("textbox", { name: "模拟文本" });
   const run = main.getByRole("button", { name: "运行模拟", exact: true });
@@ -42,7 +42,7 @@ test("simulator submits the selected audience and venue to the sandbox daemon", 
     expect(result.ok()).toBe(true);
     const delivered = await result.json();
     expect(typeof delivered.expression?.fallback_text).toBe("string");
-    await expect(main.getByText(delivered.expression.fallback_text, { exact: true })).toBeVisible();
+    await expect(main.locator('[aria-live="polite"]').getByText(delivered.expression.fallback_text, { exact: true })).toBeVisible();
   }
 
   expect(browser.takeErrors()).toEqual([]);

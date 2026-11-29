@@ -89,8 +89,8 @@ export function PluginPageHost({ page, snapshot }: { page: RegisteredPage; snaps
       targetInstance,
       instanceId: snapshot?.instanceId,
       personaName: snapshot?.personaName || "未就绪",
-      accentTheme: ctx?.accentTheme ?? snapshot?.studioConfig?.systemSettings.accentTheme ?? "astral-blue",
-      appearance: ctx?.appearance ?? snapshot?.studioConfig?.systemSettings.appearance ?? "light",
+      accentTheme: ctx?.accentTheme ?? snapshot?.infrastructure?.systemSettings.accentTheme ?? "astral-blue",
+      appearance: ctx?.appearance ?? snapshot?.infrastructure?.systemSettings.appearance ?? "light",
       connected: channelConnected,
       loading: Boolean(ctx?.loading),
       error: ctx?.error ?? undefined,
@@ -112,8 +112,8 @@ export function PluginPageHost({ page, snapshot }: { page: RegisteredPage; snaps
       snapshot?.consolidationJournal,
       pluginId,
       snapshot?.instanceId,
-      snapshot?.studioConfig?.systemSettings.appearance,
-      snapshot?.studioConfig?.systemSettings.accentTheme,
+      snapshot?.infrastructure?.systemSettings.appearance,
+      snapshot?.infrastructure?.systemSettings.accentTheme,
       targetInstance
     ]
   );

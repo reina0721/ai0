@@ -1,6 +1,7 @@
 import {
   ExecutionIdempotencyLedger,
   runAgentTurn,
+  type AgentHostTool,
   type AgentRunResult,
   type ApprovedActionTurn
 } from "@ai0/agent-core";
@@ -94,6 +95,7 @@ export interface AgencyTaskRecord {
     | "running"
     | "waiting_owner_approval"
     | "premise_invalidated_needs_review"
+    | "execution_result_needs_review"
     | "interrupted_recoverable"
     | "completed"
     | "cancelled";
@@ -112,6 +114,7 @@ export interface ToolLoopTaskExecutionOptions {
   readonly profile?: AgentOutputProfile;
   readonly manualPackageIds?: readonly string[];
   readonly allowedTools?: readonly string[];
+  readonly hostTools?: readonly AgentHostTool[];
   readonly highRiskOwnerApproved?: boolean;
   readonly initialTaint?: TaintLevel;
   readonly idempotencyLedger?: ExecutionIdempotencyLedger;
@@ -119,12 +122,15 @@ export interface ToolLoopTaskExecutionOptions {
   readonly maxSteps?: number;
   readonly signal?: AbortSignal;
   readonly verifyGoal?: (rounds: readonly AgentRound[], signal: AbortSignal) => boolean | Promise<boolean>;
+  readonly goalRequiresVerification?: boolean;
+  readonly deferCompletion?: boolean;
 }
 
 export interface ToolLoopTaskExecutionResult {
   readonly report: AgentRunResult;
   readonly task: AgencyTaskRecord;
   readonly verifiedToolCount: number;
+  readonly readyToComplete: boolean;
 }
 
 export class AgencyTaskWorker {
@@ -160,7 +166,7 @@ export class AgencyTaskWorker {
         lifecycle:
           active.status === "completed"
             ? "Step8_EpisodicCrystallization"
-            : active.status === "cancelled"
+            : active.status === "cancelled" || active.status === "execution_result_needs_review"
               ? "Step7_VerifyAndAdapt"
               : "Step5_Actuation",
         cursor: active.current_step,
@@ -232,6 +238,7 @@ export class AgencyTaskWorker {
     if (task.status !== "running") {
       throw new Error(`Task ${options.taskId} is not runnable (status=${task.status})`);
     }
+    if (this.taskControllers.has(task.task_id)) throw new Error(`Task ${task.task_id} is already running`);
     const maxSteps = options.maxSteps ?? 8;
     const controller = new AbortController();
     this.taskControllers.set(task.task_id, controller);
@@ -240,6 +247,8 @@ export class AgencyTaskWorker {
       options.initialTaint ?? (task.principal === "owner_verified" ? "trusted_owner" : "untrusted_external");
     const activeLedger = options.idempotencyLedger ?? this.idempotencyLedger;
     const scopeId = options.idempotencyScopeId ?? `w2_task:${task.task_id}`;
+    const goalRequiresVerification =
+      options.deferCompletion === true || options.goalRequiresVerification === true || options.verifyGoal !== undefined;
 
     try {
       const report = await runAgentTurn({
@@ -251,8 +260,10 @@ export class AgencyTaskWorker {
         modelId: options.modelId,
         profile: options.profile,
         verifyGoal: options.verifyGoal,
+        goalRequiresVerification,
         bindings: {
           host,
+          hostTools: options.hostTools,
           modelPackageId: options.modelPackageId,
           manualPackageIds: options.manualPackageIds,
           audience: task.audience_scope,
@@ -292,47 +303,31 @@ export class AgencyTaskWorker {
       });
 
       task.executed_side_effects_count = activeLedger.listByScope(scopeId).length;
-      const verifiedToolCount = report.rounds
-        .flatMap((round) => round.receipts)
-        .filter((receipt) => receipt.result.status === "verified").length;
+      const receipts = report.rounds.flatMap((round) => round.receipts);
+      const verifiedToolCount = receipts.filter((receipt) => receipt.result.status === "verified").length;
 
       this.syncTaskStatusFromCoordinator(task.task_id);
-      if (this.tasks.get(task.task_id)?.status === "running") {
-        task.lifecycle = "Step8_EpisodicCrystallization";
-        task.status = report.stopReason === "finished" ? "completed" : "waiting_owner_approval";
-        const finalSummary =
-          report.stopReason === "finished"
-            ? `${task.goal}：已完成（核验动作 ${verifiedToolCount} 项）`
-            : `${task.goal}：达到步数上限，等待复核`;
-        const snapshot = this.coordinator.getSnapshot();
-        const impulses =
-          task.status === "completed"
-            ? Object.fromEntries(
-                Object.entries(this.completionImpulses).filter(([id]) =>
-                  Object.hasOwn(snapshot.D2_CONTINUOUS_STATES.values, id)
-                )
-              )
-            : {};
+      const readyToComplete =
+        task.status === "running" && report.stopReason === "finished" &&
+        (!goalRequiresVerification || report.goalVerification === "verified");
 
-        if (Object.keys(impulses).length > 0) {
-          this.coordinator.submitTransactionBundle({
-            tx_id: `w2_complete:${task.task_id}:${this.clock.nowMs()}`,
-            proposals: [
-              this.buildTaskProposal(snapshot, task, finalSummary, initialTaint),
-              {
-                proposal_id: `w2:${this.clock.nowMs()}:${++this.proposalSequence}`,
-                domain: "D2_CONTINUOUS_STATES",
-                base_rev: snapshot.domain_revs.D2_CONTINUOUS_STATES,
-                source_event_ids: [task.source_event_id],
-                payload: { impulses }
-              }
-            ]
-          });
+      if (task.status === "running" && !readyToComplete) {
+        if (!goalRequiresVerification) {
+          task.lifecycle = "Step8_EpisodicCrystallization";
+          task.status = "waiting_owner_approval";
+          this.publish(task, `${task.goal}：达到步数上限，等待复核`, initialTaint);
         } else {
-          this.publish(task, finalSummary, initialTaint);
+          this.markTaskExecutionForReview(task.task_id, `${task.goal}：${
+            report.stopReason === "step_limit" ? "达到步数上限，等待复核" : "执行结果待核查"
+          }`, initialTaint);
         }
       }
-      return { report, task: { ...task, steps: [...task.steps] }, verifiedToolCount };
+      if (readyToComplete && !options.deferCompletion && !this.commitCompletion(
+        task, `${task.goal}：已完成（核验动作 ${verifiedToolCount} 项）`, initialTaint
+      )) {
+        throw new Error(`Failed to commit completion for task ${task.task_id}`);
+      }
+      return { report, task: { ...task, steps: [...task.steps] }, verifiedToolCount, readyToComplete };
     } catch (error) {
       task.executed_side_effects_count = activeLedger.listByScope(scopeId).length;
       this.syncTaskStatusFromCoordinator(task.task_id);
@@ -343,6 +338,8 @@ export class AgencyTaskWorker {
           `[前提记忆已纠正待重审] ${task.goal} (已执行副作用 ${task.executed_side_effects_count} 项)`.slice(0, 100),
           initialTaint
         );
+      } else if (latestStatus === "running" && goalRequiresVerification) {
+        this.markTaskExecutionForReview(task.task_id, `${task.goal}：执行结果待核查`, initialTaint);
       }
       throw error;
     } finally {
@@ -350,6 +347,69 @@ export class AgencyTaskWorker {
         this.taskControllers.delete(task.task_id);
       }
     }
+  }
+
+  /** Finalizes a task after its completion evidence has been persisted by the host. */
+  completeVerifiedTask(
+    taskId: string,
+    evidenceEventId: string,
+    summary: string,
+    taint: TaintLevel = "trusted_owner"
+  ): boolean {
+    this.hydrateFromCoordinator();
+    this.syncTaskStatusFromCoordinator(taskId);
+    const task = this.tasks.get(taskId);
+    if (task?.status === "completed") return true;
+    if (!task || !["running", "execution_result_needs_review", "interrupted_recoverable"].includes(task.status)) {
+      return false;
+    }
+    return this.commitCompletion(task, summary, taint, evidenceEventId);
+  }
+
+  markTaskExecutionForReview(taskId: string, summary: string, taint: TaintLevel = "trusted_owner"): boolean {
+    this.hydrateFromCoordinator();
+    this.syncTaskStatusFromCoordinator(taskId);
+    const task = this.tasks.get(taskId);
+    if (task?.status === "execution_result_needs_review") return true;
+    if (!task || !["running", "waiting_owner_approval", "interrupted_recoverable"].includes(task.status)) return false;
+    const next: AgencyTaskRecord = { ...task, status: "execution_result_needs_review", lifecycle: "Step7_VerifyAndAdapt" };
+    const snapshot = this.coordinator.getSnapshot();
+    const decision = this.coordinator.submitProposal(this.buildTaskProposal(snapshot, next, summary, taint));
+    if (!decision.accepted) return false;
+    Object.assign(task, next);
+    this.taskControllers.get(taskId)?.abort(new DOMException("Task execution requires review", "AbortError"));
+    return true;
+  }
+
+  private commitCompletion(task: AgencyTaskRecord, summary: string, taint: TaintLevel, evidenceEventId?: string): boolean {
+    const snapshot = this.coordinator.getSnapshot();
+    const next: AgencyTaskRecord = { ...task, status: "completed", lifecycle: "Step8_EpisodicCrystallization" };
+    const taskProposal = this.buildTaskProposal(snapshot, next, summary, taint);
+    const sourceEventIds = evidenceEventId === undefined ? [task.source_event_id] : [task.source_event_id, evidenceEventId];
+    taskProposal.source_event_ids = sourceEventIds;
+    const proposals = [taskProposal];
+    const impulses = Object.fromEntries(
+      Object.entries(this.completionImpulses).filter(([id]) => Object.hasOwn(snapshot.D2_CONTINUOUS_STATES.values, id))
+    );
+    if (Object.keys(impulses).length > 0) {
+      proposals.push({
+        proposal_id: `w2:${this.clock.nowMs()}:${++this.proposalSequence}`,
+        domain: "D2_CONTINUOUS_STATES",
+        base_rev: snapshot.domain_revs.D2_CONTINUOUS_STATES,
+        source_event_ids: sourceEventIds,
+        payload: { impulses }
+      });
+    }
+    const decision = evidenceEventId === undefined && proposals.length === 1
+      ? this.coordinator.submitProposal(taskProposal)
+      : this.coordinator.submitTransactionBundle({
+          tx_id: `w2_complete:${task.task_id}:${this.clock.nowMs()}`,
+          require_committed_events: evidenceEventId !== undefined,
+          proposals
+        });
+    if (!decision.accepted) return false;
+    Object.assign(task, next);
+    return true;
   }
 
   async collectPlanningContext(taskId: string, maxTokens = 120): Promise<Array<{ slot_id: string; text: string }>> {

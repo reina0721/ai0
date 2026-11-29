@@ -13,16 +13,30 @@ import {
 } from "../design-system/primitives/index.js";
 import { MainRoundedCardOutlet } from "../design-system/shell/index.js";
 import { renderConsoleIcon } from "../design-system/tokens/index.js";
-import type { ConsoleLiveSnapshot } from "../live-snapshot.js";
+import { taskDeliveryDescription, type ConsoleLiveSnapshot, type ConsoleStudioState, type StudioCompletionRequirement } from "../live-snapshot.js";
 import { resolveConsoleRoute, type ConsoleRoute } from "../router/routes.js";
 import { RuntimeTerminalWorkspace, SandboxLabWorkspace } from "./runtime-observation-workspace.js";
 import { ChannelControlWorkspace } from "./channel-control-workspace.js";
+import { SubagentMail } from "./subagent-mail.js";
 import { WorkspaceHeader } from "./workspace.js";
 
 export interface Domain7RuntimePageProps {
   pathname: string;
   snapshot?: ConsoleLiveSnapshot;
   onNavigate?: (path: string, route?: ConsoleRoute) => void;
+}
+
+function completionOptions(agent?: ConsoleStudioState["agency"]["subAgents"][number]) {
+  const options: Array<{ value: StudioCompletionRequirement; label: string }> = [];
+  if (!agent) return options;
+  const loop = agent.executionMode === "agent_tool_loop";
+  if (loop) options.push({ value: "text", label: "交付文本" });
+  const ref = agent.executor;
+  const knowledge = ref?.owner === "host.knowledge" && ref.name === "search" && ref.version === 1 && ref.provider === "host.knowledge";
+  if (agent.allowedTools.includes("rag.search_docs") && (knowledge || (loop && !ref))) {
+    options.push({ value: "knowledge_search", label: "执行知识库检索" });
+  }
+  return options;
 }
 
 export function Domain7RuntimePage(props: Domain7RuntimePageProps): ReactElement {
@@ -33,6 +47,8 @@ export function Domain7RuntimePage(props: Domain7RuntimePageProps): ReactElement
 
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [subAgent, setNewTaskSubAgent] = useState("");
+  const [selection, setSelection] = useState<StudioCompletionRequirement>("text");
+  const [legacySelections, setLegacySelections] = useState<Record<string, StudioCompletionRequirement>>({});
   const newTaskSubAgent = subAgent || studio?.agency.subAgents.find((agent) => agent.enabled)?.id || "";
   const [pending, setPending] = useState(false);
   const canWrite = Boolean(ctx?.ownerToken && ctx.mode === "live");
@@ -40,6 +56,8 @@ export function Domain7RuntimePage(props: Domain7RuntimePageProps): ReactElement
   // SubAgents, Async Tasks & Scheduled Promises
   if (route?.id === "capabilities.agents") {
     const agency = studio?.agency;
+    const choices = completionOptions(agency?.subAgents.find((agent) => agent.id === newTaskSubAgent));
+    const requirement = choices.find((option) => option.value === selection)?.value ?? choices[0]?.value;
 
     const handleCreateTask = async () => {
       if (!ctx || !canWrite || pending || !newTaskTitle.trim() || !newTaskSubAgent) return;
@@ -48,11 +66,12 @@ export function Domain7RuntimePage(props: Domain7RuntimePageProps): ReactElement
         await ctx.postStudio("/api/studio/co-work-task", {
           action: "create",
           title: newTaskTitle.trim(),
+          completionRequirement: requirement,
           subAgentId: newTaskSubAgent || agency?.subAgents[0]?.id
         });
         setNewTaskTitle("");
         await ctx.refreshSnapshot();
-        ctx.showToast("异步任务已派发至后台 SubAgent");
+        ctx.showToast("任务已登记，等待批准");
       } catch (err) {
         ctx.showToast(`派发失败：${err instanceof Error ? err.message : String(err)}`);
       } finally {
@@ -60,17 +79,19 @@ export function Domain7RuntimePage(props: Domain7RuntimePageProps): ReactElement
       }
     };
 
-    const handleTaskAction = async (taskId: string, action: "approve" | "pause" | "execute") => {
+    const handleTaskAction = async (taskId: string, action: "approve" | "pause" | "execute", completionRequirement?: StudioCompletionRequirement) => {
       if (!ctx || !canWrite || pending) return;
       setPending(true);
       try {
-        const result = await ctx.postStudio("/api/studio/co-work-task", { action, taskId });
-        await ctx.refreshSnapshot();
+        const result = await ctx.postStudio("/api/studio/co-work-task", { action, taskId, completionRequirement });
         if (!result.ok) throw new Error(String(result.error ?? "任务未能推进"));
         ctx.showToast(action === "execute" ? "已记录执行回执" : action === "approve" ? "任务已批准，等待执行器" : "任务已暂停");
       } catch (err) {
-        ctx.showToast(`操作失败：${err instanceof Error ? err.message : String(err)}`);
+        const reason = err instanceof Error ? err.message : String(err);
+        ctx.showToast(reason === "EXECUTOR_RESULT_UNKNOWN" || reason === "TASK_CLAIMED_WITHOUT_RECEIPT"
+          ? "执行结果未知，等待核查" : `操作失败：${reason}`);
       } finally {
+        await ctx.refreshSnapshot();
         setPending(false);
       }
     };
@@ -81,6 +102,7 @@ export function Domain7RuntimePage(props: Domain7RuntimePageProps): ReactElement
           <WorkspaceHeader title="子代理与任务">
 
           </WorkspaceHeader>
+          <SubagentMail />
 
           <WorkspaceSection>
             <WorkspaceRow>
@@ -98,7 +120,7 @@ export function Domain7RuntimePage(props: Domain7RuntimePageProps): ReactElement
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.nativeEvent.isComposing) void handleCreateTask();
                   }}
-                  placeholder="输入任务目标，例如：检索知识库并整理架构边界审查要点..."
+                  placeholder={requirement === "knowledge_search" ? "输入精确查询词，例如：发布冻结" : "输入任务目标"}
                 />
               </div>
               <CompactSelect
@@ -108,6 +130,10 @@ export function Domain7RuntimePage(props: Domain7RuntimePageProps): ReactElement
                 onChange={setNewTaskSubAgent}
                 options={(agency?.subAgents ?? []).filter((agent) => agent.enabled).map((sa) => ({ value: sa.id, label: sa.name }))}
               />
+              {choices.length > 0 && requirement && <CompactSelect
+                id="agency-new-task-requirement" ariaLabel="交付条件" value={requirement}
+                onChange={setSelection} options={choices}
+              />}
               <RippleButton
                 variant="primary"
                 data-create-cowork-task="true"
@@ -121,9 +147,13 @@ export function Domain7RuntimePage(props: Domain7RuntimePageProps): ReactElement
             <div className="ai0-workspace-stack">
               {!agency?.activeTasks.length ? <small>暂无已登记任务。</small> : null}
               {(agency?.activeTasks ?? []).map((task) => {
-                const executor = agency?.subAgents.find(agent => agent.id === task.subAgentId && agent.enabled)?.executor;
-                const taskAction = task.status === "waiting_approval" ? "approve" :
-                  task.status === "queued" && executor ? (task.approvalCurrent ? "execute" : "approve") : undefined;
+                const agent = agency?.subAgents.find(agent => agent.id === task.subAgentId && agent.enabled);
+                const loop = agent?.executionMode === "agent_tool_loop";
+                const canApprove = task.status === "waiting_approval" || (task.status === "paused" && task.stepLabel === "已暂停");
+                const taskAction = canApprove ? "approve" :
+                  task.status === "queued" && (loop || agent?.executor) ? (task.approvalCurrent ? "execute" : "approve") : undefined;
+                const needsSelection = loop && !task.completionRequirement && taskAction === "approve";
+                const selected = task.completionRequirement ?? legacySelections[task.id];
                 return (
                 <WorkspaceItem key={task.id} as="article" data-task-card={task.id}>
                   <WorkspaceRow>
@@ -132,6 +162,12 @@ export function Domain7RuntimePage(props: Domain7RuntimePageProps): ReactElement
                       <small>
                         {task.stepLabel} · {task.createdAt}
                       </small>
+                      {selected && <small>{taskDeliveryDescription(selected, task.title)}</small>}
+                      {needsSelection && <CompactSelect<StudioCompletionRequirement | "">
+                        ariaLabel="补选交付条件" value={selected ?? ""}
+                        options={[{ value: "", label: "选择交付条件" }, ...completionOptions(agent)]}
+                        onChange={(value) => { if (value) setLegacySelections((prev) => ({ ...prev, [task.id]: value })); }}
+                      />}
                     </div>
                     <div className="ai0-workspace-actions">
                       <WorkspaceStatus data-tone={task.status === "completed" ? "good" : task.status === "waiting_approval" ? "warn" : "info"}>
@@ -143,8 +179,8 @@ export function Domain7RuntimePage(props: Domain7RuntimePageProps): ReactElement
                           size="sm"
                           data-quick-approve={task.id}
                           data-quick-kind="task"
-                          disabled={!canWrite || pending}
-                          onClick={() => void handleTaskAction(task.id, taskAction)}
+                          disabled={!canWrite || pending || (needsSelection && !selected)}
+                          onClick={() => void handleTaskAction(task.id, taskAction, taskAction === "approve" ? selected : undefined)}
                         >
                           {renderConsoleIcon("check", 13)}
                           <span>{taskAction === "execute" ? "执行任务" : "批准执行"}</span>
@@ -156,6 +192,12 @@ export function Domain7RuntimePage(props: Domain7RuntimePageProps): ReactElement
                     value={Math.max(0, Math.min(100, (task.currentStep / Math.max(1, task.totalSteps)) * 100))}
                     aria-label={`${task.title} 进度`} />
                   {task.outputSummary ? <small>产出摘要：{task.outputSummary}</small> : null}
+                  {task.searchReceipt && <details>
+                    <summary>查看检索回执</summary>
+                    <p>查询词「{task.searchReceipt.query}」</p>
+                    <p>匹配片段 · {task.searchReceipt.chunkIds.join("、") || "0 个片段"}</p>
+                    <small>调用 {task.searchReceipt.callId} · 事件 {task.evidenceId}</small>
+                  </details>}
                 </WorkspaceItem>
               ); })}
             </div>
@@ -168,7 +210,7 @@ export function Domain7RuntimePage(props: Domain7RuntimePageProps): ReactElement
                 <WorkspaceItem key={sa.id} as="article" data-subagent-id={sa.id}>
                   <WorkspaceRow>
                     <strong>{sa.name}</strong>
-                    <WorkspaceStatus data-tone="info">{sa.modelProviderId} · ≤ {sa.maxSteps} 步</WorkspaceStatus>
+                    <WorkspaceStatus data-tone="info">{sa.modelInstanceId || "继承当前模型"} · ≤ {sa.maxSteps} 步</WorkspaceStatus>
                   </WorkspaceRow>
                   <small>{sa.specialty}</small>
                   <div className="ai0-workspace-actions">

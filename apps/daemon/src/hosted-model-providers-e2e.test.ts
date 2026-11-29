@@ -1,15 +1,31 @@
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
+import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 
 import type { DiscoveredRemoteModel, ModelInstance, ProviderCatalogSource, ProviderSource, ChannelTokenUsage, InstanceProfileAndCapabilitiesConfig } from "@ai0/protocol";
-import { expect, it } from "vitest";
+import { ModelInstanceSchema, ProviderSourceSchema } from "@ai0/protocol";
+import { agentToolProviderFacet } from "@ai0/sdk";
+import {
+  addSourceApiKey,
+  deleteHostVaultKey,
+  readHostInfrastructureConfig,
+  removeSourceApiKey,
+  saveHostVaultKey,
+  upsertProviderSource,
+  writeHostInfrastructureConfig
+} from "@ai0/storage";
+import { expect, it, vi } from "vitest";
 
-import { updateStudioConfig } from "./studio-service.js";
-import { createDefaultDaemonRuntime, createUnifiedDaemonHttpServer } from "./index.js";
+import { updateStudioConfig } from "./studio-config.js";
+import { createDefaultDaemonRuntime, createUnifiedDaemonHttpApp, createUnifiedDaemonHttpServer } from "./index.js";
+import { lifecycleFixture } from "./test-support/lifecycle.js";
 
 const goModel = "glm-5.3-flash";
 const commandChatModel = "deepseek/deepseek-v4-flash";
@@ -85,6 +101,329 @@ async function listen(server: Server): Promise<string> {
 function close(server: Server): Promise<void> {
   return new Promise((resolveClose) => server.close(() => resolveClose()));
 }
+
+it("checks Vault credentials before declaring a chat model ready and uses the next available model", async (ctx) => {
+  const requests: UpstreamRequest[] = [];
+  const server = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+    requests.push({ path: request.url ?? "", headers: request.headers, body });
+    if (body.stream === true) {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.end(makeReplyStream(String(body.model), false));
+      return;
+    }
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
+  });
+  const upstream = await listen(server);
+  ctx.onTestFinished(() => close(server));
+  const { instancesRoot, runtime, request, readiness, connectChannel } = lifecycleFixture(ctx);
+  const primaryModel = "vault-primary-chat";
+  const backupModel = "vault-backup-chat";
+  const primaryKey = "test-primary-vault-key";
+  const backupKey = "test-backup-vault-key";
+
+  const addChatSource = (id: string, modelId: string, apiKey: string) =>
+    request<{ source: ProviderSource; models: ModelInstance[] }>("/api/admin/v1/integrations/sources", "POST", {
+      id,
+      label: id,
+      vendor: "OpenCode Go",
+      adapterType: "opencode_go",
+      baseUrl: `${upstream}/inference/go/openai/v1`,
+      supportedCapabilities: ["chat"],
+      initialApiKey: apiKey,
+      initialModels: [modelId]
+    }, 201);
+
+  await request("/api/admin/v1/host/claim", "POST", {});
+  const { source, models } = await addChatSource("readiness-primary", primaryModel, primaryKey);
+  const primary = models.find((model) => model.sourceId === source.id)!;
+  const keyEntry = source.apiKeys[0]!;
+  expect(keyEntry).toMatchObject({ kind: "vault_secret", enabled: true });
+  expect(await request(`/api/admin/v1/integrations/models/${primary.id}/test`, "POST", {})).toMatchObject({
+    ok: true,
+    health: { status: "ready" }
+  });
+  const card = await request<{ cardId: string }>("/api/admin/v1/cards", "POST", {
+    card: { spec: "chara_card_v3", spec_version: "3.0", data: { name: "Vault test" } }
+  }, 201);
+  await request("/api/admin/v1/instances/instantiate", "POST", { cardId: card.cardId }, 201);
+  const { channelId } = await connectChannel();
+  const turn = (text: string, status = 200) =>
+    request("/protocol/v0/channel/perception", "POST", {
+      text,
+      channel_id: channelId,
+      venue_type: "private_1on1",
+      audience_scope: "only_owner"
+    }, status);
+
+  expect((await readiness("L5_LIVE_READY")).checks.defaultChatModel).toBe(primaryModel);
+  await turn("Use the first model.");
+  expect(requests.at(-1)).toMatchObject({
+    path: goChatPath,
+    headers: { authorization: `Bearer ${primaryKey}` },
+    body: { model: primaryModel, stream: true }
+  });
+
+  deleteHostVaultKey(runtime.hostDir, source.id, keyEntry.id);
+  expect(readHostInfrastructureConfig(runtime.hostDir).providerSources.find((entry) => entry.id === source.id)?.apiKeys)
+    .toContainEqual(keyEntry);
+  const countBeforeMissingKey = requests.length;
+  expect((await readiness("L1_CLAIMED_NO_PROVIDER")).checks).toMatchObject({ providerReady: false, bindingValid: false });
+  expect(await turn("The only key is missing.", 503)).toMatchObject({ error: "PROVIDER_NOT_READY" });
+  expect(requests).toHaveLength(countBeforeMissingKey);
+
+  saveHostVaultKey(runtime.hostDir, source.id, primaryKey, keyEntry.id);
+  expect((await readiness("L5_LIVE_READY")).checks.defaultChatModel).toBe(primaryModel);
+  await turn("The first key was restored.");
+  expect(requests.at(-1)?.body.model).toBe(primaryModel);
+
+  await addChatSource("readiness-backup", backupModel, backupKey);
+  expect((await readiness("L5_LIVE_READY")).checks.defaultChatModel).toBe(primaryModel);
+  deleteHostVaultKey(runtime.hostDir, source.id, keyEntry.id);
+  expect((await readiness("L5_LIVE_READY")).checks).toMatchObject({
+    providerReady: true,
+    bindingValid: true,
+    defaultChatModel: backupModel
+  });
+  await turn("Use the remaining model automatically.");
+  expect(requests.at(-1)).toMatchObject({
+    path: goChatPath,
+    headers: { authorization: `Bearer ${backupKey}` },
+    body: { model: backupModel, stream: true }
+  });
+
+  const countBeforeCli = requests.length;
+  const tsxLoader = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
+  const { stdout } = await promisify(execFile)(process.execPath, [
+    "--conditions=development", "--import", tsxLoader,
+    fileURLToPath(new URL("./agent-cli.ts", import.meta.url)),
+    "--prompt", "Use the remaining model from the CLI."
+  ], {
+    cwd: dirname(instancesRoot),
+    env: { ...process.env, AI0_API_KEY: "", OPENAI_API_KEY: "", ANTHROPIC_API_KEY: "" }
+  });
+  expect(stdout).toContain(replyFor(backupModel));
+  expect(requests.length).toBeGreaterThan(countBeforeCli);
+  expect(requests.at(-1)).toMatchObject({
+    headers: { authorization: `Bearer ${backupKey}` },
+    body: { model: backupModel, stream: true }
+  });
+
+  await request("/api/studio/onboarding", "POST", {
+    instantiateNew: true,
+    card: {
+      spec: "chara_card_v3",
+      spec_version: "3.0",
+      data: {
+        name: "Explicit Vault binding",
+        extensions: {
+          "ai0.blueprint.v1": {
+            capability_slot_overrides: { reasoning: { mode: "Override", modelInstanceId: primary.id } }
+          }
+        }
+      }
+    }
+  });
+  const countBeforeOverride = requests.length;
+  expect((await readiness("L3_INSTANCE_CONFIG_NEEDED")).checks).toMatchObject({
+    providerReady: true,
+    bindingValid: false,
+    defaultChatModel: backupModel
+  });
+  expect(await turn("Keep the explicit model binding.", 503)).toMatchObject({ error: "PROVIDER_NOT_READY" });
+  expect(requests).toHaveLength(countBeforeOverride);
+});
+
+it("resumes an approval using the saved model instance and its current Vault credentials", async () => {
+  const requests: Array<{ model: string; authorization?: string }> = [];
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(Buffer.from(chunk));
+    const payload = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+      model: string;
+      messages: Array<{ role: string }>;
+    };
+    requests.push({ model: payload.model, authorization: req.headers.authorization });
+    const finished = payload.messages.some(message => message.role === "tool");
+    const delta = finished ? { content: "Approval settled." } : {
+      tool_calls: [{
+        index: 0, id: "call_persisted_review", type: "function",
+        function: { name: "review_draft", arguments: "{}" }
+      }]
+    };
+    const frame = (change: object, reason: string | null) => ({
+      id: "approval-response", object: "chat.completion.chunk", model: payload.model, created: 1,
+      choices: [{ index: 0, delta: change, finish_reason: reason }]
+    });
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end([frame(delta, null), frame({}, finished ? "stop" : "tool_calls")]
+      .map(value => `data: ${JSON.stringify(value)}\n\n`).join("") + "data: [DONE]\n\n");
+  });
+  const url = await listen(server);
+  const root = mkdtempSync(join(tmpdir(), "ai0-pinned-approval-"));
+  const ownerMasterToken = "test-approval-owner";
+  const sourceId = "approval-source";
+  const oldKey = "test-approval-key-before-restart";
+  const newKey = "test-approval-key-after-restart";
+  const modelInstanceId = "approval-original-instance";
+  let executions = 0;
+  const start = () => {
+    const runtime = createDefaultDaemonRuntime({
+      instanceDir: join(root, "review.agent"), builtinPluginsDir: join(root, "plugins"), ownerMasterToken
+    });
+    runtime.extensionHost.mountPackage({
+      manifest: {
+        manifest_version: "2.0.0",
+        extension_id: "fixture.approval-tool",
+        display_name: "Approval test tool",
+        version: "1",
+        author: "fixture",
+        carrier_kind: "native_code_plugin",
+        facets: [agentToolProviderFacet.id],
+        permissions: {
+          read_blackboard_domains: [], propose_mutation_domains: [], max_audience_scope: "only_owner", network_access: false
+        }
+      },
+      activate(scope) {
+        scope.contributeFacet(agentToolProviderFacet, {
+          tools: [{
+            name: "review_draft",
+            description: "Review a pending draft after approval",
+            capabilityRisk: "read_only_safe",
+            requiresApproval: true,
+            inputSchema: { jsonSchema: { type: "object", properties: {} }, parse: value => value },
+            resultSchema: { jsonSchema: { type: "string" }, parse: value => value },
+            execute() {
+              executions++;
+              return { status: "verified", value: "reviewed" };
+            },
+            project: value => value
+          }]
+        });
+      }
+    });
+    return runtime;
+  };
+  let runtime = start();
+  try {
+    upsertProviderSource(runtime.hostDir, ProviderSourceSchema.parse({
+      id: sourceId, label: "Approval test source", vendor: "Fixture", adapterType: "openai_compatible",
+      baseUrl: url + "/v1", supportedCapabilities: ["chat"]
+    }));
+    const old = addSourceApiKey(runtime.hostDir, sourceId, oldKey).keyEntry;
+    const original = ModelInstanceSchema.parse({
+      id: modelInstanceId, sourceId, displayName: "Original approval model", modelId: "original-approval-model",
+      capabilityKind: "chat", capabilities: { tools: true }, health: { status: "ready" }
+    });
+    const fallback = { ...original, id: "approval-other-instance", modelId: "different-default-model" };
+    const configured = readHostInfrastructureConfig(runtime.hostDir);
+    writeHostInfrastructureConfig(runtime.hostDir, { ...configured, modelInstances: [original, fallback] });
+    const suspended = await runtime.runAgent({
+      inputs: [{ role: "user", content: "Review this draft." }],
+      signal: new AbortController().signal,
+      bindings: { allowsTool: (_provider, name) => name === "review_draft" }
+    });
+    expect(suspended.stopReason).toBe("suspended_for_approval");
+    const id = suspended.suspendedCheckpoint!.checkpointId;
+    const journal = runtime.storage.getSuspendedTurnCheckpointJson(id)!;
+    expect(JSON.parse(journal).recoveryContext.scoped).toMatchObject({ modelInstanceId });
+    expect(journal).not.toContain(oldKey);
+    runtime.close();
+
+    runtime = start();
+    removeSourceApiKey(runtime.hostDir, sourceId, old.id);
+    addSourceApiKey(runtime.hostDir, sourceId, newKey);
+    const rotated = readHostInfrastructureConfig(runtime.hostDir);
+    const app = createUnifiedDaemonHttpApp(runtime);
+    const resume = () => app.request(`/api/admin/v1/runtime/approvals/${id}`, {
+      method: "POST", headers: { "x-ai0-owner-token": ownerMasterToken, "content-type": "application/json" },
+      body: JSON.stringify({ action: "approve" })
+    });
+    writeHostInfrastructureConfig(runtime.hostDir, { ...rotated, modelInstances: [fallback, { ...original, enabled: false }] });
+    const list = () => app.request("/api/admin/v1/runtime/approvals", {
+      headers: { "x-ai0-owner-token": ownerMasterToken }
+    });
+    const pending = await list();
+    expect(pending.status).toBe(200);
+    const summary = await pending.json();
+    expect(summary).toEqual({ total: 1, approvals: [{
+      checkpointId: id,
+      sessionId: JSON.parse(journal).recoveryContext.sessionId,
+      toolName: "review_draft",
+      createdAtMs: expect.any(Number)
+    }] });
+    expect(JSON.stringify(summary)).not.toContain("Review this draft.");
+    const blocked = await resume();
+    expect(blocked.status).toBe(409);
+    expect(await blocked.json()).toMatchObject({ error: "SUSPENDED_TURN_DEPENDENCY_UNAVAILABLE" });
+    expect(runtime.storage.getSuspendedTurnCheckpointJson(id)).toBe(journal);
+    expect(executions).toBe(0);
+    expect(requests).toEqual([{ model: original.modelId, authorization: "Bearer " + oldKey }]);
+
+    writeHostInfrastructureConfig(runtime.hostDir, { ...rotated, modelInstances: [fallback, original] });
+    const resumed = await resume();
+    expect(resumed.status).toBe(200);
+    expect(await resumed.json()).toMatchObject({
+      action: { stopReason: "finished", rounds: [{ receipts: [{ result: { status: "verified" } }] }, {}] },
+      delivery: { text: "Approval settled." }
+    });
+    expect(requests.at(-1)).toEqual({ model: original.modelId, authorization: "Bearer " + newKey });
+    expect(requests).toHaveLength(2);
+    expect(executions).toBe(1);
+    expect(runtime.storage.getSuspendedTurnCheckpointJson(id)).toBeUndefined();
+    expect(await (await list()).json()).toEqual({ approvals: [], total: 0 });
+  } finally {
+    runtime.close();
+    await close(server);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("uses the host template adapter for unavailable local catalogs without replacing an upstream cache", async () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), "ai0-local-model-catalog-"));
+  const ownerMasterToken = "local-model-catalog-token";
+  const runtime = createDefaultDaemonRuntime({
+    instanceDir: join(tempRoot, "test.agent"),
+    builtinPluginsDir: join(tempRoot, "plugins"),
+    ownerMasterToken
+  });
+  const app = createUnifiedDaemonHttpApp(runtime);
+  const sourceId = "prov_fish_tts";
+  const fetchMock = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+    .mockResolvedValueOnce(new Response(null, { status: 405 }))
+    .mockRejectedValueOnce(new TypeError("unreachable"))
+    .mockResolvedValueOnce(Response.json({ data: [{ id: "tts-upstream" }] }))
+    .mockResolvedValueOnce(new Response(null, { status: 404 }));
+  vi.stubGlobal("fetch", fetchMock);
+  const catalog = async () => {
+    const response = await app.request(`/api/admin/v1/integrations/sources/${sourceId}/fetch-models`, {
+      method: "POST", headers: { "x-ai0-owner-token": ownerMasterToken }
+    });
+    expect(response.status).toBe(200);
+    return await response.json() as ModelCatalogResponse;
+  };
+  try {
+    const fallback = { ok: true, catalogSource: "built_in", models: [{ modelId: "ai0-tts-warm-v2" }] };
+    expect(await catalog()).toMatchObject({ ...fallback, httpStatus: 404 });
+    expect(await catalog()).toMatchObject({ ok: false, httpStatus: 401, models: [] });
+    expect(await catalog()).toMatchObject({ ...fallback, httpStatus: 405 });
+    expect(await catalog()).toMatchObject(fallback);
+    expect(await catalog()).toMatchObject({ ok: true, catalogSource: "upstream", models: [{ modelId: "tts-upstream" }] });
+    expect(await catalog()).toMatchObject({ ok: false, httpStatus: 404, models: [] });
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(readHostInfrastructureConfig(runtime.hostDir).providerSources.find((source) => source.id === sourceId))
+      .toMatchObject({ catalogSource: "upstream", discoveredModels: [{ modelId: "tts-upstream" }] });
+  } finally {
+    vi.unstubAllGlobals();
+    runtime.close();
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
 
 it("discovers, imports, probes and uses hosted models through real admin and WebChat requests", async () => {
   const tempRoot = mkdtempSync(join(tmpdir(), "ai0-hosted-models-"));
@@ -208,7 +547,7 @@ it("discovers, imports, probes and uses hosted models through real admin and Web
         defaultProfileId: config.defaultProfileId,
         profiles: config.profiles.map((profile) => profile.id === config.defaultProfileId ? {
           ...profile,
-          primaryChat: { providerId: sourceId, modelId, modelInstanceId }
+          primaryChat: { modelInstanceId }
         } : profile)
       });
       await runWebChat(thread, modelId);
@@ -314,28 +653,10 @@ it("discovers, imports, probes and uses hosted models through real admin and Web
     const model = await addModel("src_test_openrouter", "empty-reply");
     expect(await admin(`integrations/models/${model.id}/test`, "POST", {})).toMatchObject({ ok: false, health: { status: "error" } });
 
-    const legacySourceId = "legacy-openrouter";
-    const legacyKey = "test-legacy-openrouter-bearer-key";
-    const legacyModelId = "openai/gpt-4.1-mini";
-    await admin("integrations/providers", "POST", {
-      id: legacySourceId,
-      label: "OpenRouter",
-      vendor: "OpenRouter",
-      adapterType: "openai_compatible",
-      capabilityKind: "chat",
-      baseUrl: `${upstream}/api/v1`,
-      apiKey: legacyKey,
-      models: [legacyModelId]
-    }, 201);
-    const { models, sources } = await admin<{ models: ModelInstance[]; sources: ProviderSource[] }>("integrations/sources");
-    expect(sources.find((source) => source.id === legacySourceId)?.adapterType).toBe("openai_compatible");
-    const legacyModel = models.find((entry) => entry.sourceId === legacySourceId && entry.modelId === legacyModelId)!;
-    expect(legacyModel).toBeDefined();
-    await probeAndUse(legacyModel, "/api/v1/chat/completions", "legacy-openrouter-thread", legacyKey);
-    expect(requests.at(-1)?.body).toMatchObject({ temperature: 0.75, response_format: { type: "json_object" } });
+    await admin("integrations/providers", "GET", undefined, 404);
 
-    const initialSourceId = "legacy-initial-models";
-    const initialModelId = "legacy/custom-model";
+    const initialSourceId = "source-initial-models";
+    const initialModelId = "example/custom-model";
     await admin("integrations/sources", "POST", {
       id: initialSourceId, label: "通用接入", vendor: "OpenAI Compatible", adapterType: "openai_compatible",
       baseUrl: `${upstream}/v1`, initialModels: [initialModelId]
@@ -375,9 +696,13 @@ it("discovers, imports, probes and uses hosted models through real admin and Web
     expect(editedGuardSource).toMatchObject({
       label: "本地守卫测试", discoveredModels: guardCatalog.models, catalogSource: "built_in", lastFetchedAt: guardCatalog.lastFetchedAt
     });
-    expect(await importModels(guardSourceId, [guardModelId, guardModelId])).toMatchObject([
+    const importedGuardModels = await importModels(guardSourceId, [guardModelId, guardModelId]);
+    expect(importedGuardModels).toMatchObject([
       { modelId: guardModelId, capabilityKind: "guard_lora" }
     ]);
+    const guardProbe = await admin(`integrations/models/${importedGuardModels[0]!.id}/test`, "POST", {});
+    expect(guardProbe).toMatchObject({ ok: true, health: { status: "ready" } });
+    expect(requests).toHaveLength(upstreamRequestCount);
   } finally {
     await close(server);
     await close(mockUpstream);
@@ -519,7 +844,7 @@ it("applies a model context override to real conversation prompts and rejects in
       profiles: profiles.map((profile) => profile.id === defaultProfileId ? {
         ...profile,
         maxContextTokens: 8000,
-        primaryChat: { providerId: sourceId, modelId, modelInstanceId: model!.id }
+        primaryChat: { modelInstanceId: model!.id }
       } : profile)
     });
 

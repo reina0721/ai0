@@ -19,11 +19,11 @@ async function attachView(name: string, view: Locator): Promise<void> {
 }
 
 test("console styles stay within the workspace and dark Material overlays retain its tokens", async ({ page, consolePreferences }) => {
-  await consolePreferences.set({ appearance: "dark", soulTheme: "astral-blue" });
+  await consolePreferences.set({ appearance: "dark", accentTheme: "astral-blue" });
   await page.goto("/dashboard");
   const root = page.locator("[data-console-root]");
   await expect(root).toHaveAttribute("data-appearance", "dark");
-  await expect(root).toHaveAttribute("data-soul-theme", "astral-blue");
+  await expect(root).toHaveAttribute("data-accent-theme", "astral-blue");
   const mainSurface = await themeColor(root, "--ai0-surface-main-card");
   const tooltipSurface = await themeColor(root, "--ai0-surface-container-high");
   const ink = await themeColor(root, "--ai0-on-surface");
@@ -98,10 +98,15 @@ test("console styles stay within the workspace and dark Material overlays retain
 
 test("provider controls and memory rows stay compact and closing the confirmation preserves data", async ({ page, consolePreferences }) => {
   await consolePreferences.set({ appearance: "dark" });
-  await page.goto("/models/providers");
-  const model = page.locator('input[data-prov-model="prov_deepseek_v3"]');
+  await page.goto("/integrations/providers");
+  await page.getByRole("button", { name: "新增服务来源", exact: true }).click();
+  const providerDialog = page.getByRole("dialog", { name: "新增服务提供商来源" });
+  await expect(providerDialog.locator('[data-vendor-template="tpl_openai"]')).toBeVisible();
+  const model = providerDialog.getByRole("textbox", { name: "新增来源 Base URL" });
   await expect(model).toBeEnabled();
-  const field = page.locator(".ai0-compact-input").filter({ has: model });
+  const field = providerDialog.locator(".ai0-compact-input").filter({
+    has: page.getByRole("textbox", { name: "新增来源 Base URL" })
+  });
   await expect(field).toHaveCSS("height", "32px");
   await model.focus();
   await expect(model).toBeFocused();
@@ -110,6 +115,14 @@ test("provider controls and memory rows stay compact and closing the confirmatio
   page.on("request", (request) => {
     if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/memory/hard-forget")) eraseRequests++;
   });
+  await page.route("**/api/admin/v1/memory/lineage?*", (route) => route.fulfill({ json: {
+    nodes: [{
+      node_type: "memory", memory_id: "visual-qa-memory", content_text: "用于确认框视觉检查的记忆",
+      memory_tier: "episodic", visibility_scope: "only_owner", taint_level: "trusted_owner"
+    }],
+    edges: [],
+    redaction_ledger_count: 0
+  } }));
   await page.goto("/memory/lineage");
   const root = page.locator("[data-console-root]");
   await expect(root).toHaveAttribute("data-appearance", "dark");
@@ -180,12 +193,19 @@ test("a narrow reduced-motion console keeps focus and the WebChat composer usabl
   await attachView("mobile-webchat-recovered-draft", root);
 });
 
-test("bootstrap failure leaves suggestion drafts available with one focus surface", async ({ page }) => {
-  await page.route("**/api/studio/bootstrap?*", (route) => route.fulfill({ status: 502, json: { error: "HTTP_502" } }));
+test("a disconnected WebChat leaves suggestion drafts available with one focus surface", async ({ page }) => {
+  let bootstrapReady = false;
+  await page.route("**/api/studio/bootstrap?*", (route) => bootstrapReady
+    ? route.continue()
+    : route.fulfill({ status: 502, json: { error: "HTTP_502" } }));
   await page.goto("/webchat");
+  await expect(page.getByRole("alert")).toContainText("暂时无法连接守护进程");
+  bootstrapReady = true;
+  await page.getByRole("button", { name: "重新连接" }).click();
   const thread = page.locator('[data-webchat-target="live"]');
+  await expect(thread.getByRole("textbox", { name: "输入聊天消息" })).toBeVisible();
+  await page.context().setOffline(true);
   await expect(thread).toContainText("暂时无法连接");
-  await expect(thread.getByRole("button", { name: "重新连接" })).toBeVisible();
   const suggestion = thread.getByRole("button", { name: "认识一下", exact: true });
   const composer = thread.getByRole("textbox", { name: "输入聊天消息" });
   await suggestion.click();
@@ -197,4 +217,7 @@ test("bootstrap failure leaves suggestion drafts available with one focus surfac
   await expect(thread.locator(".ai0-chat-composer")).toHaveCSS("border-top-width", "1px");
   await expect(thread.getByRole("button", { name: "发送", exact: true })).toBeDisabled();
   await attachView("offline-webchat-focused-draft", thread);
+  await page.context().setOffline(false);
+  await expect(thread.getByRole("button", { name: "发送", exact: true })).toBeEnabled();
+  await expect(composer).toHaveValue("介绍一下你自己。");
 });

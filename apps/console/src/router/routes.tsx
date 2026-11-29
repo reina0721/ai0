@@ -184,6 +184,7 @@ export const CONSOLE_SIDEBAR_GROUPS: readonly ConsoleSidebarNavGroup[] = Object.
     id: "group_system",
     title: "调试与系统",
     items: [
+      { id: "system.workspace", label: "开发工作区", icon: "terminal", path: "/system/workspace", domainId: "system", matchPaths: ["/system/workspace"] },
       {
         id: "system.observability",
         label: "追踪与沙盒调试",
@@ -216,6 +217,7 @@ export const CONSOLE_PRIMARY_DOMAINS: readonly ConsolePrimaryDomain[] = Object.f
 ]);
 
 export const CONSOLE_ROUTES: readonly ConsoleRoute[] = Object.freeze([
+  { id: "system.workspace", domainId: "system", label: "开发工作区", path: "/system/workspace", keywords: ["终端", "Docker", "代码导航", "LSP", "差异"] },
   // 1. Overview & Chat
   { id: "overview.dashboard", domainId: "overview", label: "仪表盘", path: "/dashboard", keywords: ["首页", "概览", "状态"] },
   { id: "overview.conversations", domainId: "overview", label: "会话管理", path: "/conversations", keywords: ["会话", "聊天记录", "UMO"] },

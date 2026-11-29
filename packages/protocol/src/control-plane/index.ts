@@ -1,3 +1,4 @@
+export * from "./state-observation.js";
 import { z } from "zod";
 
 import {
@@ -16,7 +17,6 @@ import * as OrthogonalConfig from "./orthogonal-config.js";
 
 export * from "./orthogonal-config.js";
 export * from "./provider-templates.js";
-export * from "./model-reasoning.js";
 
 /** Trust classification for a principal that contributed an input. */
 export const PrincipalTrustSchema = z.enum([
@@ -121,6 +121,12 @@ export const PolicyGateVerdictSchema = z.object({
   reason: z.string().optional()
 });
 export type PolicyGateVerdict = z.infer<typeof PolicyGateVerdictSchema>;
+
+export interface CognitionContextContribution {
+  slot_id: string;
+  text: string;
+  policy_verdict?: Omit<PolicyGateVerdict, "gate_id">;
+}
 
 const VerifiableTurnStepsSchema = z.object({
   step1_perception: z.object({
@@ -416,7 +422,6 @@ export function exportProtocolSchemaCatalog() {
       McpServerConfigSchema: descriptor("McpServerConfigSchema", OrthogonalConfig.McpServerConfigSchema),
       AgentSkillRecordSchema: descriptor("AgentSkillRecordSchema", OrthogonalConfig.AgentSkillRecordSchema),
       ExtensionMarketEntrySchema: descriptor("ExtensionMarketEntrySchema", OrthogonalConfig.ExtensionMarketEntrySchema),
-      ProviderInstanceSchema: descriptor("ProviderInstanceSchema", OrthogonalConfig.ProviderInstanceSchema),
       PlatformChannelInstanceSchema: descriptor("PlatformChannelInstanceSchema", OrthogonalConfig.PlatformChannelInstanceSchema),
       HostInfrastructureConfigSchema: descriptor("HostInfrastructureConfigSchema", OrthogonalConfig.HostInfrastructureConfigSchema),
       AgentConfigProfileSchema: descriptor("AgentConfigProfileSchema", OrthogonalConfig.AgentConfigProfileSchema),

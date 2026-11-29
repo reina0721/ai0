@@ -1,7 +1,9 @@
+import { inferModelCapabilities, PROVIDER_VENDOR_TEMPLATES } from "@ai0/model-providers/metadata";
+import type { DaemonAdminHandler, DaemonAdminHandlers } from "./admin-handler-context.js";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 
-import { CardModuleOverridesSchema, ModelInstanceSchema, ProviderSourceSchema } from "@ai0/protocol";
+import { CapabilitySlotOverridesSchema, ModelInstanceSchema, ProviderSourceSchema } from "@ai0/protocol";
 import {
   addSourceApiKey,
   deleteHostBlueprint,
@@ -10,7 +12,6 @@ import {
   exportInstanceToCharacterCardV3,
   getHostBlueprint,
   getHostCharacterCard,
-  inferModelCapabilities,
   InstanceDirectoryLayout,
   instantiateAgentFromBlueprint,
   isPlaceholderSecret,
@@ -19,7 +20,6 @@ import {
   makeDefaultModelInstanceId,
   parseAgentBlueprint,
   parseCharacterCardV3,
-  PROVIDER_VENDOR_TEMPLATES,
   readConsoleStudioConfig,
   readHostInfrastructureConfig,
   readHostOwnerClaim,
@@ -36,9 +36,8 @@ import {
   writeHostOwnerClaim,
   writeInstanceProfileConfig
 } from "@ai0/storage";
-import type { AdminOperation, AdminRouteHandler } from "@ai0/gateway";
 import type { Ai0DaemonRuntime } from "./index.js";
-import { updateStudioConfig } from "./studio-service.js";
+import { updateStudioConfig } from "./studio-config.js";
 
 type Body = Record<string, unknown>;
 function isObject(value: unknown): value is Body {
@@ -98,7 +97,7 @@ function instantiateInstance(runtime: Ai0DaemonRuntime, body: Body) {
       blueprintId,
       blueprint,
       slug: trimmed(body.slug) || undefined,
-      moduleOverrides: CardModuleOverridesSchema.optional().parse(body.moduleOverrides),
+      capabilitySlotOverrides: CapabilitySlotOverridesSchema.optional().parse(body.capabilitySlotOverrides),
       onboardingCompleted: true
     });
     runtime.activateInstanceDirectory(layout.rootPath);
@@ -113,7 +112,7 @@ function instantiateInstance(runtime: Ai0DaemonRuntime, body: Body) {
     blueprintId: cardId,
     card,
     slug: trimmed(body.slug) || undefined,
-    moduleOverrides: CardModuleOverridesSchema.optional().parse(body.moduleOverrides),
+    capabilitySlotOverrides: CapabilitySlotOverridesSchema.optional().parse(body.capabilitySlotOverrides),
     onboardingCompleted: true
   });
   runtime.activateInstanceDirectory(layout.rootPath);
@@ -141,9 +140,7 @@ function findInstance(runtime: Ai0DaemonRuntime, id: unknown): string {
   return archive.path;
 }
 
-export function createLifecycleAdminHandlers(
-  getRuntime: () => Ai0DaemonRuntime
-): Partial<Record<AdminOperation, AdminRouteHandler>> {
+export function createLifecycleAdminHandlers(): DaemonAdminHandlers {
   const handle =
     (
       operation: (
@@ -152,20 +149,20 @@ export function createLifecycleAdminHandlers(
         method: string,
         params: Record<string, string>
       ) => unknown
-    ): AdminRouteHandler =>
-    (request, context) => {
+    ): DaemonAdminHandler =>
+    (runtime, request, context) => {
       if (request.method !== "GET" && context.target_instance !== "live") {
         return { status: 403, body: { error: "LIVE_SOVEREIGNTY_FENCE_VIOLATION" } };
       }
       try {
-        return operation(getRuntime(), isObject(request.body) ? request.body : {}, request.method, context.params);
+        return operation(runtime, isObject(request.body) ? request.body : {}, request.method, context.params);
       } catch (error) {
         return lifecycleErrorResponse(error);
       }
     };
 
   return {
-    "system.readiness": () => getRuntime().computeReadiness(),
+    "system.readiness": (runtime) => runtime.computeReadiness(),
     "host.claim": handle((runtime, body) => ({
       ok: true,
       claim: claimHost(runtime, body.deploymentMode),
@@ -302,7 +299,7 @@ function configureOnboardingModel(hostDir: string, body: Body, apiKey: string) {
     addSourceApiKey(hostDir, source.id, apiKey);
   }
   upsertModelInstance(hostDir, model);
-  return { providerId, modelId, modelInstanceId: model.id };
+  return { modelInstanceId: model.id };
 }
 
 export function completeOnboarding(runtime: Ai0DaemonRuntime, body: Body) {

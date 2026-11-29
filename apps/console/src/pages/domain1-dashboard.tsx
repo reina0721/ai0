@@ -16,7 +16,7 @@ import {
 } from "../design-system/primitives/index.js";
 import { MainRoundedCardOutlet } from "../design-system/shell/index.js";
 import { renderConsoleIcon } from "../design-system/tokens/index.js";
-import type { ConsoleLiveSnapshot, PromptBrickView } from "../live-snapshot.js";
+import { formatStateAndRhythm, taskDeliveryDescription, type ConsoleLiveSnapshot, type PromptBrickView } from "../live-snapshot.js";
 import { resolveConsoleRoute, type ConsoleRoute } from "../router/routes.js";
 import { useWorkspaceDraft, useWorkspaceSave, WorkspaceHeader, WorkspaceSaveButton } from "./workspace.js";
 
@@ -424,8 +424,9 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
                 {conversations.map((conv) => {
                   const page = registeredPages(snap).find(item => item.channel_id === conv.platform);
                   const stageHref = page?.path;
+                  const routingHref = "/config/routing?" + new URLSearchParams({ umo: conv.umo });
                   return (
-                  <WorkspaceTableRow key={conv.umo}>
+                  <WorkspaceTableRow key={conv.conversationId}>
                     <WorkspaceTableCell>
                       <strong>{conv.label}</strong>
                       <div className="ai0-workspace-mono">
@@ -450,7 +451,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
                     <WorkspaceTableCell className="ai0-workspace-table-summary">{conv.lastSummary}</WorkspaceTableCell>
                     <WorkspaceTableCell>
                       <div className="ai0-workspace-actions">
-                        <ConversationHistory key={JSON.stringify([snap?.instanceId, snap?.targetInstance, conv.umo])} conversation={conv.umo} />
+                        <ConversationHistory key={JSON.stringify([snap?.instanceId, snap?.targetInstance, conv.conversationId])} conversation={conv.conversationId} />
                         {stageHref && conv.canOpenOwnerThread ? <WorkspaceLink
                           href={stageHref}
                           onClick={navClick(stageHref)}
@@ -460,8 +461,8 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
                           <span className="ai0-workspace-link-content">打开 {page?.title}</span>
                         </WorkspaceLink> : null}
                         <WorkspaceLink
-                          href="/config/routing"
-                          onClick={navClick("/config/routing")}
+                          href={routingHref}
+                          onClick={navClick(routingHref)}
 
                           data-size="sm"
                         >
@@ -485,7 +486,9 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
   const workRoleLabel = ROLE_LABELS[studio?.agentStudio.workVenueRole ?? "digital_employee"] ?? "专业助理";
   const pendingGrowth = (studio?.evolution.growthProposals ?? []).filter((p) => p.status === "pending");
   const activeTasks = (studio?.agency.activeTasks ?? []).filter((t) => t.status !== "completed");
-  const policy = studio?.computeBudgetPolicy;
+  const profiles = snap?.instanceProfiles;
+  const policy = (profiles?.profiles.find((profile) => profile.id === profiles.defaultProfileId)
+    ?? profiles?.profiles[0])?.computeBudgetPolicy;
   const remainPct = policy ? Math.max(0, Math.round(((policy.dailyTokenBudget - policy.usedTokensToday) / Math.max(1, policy.dailyTokenBudget)) * 100)) : undefined;
 
   const quickApprove = async (id: string, kind: "growth" | "task") => {
@@ -548,7 +551,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
             <div className="ai0-workspace-metric">
               <span className="ai0-workspace-metric__label">{renderConsoleIcon("circadian", 14)}状态与节律</span>
               <strong className="ai0-workspace-metric__value">
-                {typeof snap?.stateValence === "number" && typeof snap.scheduleEnergy === "number" ? `${snap.stateValence.toFixed(2)} · ${Math.round(snap.scheduleEnergy * 100)}%` : "—"}
+                {formatStateAndRhythm(snap) || "—"}
               </strong>
               <small>当前连续状态与日程活力</small>
             </div>
@@ -562,7 +565,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
               <strong className="ai0-workspace-metric__value">
                 {snap?.infrastructure?.platforms.length ?? snap?.activeConnections ?? "—"}
               </strong>
-              <small>{(snap?.instanceProfiles?.routingRules ?? studio?.customRules ?? []).length} 条会话路由规则</small>
+              <small>{snap?.instanceProfiles?.routingRules.length ?? 0} 条会话路由规则</small>
             </div>
             <div className="ai0-workspace-metric">
               <span className="ai0-workspace-metric__label">{renderConsoleIcon("memory", 14)}任务与长期记忆</span>
@@ -645,6 +648,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
                   <WorkspaceStatus data-tone="warn">{task.currentStep}/{task.totalSteps}</WorkspaceStatus>
                 </div>
                 <small>{task.stepLabel}</small>
+                {task.completionRequirement && <small>{taskDeliveryDescription(task.completionRequirement, task.title)}</small>}
                 <div className="ai0-workspace-actions">
                   <RippleButton
                     variant="primary"

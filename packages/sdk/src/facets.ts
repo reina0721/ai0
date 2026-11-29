@@ -21,6 +21,7 @@ import {
   perceptionSourceContract,
   ContinuousStateDescriptorSchema,
   EmbodiedPresentationStyleSchema, type EmbodiedPresentationStyle, InteractionChannelSchema,
+  type CognitionContextContribution,
   type CommunicativeIntentEnvelope,
   type ContinuousStateDescriptor,
   type ConsoleUiSlotContribution,
@@ -86,7 +87,7 @@ export interface SdkCognitionContextContributor {
   contributeToBlackboard(
     snapshot: Readonly<Record<string, unknown>>,
     maxTokens: number, request?: { text: string }
-  ): { slot_id: string; text: string } | null | Promise<{ slot_id: string; text: string } | null>;
+  ): CognitionContextContribution | null | Promise<CognitionContextContribution | null>;
 }
 
 export interface SdkCognitionSleepOrgan {

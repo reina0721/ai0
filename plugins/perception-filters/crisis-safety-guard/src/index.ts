@@ -89,9 +89,9 @@ export const crisisSafetyGuardPackage = defineExtensionPackage({
       enableZeroGuiltExit: config.enable_zero_guilt_exit !== false
     };
 
-    let latestGuidance: string | undefined;
+    let latestEvaluation: CrisisSafetyEvaluation | undefined;
     scope.onDispose(() => {
-      latestGuidance = undefined;
+      latestEvaluation = undefined;
     });
 
     scope.contributeFacet(perceptionFilterFacet, {
@@ -100,8 +100,7 @@ export const crisisSafetyGuardPackage = defineExtensionPackage({
         if (event.lifecycle !== "commit" || !event.text) {
           return { kind: "pass", event };
         }
-        const evaluation = evaluateCrisisSafetySignals(event.text, evalOptions);
-        latestGuidance = evaluation.guidanceText;
+        latestEvaluation = evaluateCrisisSafetySignals(event.text, evalOptions);
         return { kind: "pass", event };
       }
     });
@@ -110,13 +109,15 @@ export const crisisSafetyGuardPackage = defineExtensionPackage({
       priority: 100,
       contributeToBlackboard(_snapshot, maxTokens, turnInput) {
         if (maxTokens <= 0) return null;
-        const dynamicEval = turnInput?.text ? evaluateCrisisSafetySignals(turnInput.text, evalOptions) : undefined;
-        const guidance = dynamicEval?.guidanceText ?? latestGuidance;
-        if (!guidance) return null;
+        const evaluation = turnInput ? evaluateCrisisSafetySignals(turnInput.text, evalOptions) : latestEvaluation;
+        if (!evaluation?.guidanceText) return null;
         const charLimit = Math.max(32, Math.floor(maxTokens * 2.5));
         return {
           slot_id: "slot.crisis_safety_policy",
-          text: guidance.slice(0, charLimit)
+          text: evaluation.guidanceText.slice(0, charLimit),
+          ...(evaluation.triggeredCrisis
+            ? { policy_verdict: { status: "INTERCEPTED_POLICY", reason: "CRISIS_SUPPORT_GUIDANCE" } as const }
+            : {})
         };
       }
     });

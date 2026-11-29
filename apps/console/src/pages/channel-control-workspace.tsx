@@ -3,7 +3,12 @@ import {
   WorkspaceCode, WorkspaceField, WorkspaceGrid, WorkspaceItem, WorkspacePage, WorkspaceRow,
   WorkspaceSection, WorkspaceStatus, WorkspaceTag
 } from "./workspace-layout.js";
-import { ExtEmbodiedV1Schema, type ExpressionEnvelope } from "@ai0/protocol";
+import {
+  ConversationGatePolicySchema,
+  ExtEmbodiedV1Schema,
+  type ExpressionEnvelope,
+  type InstanceProfileAndCapabilitiesConfig
+} from "@ai0/protocol";
 import { useState } from "react";
 
 import { useConsole } from "../context/ConsoleContext.js";
@@ -35,12 +40,7 @@ interface GateStatus {
   sensory_coverage: SensoryBucket[];
 }
 
-const DEFAULT_ATTENTION: ConsoleStudioState["attentionPolicy"] = {
-  focusHysteresisMs: 4_000,
-  neverBroadcastAll: true,
-  retractDraftAwareness: true,
-  habituationDecayRate: 0.18
-};
+const DEFAULT_GATE = ConversationGatePolicySchema.parse({});
 
 function Coverage({ entries }: { entries: SensoryBucket[] }) {
   if (!entries.length) return <small>尚无感官覆盖记录。</small>;
@@ -143,11 +143,25 @@ function PlatformConfig({ gate, studio }: { gate: boolean; studio?: ConsoleStudi
   );
 }
 
-function Attention({ studio }: { studio?: ConsoleStudioState }) {
+function Attention({ snapshot }: { snapshot?: ConsoleLiveSnapshot }) {
   const ctx = useConsole();
-  const draft = useWorkspaceDraft(studio?.attentionPolicy ?? DEFAULT_ATTENTION);
+  const profiles = snapshot?.instanceProfiles;
+  const profile = profiles?.profiles.find((candidate) => candidate.id === profiles.defaultProfileId) ?? profiles?.profiles[0];
+  const { focusHysteresisMs, neverBroadcastAll, retractDraftAwareness, habituationDecayRate } =
+    profile?.conversationGate ?? DEFAULT_GATE;
+  const draft = useWorkspaceDraft({ focusHysteresisMs, neverBroadcastAll, retractDraftAwareness, habituationDecayRate });
   const form = useWorkspaceSave("channels.attention", draft.dirty, draft.discard,
-    async () => { await ctx?.postStudio("config", { attentionPolicy: draft.value }); },
+    async () => {
+      if (!ctx || !profile) throw new Error("无法读取默认配置文件");
+      const current = await ctx.getAdmin<InstanceProfileAndCapabilitiesConfig>("config/profiles", undefined, "live");
+      if (current.defaultProfileId !== profile.id) throw new Error("默认配置文件已切换，请刷新后重试。");
+      await ctx.putAdmin("config/profiles", {
+        defaultProfileId: current.defaultProfileId,
+        profiles: current.profiles.map((candidate) => candidate.id === profile.id
+          ? { ...candidate, conversationGate: { ...candidate.conversationGate, ...draft.value } }
+          : candidate)
+      }, "live");
+    },
     "注意力焦点参数已保存", draft.accept);
   const resource = useAdminResource<GateStatus>("channels/thalamic-gate");
 
@@ -188,22 +202,23 @@ function Attention({ studio }: { studio?: ConsoleStudioState }) {
 
 function Media({ snapshot }: { snapshot?: ConsoleLiveSnapshot }) {
   const ctx = useConsole();
-  const providers = snapshot?.studioConfig?.providers.filter((provider) =>
-    provider.category === "tts" || provider.category === "stt" || provider.category === "lora") ?? [];
+  const mediaModels = snapshot?.infrastructure?.modelInstances.filter((model) =>
+    model.capabilityKind === "tts" || model.capabilityKind === "stt" || model.capabilityKind === "guard_lora") ?? [];
+  const sources = new Map(snapshot?.infrastructure?.providerSources.map((source) => [source.id, source]));
   const extensions = snapshot?.extensions.filter((extension) =>
     extension.facets.some((bus) => bus.startsWith("ext.media"))) ?? [];
   const intent = snapshot?.latestTrace?.steps.step7_emitted_intent;
   return (
     <WorkspacePage>
       <WorkspaceHeader title="语音与表现管线">
-        <RippleButton onClick={() => ctx?.navigateConsole("/models/providers")}>配置服务商</RippleButton>
+        <RippleButton onClick={() => ctx?.navigateConsole("/integrations/providers")}>配置服务商</RippleButton>
       </WorkspaceHeader>
       <WorkspaceSection>
         <h2>语音与多模态服务</h2>
-        {providers.length ? providers.map((provider) => (
-          <WorkspaceRow key={provider.id}>
-            <strong>{provider.name} · {provider.category.toUpperCase()}</strong>
-            <small>{provider.modelId} · {provider.enabled ? "已启用" : "未启用"}</small>
+        {mediaModels.length ? mediaModels.map((model) => (
+          <WorkspaceRow key={model.id}>
+            <strong>{sources.get(model.sourceId)?.label ?? model.sourceId} · {model.capabilityKind.toUpperCase()}</strong>
+            <small>{model.modelId} · {model.enabled && sources.get(model.sourceId)?.enabled ? "已启用" : "未启用"}</small>
           </WorkspaceRow>
         )) : <small>当前未配置语音或多模态服务。</small>}
       </WorkspaceSection>
@@ -284,7 +299,7 @@ function Simulator() {
 
 export function ChannelControlWorkspace({ routeId, snapshot }: { routeId?: string; snapshot?: ConsoleLiveSnapshot }) {
   switch (routeId) {
-    case "channels.attention": return <Attention studio={snapshot?.studioConfig} />;
+    case "channels.attention": return <Attention snapshot={snapshot} />;
     case "channels.thalamic-gate": return <PlatformConfig gate studio={snapshot?.studioConfig} />;
     case "channels.media-pipeline": return <Media snapshot={snapshot} />;
     case "channels.simulator": return <Simulator />;

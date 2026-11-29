@@ -350,21 +350,23 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
     });
 
     // 1. Add a pure custom Provider to Host Infrastructure Pool (no hardcoded role!)
-    const addProvRes = await fetch(`${baseUrl}/api/admin/v1/integrations/providers`, {
+    const addProvRes = await fetch(`${baseUrl}/api/admin/v1/integrations/sources`, {
       method: "POST",
       headers: adminHeaders,
       body: JSON.stringify({
         id: "prov_custom_relay",
         label: "自建聚合节点",
         vendor: "OpenAI Compatible",
-        capabilityKind: "chat",
+        supportedCapabilities: ["chat"],
         adapterType: "openai_compatible",
         baseUrl: "https://relay.example.invalid/v1",
-        models: ["gpt-4.1", "gpt-4.1-mini"],
+        initialModels: ["gpt-4.1", "gpt-4.1-mini"],
         enabled: true
       })
     });
     expect(addProvRes.status).toBe(201);
+    const { models } = await addProvRes.json() as { models: { id: string; modelId: string }[] };
+    const modelInstanceId = models.find((model) => model.modelId === "gpt-4.1-mini")!.id;
 
     // 2. Add a pure downstream Platform adapter instance
     const addPlatRes = await fetch(`${baseUrl}/api/admin/v1/integrations/platforms`, {
@@ -397,7 +399,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
             name: "QQ 开发群专用配置",
             description: "使用自定义节点与 50% 阻尼面具",
             roleArchetype: "digital_employee",
-            primaryChat: { providerId: "prov_custom_relay", modelId: "gpt-4.1-mini" },
+            primaryChat: { modelInstanceId },
             socialMaskEnabled: true,
             socialMaskDampingPct: 50,
             maxContextTokens: 2800
@@ -408,23 +410,41 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
     expect(putProfRes.status).toBe(200);
 
     // 4. Deleting a Provider currently referenced by a Profile MUST fail with 409 PROVIDER_IN_USE
-    const blockedDel = await fetch(`${baseUrl}/api/admin/v1/integrations/providers/prov_custom_relay`, {
+    const blockedDel = await fetch(`${baseUrl}/api/admin/v1/integrations/sources/prov_custom_relay`, {
       method: "DELETE",
       headers: adminHeaders
     });
     expect(blockedDel.status).toBe(409);
 
-    // 5. Bind UMO Routing Rule: qq.napcat.dev:group_chat:* -> prof_qq_collab
+    const groupThread = "room:dev:99";
+    const groupUmo = `qq.napcat.dev:group_chat:${groupThread}`;
+    // Keep the weaker rules first to check both priority and specificity.
     const putRuleRes = await fetch(`${baseUrl}/api/admin/v1/config/routing-rules`, {
       method: "PUT",
       headers: adminHeaders,
       body: JSON.stringify({
         routingRules: [
           {
+            id: "rule_lower_priority",
+            priority: 90,
+            label: "全局兜底",
+            umoPattern: "*:*:*",
+            audienceScope: "group:dev",
+            profileId: existingProfiles.defaultProfileId
+          },
+          {
+            id: "rule_wildcard_group",
+            priority: 5,
+            label: "QQ群组通用路由",
+            umoPattern: "qq.napcat.dev:group_chat:*",
+            audienceScope: "group:dev",
+            profileId: existingProfiles.defaultProfileId
+          },
+          {
             id: "rule_qq_dev",
             priority: 5,
             label: "QQ 开发群路由",
-            umoPattern: "qq.napcat.dev:group_chat:*",
+            umoPattern: groupUmo,
             audienceScope: "group:dev",
             profileId: "prof_qq_collab",
             enabled: true
@@ -441,16 +461,16 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
       body: JSON.stringify({
         channelId: "qq.napcat.dev",
         venueType: "group_chat",
-        sessionKey: "room_99",
+        sessionKey: groupThread,
         maxAudienceCeiling: "group:dev"
       })
     });
     expect(testRouteRes.status).toBe(200);
     const testRouteBody = (await testRouteRes.json()) as {
-      route: { profileId: string; primaryChat: { providerId: string; modelId: string }; effectiveAudienceScope: string };
+      route: { profileId: string; primaryChat: { modelInstanceId: string }; effectiveAudienceScope: string };
     };
     expect(testRouteBody.route.profileId).toBe("prof_qq_collab");
-    expect(testRouteBody.route.primaryChat).toEqual({ providerId: "prov_custom_relay", modelId: "gpt-4.1-mini" });
+    expect(testRouteBody.route.primaryChat).toEqual({ modelInstanceId });
     expect(testRouteBody.route.effectiveAudienceScope).toBe("group:dev");
 
     // 7. Execute a real channel turn and confirm runtime actually resolved prof_qq_collab & prov_custom_relay
@@ -461,16 +481,36 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
         channel_id: "qq.napcat.dev",
         venue_type: "group_chat",
         audience_scope: "group:dev",
-        thread: "room_99",
+        thread: groupThread,
         text: "你好，帮我看下当前路由配置是否生效。"
       })
     });
     expect(turnRes.status).toBe(200);
-    const turnBody = (await turnRes.json()) as {
-      resolvedRoute: { profileId: string; primaryChat: { providerId: string; modelId: string } };
-    };
-    expect(turnBody.resolvedRoute.profileId).toBe("prof_qq_collab");
-    expect(turnBody.resolvedRoute.primaryChat).toEqual({ providerId: "prov_custom_relay", modelId: "gpt-4.1-mini" });
+    const turnBody = await turnRes.json();
+    expect(turnBody.resolvedRoute).toMatchObject({
+      umo: groupUmo,
+      matchedRuleId: "rule_qq_dev",
+      matchedRuleLabel: "QQ 开发群路由",
+      profileId: "prof_qq_collab",
+      primaryChat: { modelInstanceId }
+    });
+
+    const snapshotRes = await fetch(`${baseUrl}/api/studio/bootstrap`, { headers: adminHeaders });
+    expect(snapshotRes.status).toBe(200);
+    const { snapshot } = await snapshotRes.json();
+    const conversationId = JSON.stringify(["qq.napcat.dev", "group:dev", groupThread]);
+    expect(snapshot.conversations).toContainEqual(expect.objectContaining({
+      conversationId,
+      umo: turnBody.resolvedRoute.umo,
+      label: turnBody.resolvedRoute.matchedRuleLabel,
+      profileName: turnBody.resolvedRoute.profileName,
+      audienceScope: "fixed_group"
+    }));
+    const history = await fetch(`${baseUrl}/api/studio/conversations/history?conversation=${encodeURIComponent(conversationId)}`, {
+      headers: adminHeaders
+    });
+    expect(history.status).toBe(200);
+    expect((await history.json()).messages).toContainEqual(expect.objectContaining({ direction: 0, evidenceId: turnBody.event_id }));
   });
 
   it("executes AstrBot-grade two-tier Providers (fetch/test/multi-key), Extension Config/Market/Install/Uninstall, MCP Probe, and disk SKILL.md CRUD end-to-end", async () => {

@@ -1,5 +1,5 @@
 import { PendingExpressionDelivery } from "@ai0/expression-core";
-import { ModelContextLimitError, ProviderNotConfiguredError, UpstreamInferenceError } from "@ai0/agent-core";
+import { ModelContextLimitError, ProviderNotConfiguredError, UpstreamInferenceError } from "@ai0/model-providers";
 import { readInstanceArchiveConfig } from "@ai0/storage";
 import { timingSafeEqual } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
@@ -208,7 +208,7 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
   const basePath = CHANNEL_PROTOCOL_PATH;
   const runPaths = (suffix = "") => [basePath + "/runs" + suffix, "/api/channel-runs" + suffix];
   const active = new Map<string, ActiveRun>();
-  const storageFor = (mode: Mode) => (mode === "sandbox" ? runtime.sandboxStorage : runtime.storage);
+  const storageFor = (mode: Mode) => runtime.selectTarget(mode).storage;
   const runKeyOf = (channelId: string, mode: Mode, id: string) =>
     JSON.stringify([runtime.instanceDir, channelId, mode, id]);
 
@@ -409,6 +409,8 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     if (mode === "live" && !runtime.hasActiveInstance) {
       return c.json({ error: "INSTANCE_NOT_AWAKENED", readiness: runtime.computeReadiness() }, 503);
     }
+    const lifetime = runtime.targetSignal(mode);
+    if (lifetime.aborted) return c.json({ error: "TARGET_UNAVAILABLE" }, 503);
     const eventId = EVENT_PREFIX + id;
     const targetInstance = targetOf(mode);
     const runKey = runKeyOf(channelId, mode, id);
@@ -454,9 +456,10 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     if (!archived) active.set(runKey, run);
 
     const disconnect = () => controller.abort();
+    const isCurrent = () => !lifetime.aborted && storageFor(mode) === storage;
     const requestSignal = auth.pluginId
-      ? AbortSignal.any([c.req.raw.signal, runtime.pluginSignal(auth.pluginId, mode)])
-      : c.req.raw.signal;
+      ? AbortSignal.any([c.req.raw.signal, lifetime, runtime.pluginSignal(auth.pluginId, mode)])
+      : AbortSignal.any([c.req.raw.signal, lifetime]);
     requestSignal.addEventListener("abort", disconnect, { once: true });
     if (requestSignal.aborted) disconnect();
     const messageId = `${run.state.eventId}:a`;
@@ -524,6 +527,7 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
               deferDeliveryReceipt: true
             }
           );
+          if (!isCurrent()) throw new Error("INSTANCE_CHANGED");
           run.trace = turn.trace;
           run.state.traceId = turn.trace.trace_id;
           run.state.provider = turn.provider;
@@ -538,7 +542,7 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
           write({ type: "text-start", id: messageId });
           const characters = Array.from(turn.expression.fallback_text);
           for (let offset = 0; offset < characters.length; offset += 18) {
-            if (storageFor(mode) !== storage) throw new Error("INSTANCE_CHANGED");
+            if (!isCurrent()) throw new Error("INSTANCE_CHANGED");
             controller.signal.throwIfAborted();
             if (!findStoredEvent(channelId, mode, id)) throw new Error("CHANNEL_RUN_REDACTED");
             const chunk = characters.slice(offset, offset + 18);
@@ -561,7 +565,7 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
         emitState();
         write({ type: "finish", finishReason: "stop" });
       } catch (error) {
-        if (storageFor(mode) !== storage) {
+        if (!isCurrent()) {
           write({ type: "error", errorText: "INSTANCE_CHANGED" });
           write({ type: "finish", finishReason: "error" });
           return;

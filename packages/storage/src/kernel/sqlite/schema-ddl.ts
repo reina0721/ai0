@@ -222,12 +222,29 @@ CREATE TABLE IF NOT EXISTS step_execution_journal (
     PRIMARY KEY (run_id, step_index)
 );
 
+CREATE TABLE IF NOT EXISTS tool_result_artifacts (
+    artifact_id     TEXT PRIMARY KEY,
+    scope_key       TEXT DEFAULT NULL,
+    payload_json    TEXT NOT NULL,
+    event_ids_json  TEXT NOT NULL,
+    memory_ids_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tool_result_artifact_scope ON tool_result_artifacts(scope_key);
+
+CREATE TABLE IF NOT EXISTS tool_result_revocations (
+    source_type TEXT NOT NULL CHECK(source_type IN ('event', 'memory')),
+    source_id   TEXT NOT NULL,
+    PRIMARY KEY (source_type, source_id)
+);
+
 CREATE TABLE IF NOT EXISTS suspended_turn_checkpoints (
     checkpoint_id           TEXT PRIMARY KEY,
     run_id                  TEXT NOT NULL,
     payload_json            TEXT NOT NULL,
     created_virtual_ts      INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_pending_approvals_page
+    ON suspended_turn_checkpoints(created_virtual_ts DESC, checkpoint_id DESC);
 
 CREATE TABLE IF NOT EXISTS dynamic_contract_ledger (
     contract_key            TEXT PRIMARY KEY,
@@ -237,7 +254,9 @@ CREATE TABLE IF NOT EXISTS dynamic_contract_ledger (
     origin_package_id       TEXT NOT NULL,
     description             TEXT DEFAULT NULL,
     json_schema             TEXT NOT NULL,
-    archived_at_ms          INTEGER NOT NULL
+    archived_at_ms          INTEGER NOT NULL,
+    tier                    TEXT DEFAULT NULL,
+    schema_fingerprint      TEXT DEFAULT NULL
 );
 
 CREATE TABLE IF NOT EXISTS knowledge_chunks (
@@ -342,6 +361,13 @@ export function applyStorageSchema(database: DatabaseSync): void {
   database.exec("BEGIN IMMEDIATE");
   try {
     database.exec(SQLITE_SCHEMA_DDL);
+    const contractColumns = database.prepare("PRAGMA table_info(dynamic_contract_ledger)").all();
+    if (!contractColumns.some(({ name }) => name === "tier")) {
+      database.exec("ALTER TABLE dynamic_contract_ledger ADD COLUMN tier TEXT DEFAULT NULL");
+    }
+    if (!contractColumns.some(({ name }) => name === "schema_fingerprint")) {
+      database.exec("ALTER TABLE dynamic_contract_ledger ADD COLUMN schema_fingerprint TEXT DEFAULT NULL");
+    }
     database.exec("COMMIT");
   } catch (error) {
     if (database.isTransaction) database.exec("ROLLBACK");

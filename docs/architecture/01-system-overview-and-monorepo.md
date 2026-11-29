@@ -1,6 +1,6 @@
 # 01. 系统总体架构与 Monorepo 目标工程拓扑规范
 
-> 仓库有十个公共包。运行闭环、内环执行、能力绑定、观察、状态和表达分别有责任所有者。应用宿主由 daemon 薄装配。
+> 工作区包含核心包与独立通用库。运行闭环、内环执行、能力绑定、观察、状态、表达和模型接入分别有职责所有者，daemon 负责应用宿主装配。
 
 ## 一、五核架构与三级渐进派生
 
@@ -14,6 +14,7 @@ flowchart TB
     Protocol["@ai0/protocol"]
     Storage["@ai0/storage"]
     SDK["@ai0/sdk"]
+    Models["@ai0/model-providers"]
     subgraph Cores["五个正交核心"]
         Extension["@ai0/extension-core"]
         Agent["@ai0/agent-core"]
@@ -30,17 +31,19 @@ flowchart TB
     Gateway --> Protocol & Extension & Perception & Cognition & Expression & Storage
     Cognition --> Protocol & Extension & Agent
     Profile["daemon 数字生命配置"] --> Cognition & Agent & Perception & Expression & Storage & SDK
+    Profile --> Models
     Agent & Perception & Expression & Storage --> Protocol
 ```
 
-## 二、九包职责
+## 二、工作区包职责
 
 - **`@ai0/protocol`** 为 Zod 机器契约唯一真相源，零内部依赖。覆盖 `core-v0/`、`extensions/`、`plugin-manifests/`、`character-card-v3/` 和 `control-plane/`。控制面定义 L0～L5 Deploy-to-Live 就绪契约及 `VerifiableTurnTrace`。
 - **`@ai0/extension-core`** 是扩展机制核心。以 `defineFacetPoint`（含开放 `custom.<namespace>.<name>` 命名空间）、`defineServiceContract` 与 `defineHookPoint` 定义切面、服务与钩子契约；`ExtensionCoreHost` 执行包级权限、`rev` 热重载、`onDidChange` 生命周期通知及 `faulted_isolated` 熔断，并通过 `createScopedView`（`ScopedExtensionView`）提供 `Global -> Session -> W1/W2 -> Subagent` 递归单调收窄的注入作用域配线架。详见[05 多切面扩展规范](05-eight-dimension-extension-system.md)。
 - **`@ai0/agent-core`** 是通用 LLM 与工具 `Turn / Round` 内环执行引擎（Inner Execution Harness）。以 `system_invariant`、`developer_frame`、`untrusted_observation`、`user` 四车道分离指令权威与数据，支持多步工具调度、同轮动态外部污点（`resultTaint`）升级熔断、终局结构化输出收敛及 `goalVerification` 核验守卫。领域边界为零陪伴、情绪、记忆与 Avatar 知识。
+- **`@ai0/model-providers`** 是可独立安装的模型接入库。它定义通用请求、流事件和结果，持有目录发现、探测、推理和多模态传输。Daemon 解析模型实例与 Vault 凭据并桥接 ai0 话轮协议。Console 从 `@ai0/model-providers/metadata` 使用供应商模板与模型参数规则。[模型接入包](../../packages/model-providers/README.md)
 - **`@ai0/agent-runtime`** 是无头通用智能体双环运行时（Outer Subject Loop）。零重复抽象地组合 `@ai0/extension-core`、`@ai0/agent-core` 以及可选挂载的 `@ai0/perception-core`、`@ai0/cognition-core`、`@ai0/expression-core`，打通动态槽位黑板编译到四车道提示词装配的双层上下文汇流，内置可按契约替换的子层能力（`update_plan`、`delegate_subagent`、`dispatch_background_goal`、`recall/propose_memory`），提供 `"direct_inline"` 与 `"dual_speed_w1_w2"` 两种路由模式，并可通过 `pnpm agent` CLI 脱离 WebUI 与 HTTP 网关独立运行。
 - **`@ai0/perception-core`** 拥有上行 `EmbodimentAffordanceRegistry` 与 `UniversalObservationFrame` 六元组元语法。`ScopedContextRegistry` 使用 `freshnessTtlMs` 和 `blind | disconnected | stale` 锁约束感知推断。`TurnLifecycleGate` 处理 `activity | interim | commit | retract`。`PerceptionFilterPipeline` 无切面时直通。挂载策略 Time Gradient Habituation 与 `ReflexGate` 以 `llmTokens: 0` 抑制例行信号并累计 `suppressedRoutineCount`。`ChronoceptiveSignalSynthesizer` 从经过时间扣除冬眠区间。
-- **`@ai0/cognition-core`** 采用 `./kernel`（`VirtualClock`、`ContinuousStateMetaEngine`、`StateDomainArbiter`、`BrainRegionRouter`、`ProfiledInferenceClient`）与 `./subsystems`（五域 `AuthoritativeStateCoordinator`、`EpistemicMemoryFirewall`、`CommonGround` 状态机、`CapabilityPolicyGate`、`BlackboardCompiler`、`MetabolicRegionRouter`、UMO 路由及 W2/W3 循环）双层设计。七个有状态包（五核 + `storage` + `gateway`）统一导出 `.`、`./kernel`、`./subsystems` 子路径，由 Invariant 9 锁定单向依赖。伴侣专属情绪与设定集策略全部外置为 `plugins/` 可选插件，`apps/daemon` 仅保留薄宿主接线。
+- **`@ai0/cognition-core`** 采用 `./kernel`（`VirtualClock`、`ContinuousStateMetaEngine`、`StateDomainArbiter`、`BrainRegionRouter`、`ProfiledInferenceClient`）与 `./subsystems`（五域 `AuthoritativeStateCoordinator`、`EpistemicMemoryFirewall`、`CommonGround` 状态机、`CapabilityPolicyGate`、`BlackboardCompiler`、`MetabolicRegionRouter`、UMO 路由及 W2/W3 循环）双层设计。`ProfiledInferenceClient` 通过协议的 `StructuredModelTransport` 接收宿主注入的推理传输。伴侣专属情绪与设定集策略由 `plugins/` 可选插件提供。
 - **`@ai0/expression-core`** 的 `CommunicativeIntentEnvelope` 独立于人形，支持 `communicate | explicit_silence | actuate | request_observation`。`RealizerVocabularyNegotiator` 在缺少符合隐私约束的交互通道时置为 `held_pending_compliant_channel`。有界 `InteractionOpportunityPool` 管理表达机会。四态真值链为 `generated_unpresented → physically_presented → actuation_verified → interlocutor_grounded`。`GroundingReceiptTracker` 跟踪 `silenced` 与 `done` 两个中断边界，并恢复 `unsaid_remainder`。
 - **`@ai0/storage`** 负责 Local-First `.soul` 的 SQLite WAL、FTS5 与向量存储，以 `continuous_states_json` 保存检查点。持久化 `souls/host/` 基础设施与 Vault，负责 CCv3 导入、越权指令清理、未知 `extensions.<namespace>` 无损保留及 `.soul` 唤醒。Stage 1 用 SQL `WHERE visibility_scope …` 强制过滤。五表载荷执行拓扑级联 Hard Forget，通过 `redaction_ledger.json` 跨快照重放。V1 的兼容视图和预置灵魂数均为零。
 - **`@ai0/gateway`** 以 `ChannelProtocolGateway` 提供 Channel A Protocol v0 处理，以 `PrivilegedAdminServer` 提供 Channel B Owner Admin REST/SSE、`/healthz` 和 `/readyz`。
@@ -92,6 +95,8 @@ L0_UNCLAIMED
 │   ├── protocol/
 │   ├── extension-core/
 │   ├── agent-core/
+│   ├── agent-runtime/
+│   ├── model-providers/
 │   ├── perception-core/
 │   ├── cognition-core/
 │   ├── expression-core/
@@ -113,11 +118,12 @@ L0_UNCLAIMED
 
 ## 五、编译期依赖边界
 
-`scripts/verify-architecture-boundaries.mjs` 对包声明及源码导入执行以下直接内部依赖允许清单。跨目录相对路径与别名同样受约束。
+`scripts/verify-architecture-boundaries.mjs` 发现 `packages/*` 的工作区包，对包声明及源码导入执行直接内部依赖允许清单。新增通用库的内部依赖在 `scripts/architecture/package-policy.mjs` 登记。双层规则应用于已列出的八个有状态核心包，由 Invariant 9 检查。
 
 | 依赖方 | 允许的直接内部依赖 |
 | :--- | :--- |
 | `@ai0/protocol` | 无。Zod 提供跨平台 Schema 校验。 |
+| `@ai0/model-providers` | 无。包声明和源码依赖由独立安装验证与架构门禁检查。 |
 | `@ai0/extension-core`、`@ai0/storage` | `@ai0/protocol` |
 | `@ai0/agent-core`、`@ai0/perception-core`、`@ai0/expression-core`、`@ai0/sdk` | `@ai0/protocol`、`@ai0/extension-core` |
 | `@ai0/cognition-core` | `@ai0/protocol`、`@ai0/extension-core`、`@ai0/agent-core` |

@@ -8,6 +8,7 @@ export default defineConfig({
     jsx: "automatic"
   },
   test: {
+    globalSetup: ["./scripts/test-workspace-state.mjs"],
     testTimeout: 20_000,
     include: [
       "labs/**/*.test.ts",

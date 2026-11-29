@@ -1,12 +1,12 @@
 export interface BrainRegionModelConfig {
-  primary_model_id: string;
-  fallback_model_id: string;
+  primary_model_id?: string;
+  fallback_model_id?: string;
   lora_adapter_id?: string;
 }
 
 export type ComputeBudgetStatus = "normal" | "throttled_fallback" | "budget_exhausted";
 export type ModelSelectionPolicy<Role extends string, Context> =
-  (role: Role, candidates: Readonly<BrainRegionModelConfig>, context?: Context) => string;
+  (role: Role, candidates: Readonly<BrainRegionModelConfig>, context?: Context) => string | undefined;
 
 /** The host names the roles and may select a model using its own context. */
 export class BrainRegionRouter<Role extends string = string, Context = unknown> {

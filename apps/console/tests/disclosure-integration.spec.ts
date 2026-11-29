@@ -25,24 +25,25 @@ test("event payload and trace disclosures expose persisted records and track fil
   await expect(perception).toBeOK();
   const { trace } = await perception.json() as { trace: { trace_id: string } };
 
-  await page.goto("/memory/events-media");
+  await page.goto("/capabilities/events");
   const events = page.getByRole("table", { name: "事件记录" });
   await events.getByRole("button", { name: text, exact: true }).click();
   const payloadButton = page.getByRole("button", { name: "查看存档载荷" });
   const payload = page.getByRole("region", { name: "查看存档载荷" });
   await expectDisclosure(payloadButton, payload);
-  await expect(payload.locator("pre")).toHaveText(JSON.stringify({
-    venue: "private_1on1", audience: "only_owner", modality: "text"
-  }));
+  await expect(payload.locator("pre")).toBeVisible();
+  expect(JSON.parse(await payload.locator("pre").innerText())).toMatchObject({
+    venue: "private_1on1", audience: "only_owner", modality: "text", session_key: "owner:local", profile_id: "default"
+  });
   await payloadButton.press("Enter");
   await expect(payloadButton).toHaveAttribute("aria-expanded", "false");
   await expect(payload).toBeHidden();
   await expectConfirmation(page.getByRole("button", { name: "话题封存" }), page.getByRole("dialog", { name: "封存话题" }));
   await expect(page.locator("main details")).toHaveCount(0);
 
-  await page.goto("/runtime/terminal?" + new URLSearchParams({ trace: trace.trace_id }));
-  await expect(page.getByRole("button", { name: "门控与安全" })).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByRole("region", { name: "门控与安全" })).toBeVisible();
+  await page.goto("/system/observability?" + new URLSearchParams({ trace: trace.trace_id }));
+  await expect(page.getByRole("button", { name: "门控与策略" })).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("region", { name: "门控与策略" })).toBeVisible();
   const recallButton = page.getByRole("button", { name: /记忆召回/u });
   const recall = page.getByRole("region", { name: /记忆召回/u });
   await expectDisclosure(recallButton, recall);

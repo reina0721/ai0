@@ -2,6 +2,7 @@
 export * from "./channel-run.js";
 export * from "./core-v0/primitives.js";
 export * from "./extensions/standard-v1.js";
+export type * from "./extensions/workspace.js";
 export * from "./plugin-manifests/index.js";
 export * from "./control-plane/index.js";
 export * from "./control-plane/knowledge.js";

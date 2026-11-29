@@ -18,7 +18,7 @@ function withDefaults(settings?: PreferencePatch): ConsolePreferences {
 }
 
 function snapshotSettings(snapshot?: ConsoleLiveSnapshot): PreferencePatch | undefined {
-  return snapshot?.infrastructure?.systemSettings ?? snapshot?.studioConfig?.systemSettings;
+  return snapshot?.infrastructure?.systemSettings;
 }
 
 export function useConsolePreferences(

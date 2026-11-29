@@ -79,5 +79,51 @@ export function createCompositionFixtures(scratch) {
       });
     }
   `);
+  installMailboxModel(root);
   return root;
+}
+
+function installMailboxModel(root) {
+  const manifest = {
+    manifest_version: "2.0.0", extension_id: "fixture.console-mailbox", display_name: "Mailbox test model",
+    version: "1.0.0", author: "test", carrier_kind: "native_code_plugin", default_enabled: true,
+    entry: "./dist/index.mjs", facets: ["agent.model_adapter"],
+    permissions: { read_blackboard_domains: [], propose_mutation_domains: [], max_audience_scope: "only_owner", network_access: false }
+  };
+  const directory = join(root, manifest.extension_id);
+  mkdirSync(join(directory, "dist"), { recursive: true });
+  writeFileSync(join(directory, "ai0.extension.json"), JSON.stringify(manifest));
+  const core = new URL("../../../packages/agent-core/src/index.ts", import.meta.url).href;
+  writeFileSync(join(directory, "dist", "index.mjs"), `
+    import { agentModelAdapterFacet } from ${JSON.stringify(core)};
+    export default {
+      manifest: ${JSON.stringify(manifest)},
+      activate(scope) {
+        const held = new Map();
+        scope.onDispose(() => { for (const release of held.values()) release(); });
+        scope.contributeFacet(agentModelAdapterFacet, {
+          capabilities: { tools: true, structuredOutput: false },
+          async *model({ step, prompt }) {
+            const [body] = prompt.users;
+            if (!body) return;
+            const { operation, fixture, subagentId } = JSON.parse(body);
+            if (operation === "child") {
+              if (step === 0) {
+                await new Promise(resolve => held.set(fixture, resolve));
+                held.delete(fixture);
+                yield { kind: "tool", name: "fixture.next_step", id: "advance", input: {} };
+              } else yield { kind: "delta", text: prompt.users.slice(1).join(" / ") };
+            } else if (step === 0 && operation === "start") {
+              yield { kind: "tool", name: "agent.spawn_background_subagent", id: "spawn",
+                input: { task: JSON.stringify({ operation: "child", fixture }) } };
+            } else if (step === 0 && operation === "send") {
+              yield { kind: "tool", name: "agent.send_subagent_message", id: "send-first", input: { subagentId, message: "第一封" } };
+              yield { kind: "tool", name: "agent.send_subagent_message", id: "send-next", input: { subagentId, message: "第二封" } };
+            } else if (operation === "release") held.get(fixture)?.();
+            yield { kind: "finish" };
+          }
+        });
+      }
+    };
+  `);
 }

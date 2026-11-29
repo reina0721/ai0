@@ -1,17 +1,15 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type {
   CognitionResponseContract,
-  DiscoveredRemoteModel,
-  ProviderAdapterType,
-  ReasoningEffort
+  StructuredModelRequest,
+  StructuredModelTransport
 } from "@ai0/protocol";
+import type { DiscoveredRemoteModel, ProviderAdapterType, ReasoningEffort } from "@ai0/model-providers/metadata";
 import {
   fetchUpstreamProviderModels,
   probeUpstreamModelInstance,
   UpstreamInferenceError,
-  UpstreamModelClient,
-  type StructuredModelRequest
-} from "@ai0/agent-core";
+} from "@ai0/model-providers";
 import { ProfiledInferenceClient } from "@ai0/cognition-core";
 import {
   createDialogueContractProfile,
@@ -124,7 +122,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 it("replaces instructions and decoder together on the same transport without leaking compiledBlackboardText into system", async () => {
   const requests: Array<Pick<StructuredModelRequest<unknown>, "system" | "observation" | "trace" | "outputSchema">> = [];
-  const transport: Pick<UpstreamModelClient, "generateStructured"> = {
+  const transport: StructuredModelTransport = {
     async generateStructured<T>(request: StructuredModelRequest<T>) {
       requests.push(request);
       const result = request.validate({ answer: "42" });
@@ -337,7 +335,7 @@ it.each<{
   }
 );
 
-it("plans independent Gemini input/output windows and Builtin local catalog without network", async () => {
+it("plans independent catalog windows and rejects non-HTTP catalog addresses before fetching", async () => {
   const plan = planDialogueWindow(
     {
       model: "kimi-k3.1-pro",
@@ -355,14 +353,9 @@ it("plans independent Gemini input/output windows and Builtin local catalog with
   );
   expect(plan?.maxInputTokens).toBeGreaterThan(8000);
 
-  const fetchMock = vi.fn();
-  vi.stubGlobal("fetch", fetchMock);
+  const fetchMock = vi.fn<typeof fetch>();
   await expect(
-    fetchUpstreamProviderModels({ adapterType: "builtin_local", baseUrl: "local://guard" })
-  ).resolves.toMatchObject({
-    ok: true,
-    catalogSource: "built_in",
-    models: [{ modelId: "safety-l0-guard-v1" }]
-  });
+    fetchUpstreamProviderModels({ adapterType: "custom_http", baseUrl: "local://guard", fetch: fetchMock })
+  ).resolves.toMatchObject({ ok: false, models: [] });
   expect(fetchMock).not.toHaveBeenCalled();
 });

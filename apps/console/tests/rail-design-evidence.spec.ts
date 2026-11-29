@@ -8,7 +8,6 @@ import { expect, test, type ConsolePreferences } from "./console-preferences.js"
 const phase = process.env.AI0_UI_EVIDENCE_PHASE;
 const outputRoot = process.env.AI0_UI_EVIDENCE_DIR;
 const fixedTime = "2026-11-23T00:00:00+08:00";
-const fixtureId = "d3a66064-068d-44d7-abdf-e900c387711a";
 const fixtureText = "请用两段简短中文，介绍我们如何安排一次团队复盘。";
 const rootSelector = "[data-console-root]";
 const rail = ".ai0-polymorphic-nav-rail:visible";
@@ -33,35 +32,28 @@ type EvidenceCase = {
 
 test.use({ timezoneId: "Asia/Shanghai" });
 
-async function seedChat(page: Page, writeFixture: boolean) {
-  const bootstrap = await page.request.get("/api/studio/bootstrap?mode=live");
-  expect(bootstrap.ok()).toBe(true);
-  const { ownerToken } = await bootstrap.json() as { ownerToken: string };
-  const headers = { "x-ai0-owner-token": ownerToken };
-  const historyResponse = await page.request.get("/api/studio/webchat/history?mode=live", { headers });
-  expect(historyResponse.ok()).toBe(true);
-  const history = await historyResponse.json() as { turns: { requestId: string; userText: string; assistantText: string }[] };
-  const existing = history.turns.find((turn) => turn.requestId === fixtureId);
-  if (existing) {
-    expect(existing.userText).toBe(fixtureText);
-    expect(existing.assistantText.length).toBeGreaterThan(0);
-    return;
+async function seedChat(page: Page, writeFixture: boolean): Promise<string> {
+  const history = page.waitForResponse((response) => response.ok() &&
+    new URL(response.url()).pathname === "/protocol/v0/channel/history");
+  await page.goto("/webchat");
+  const thread = page.locator('[data-webchat-target="live"]');
+  const composer = thread.getByRole("textbox", { name: "输入聊天消息" });
+  await expect(composer).toBeVisible();
+  const { turns } = await (await history).json() as { turns: Array<{ userText: string }> };
+  const fixture = thread.locator('[data-message-role="user"]').filter({ hasText: fixtureText });
+  if (!turns.some((turn) => turn.userText === fixtureText)) {
+    expect(writeFixture, "Use the same isolated AI0_TEST_INSTANCE_DIR for before and after.").toBe(true);
+    const receipt = page.waitForResponse((response) => response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith("/receipt"));
+    await composer.fill(fixtureText);
+    await expect(thread.getByRole("button", { name: "发送", exact: true })).toBeEnabled();
+    await composer.press("Enter");
+    expect((await receipt).ok()).toBe(true);
   }
-  expect(writeFixture, "Use the same isolated AI0_TEST_SOUL_DIR for before and after.").toBe(true);
-  const streamed = await page.request.post("/api/studio/webchat/runs", {
-    headers, data: { requestId: fixtureId, mode: "live", text: fixtureText }
-  });
-  expect(streamed.ok()).toBe(true);
-  expect(await streamed.text()).toContain("data: [DONE]");
-  const checked = await page.request.get(`/api/studio/webchat/runs/${fixtureId}?mode=live`, { headers });
-  expect(checked.ok()).toBe(true);
-  const delivery = await checked.json() as { text: string; deliveryFinished: boolean };
-  expect(delivery.deliveryFinished).toBe(true);
-  expect(delivery.text.length).toBeGreaterThan(0);
-  const receipt = await page.request.post(`/api/studio/webchat/runs/${fixtureId}/receipt`, {
-    headers, data: { mode: "live", spokenCharOffset: Array.from(delivery.text).length }
-  });
-  expect(receipt.ok()).toBe(true);
+  await expect(fixture).toHaveCount(1);
+  const fixtureId = await fixture.getAttribute("data-message-turn-id");
+  expect(fixtureId).toBeTruthy();
+  return fixtureId!;
 }
 
 async function captureElements(root: Locator, selectors: readonly string[]): Promise<ElementSample[]> {
@@ -99,8 +91,8 @@ test("frozen production rail removal preserves console appearance and layout", a
   test.skip(!phase && !outputRoot, "Opt-in production visual comparison");
   test.setTimeout(240_000);
   if ((phase !== "before" && phase !== "after") || !outputRoot || !isAbsolute(outputRoot) ||
-      !process.env.AI0_TEST_BUILD_DIR || !process.env.AI0_TEST_SOUL_DIR) {
-    throw new Error("Set AI0_UI_EVIDENCE_PHASE, absolute AI0_UI_EVIDENCE_DIR, AI0_TEST_BUILD_DIR and isolated AI0_TEST_SOUL_DIR.");
+      !process.env.AI0_TEST_BUILD_DIR || !process.env.AI0_TEST_INSTANCE_DIR) {
+    throw new Error("Set AI0_UI_EVIDENCE_PHASE, absolute AI0_UI_EVIDENCE_DIR, AI0_TEST_BUILD_DIR and isolated AI0_TEST_INSTANCE_DIR.");
   }
   const output = join(outputRoot, phase);
   await mkdir(output, { recursive: true });
@@ -110,18 +102,18 @@ test("frozen production rail removal preserves console appearance and layout", a
   const browser = watchBrowser(page);
   await page.clock.setFixedTime(new Date(fixedTime));
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await seedChat(page, phase === "before");
+  const fixtureId = await seedChat(page, phase === "before");
   const root = page.locator(rootSelector);
   const cases: EvidenceCase[] = [];
   const desktop = { width: 1440, height: 900 };
 
   async function visit(path: string, theme: Theme, appearance: Appearance, mode: "live" | "sandbox" = "live",
     navRailMode: ConsolePreferences["navRailMode"] = "expanded") {
-    await consolePreferences.set({ appearance, soulTheme: theme, navRailMode });
+    await consolePreferences.set({ appearance, accentTheme: theme, navRailMode });
     await page.mouse.move(0, 0);
     await page.goto(`${path}?mode=${mode}`);
     await expect(root).toHaveAttribute("data-appearance", appearance);
-    await expect(root).toHaveAttribute("data-soul-theme", theme);
+    await expect(root).toHaveAttribute("data-accent-theme", theme);
     await expect(root).toHaveAttribute("data-sovereignty-mode", mode);
     await expect(root.locator(".ai0-bootstrap-progress")).toBeHidden();
     if (phase === "before" && navRailMode === "mini" && await root.getAttribute("data-nav-rail-mode") !== "mini") {
@@ -152,12 +144,12 @@ test("frozen production rail removal preserves console appearance and layout", a
       const suffix = `${theme}-${appearance}`;
       await page.setViewportSize(desktop);
       await visit("/dashboard", theme, appearance);
-      await expect(root.getByRole("heading", { name: "系统概览", exact: true })).toBeVisible();
+      await expect(root.getByRole("heading", { name: "仪表盘", exact: true })).toBeVisible();
       await capture(`dashboard-${suffix}`, theme, appearance, [
         rail, ".ai0-nav-rail__item.is-active", ".ai0-hybrid-top-bar", "main",
         ".ai0-workspace-section", ".ai0-overview-status", ".ai0-workspace-status", '.ai0-instance-switch [data-value="live"]'
       ]);
-      await root.getByRole("combobox", { name: "Soul 配色", exact: true }).click();
+      await root.getByRole("combobox", { name: "主题配色", exact: true }).click();
       await expect(root.getByRole("listbox")).toBeVisible();
       await capture(`portal-${suffix}`, theme, appearance, [
         ".MuiMenu-paper", '.MuiMenu-paper [role="option"][aria-selected="true"]'

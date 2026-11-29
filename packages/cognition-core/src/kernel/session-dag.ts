@@ -90,19 +90,27 @@ export class SessionGraphEngine {
     private readonly clock: Pick<IVirtualClock, "nowMs">,
     private readonly storage?: SessionGraphStoragePort
   ) {
-    if (storage) {
-      for (const s of storage.listSessions()) {
-        this.sessions.set(s.sessionId, structuredClone(s));
-        for (const cp of storage.listCheckpointsForSession(s.sessionId)) {
-          this.checkpoints.set(cp.checkpointId, structuredClone(cp));
-        }
+    this.reloadStorage();
+  }
+
+  reloadStorage(): void {
+    if (!this.storage) return;
+    this.sessions.clear();
+    this.checkpoints.clear();
+    for (const session of this.storage.listSessions()) {
+      this.sessions.set(session.sessionId, structuredClone(session));
+      for (const checkpoint of this.storage.listCheckpointsForSession(session.sessionId)) {
+        this.checkpoints.set(checkpoint.checkpointId, structuredClone(checkpoint));
       }
     }
   }
 
   private nextId(prefix: string): string {
-    this.seq += 1;
-    return `${prefix}_${this.clock.nowMs()}_${this.seq}`;
+    let id: string;
+    do {
+      id = `${prefix}_${this.clock.nowMs()}_${++this.seq}`;
+    } while (this.sessions.has(id) || this.checkpoints.has(id));
+    return id;
   }
 
   createSession(input: CreateSessionInput = {}): SessionBranchRecord {

@@ -1,10 +1,10 @@
-import { CONSOLE_ROUTES_30 } from "../src/router/routes.js";
+import { CONSOLE_ROUTES } from "../src/router/routes.js";
 import { expect, test } from "./console-preferences.js";
 
 test("all console URLs render distinct workspaces on direct load", async ({ page }) => {
   const failures: string[] = [];
   page.on("pageerror", (error) => failures.push(error.message));
-  for (const route of CONSOLE_ROUTES_30) {
+  for (const route of CONSOLE_ROUTES) {
     await page.goto(route.defaultConcretePath ?? route.path);
     await expect(page.locator("main[data-workspace-id='" + route.id + "']")).toBeVisible();
     await expect(page.locator(".ai0-main-scrollable-body").first()).toBeVisible();
@@ -16,9 +16,9 @@ test("desktop density, compact navigation, and six theme combinations", async ({
   await consolePreferences.set({ navRailMode: "expanded", inspectorView: "trace" });
   for (const theme of ["sakura-pink", "astral-blue", "cyber-emerald"] as const) {
     for (const appearance of ["light", "dark"] as const) {
-      await consolePreferences.set({ appearance, soulTheme: theme });
+      await consolePreferences.set({ appearance, accentTheme: theme });
       await page.goto("/dashboard");
-      await expect(page.locator("[data-console-root]")).toHaveAttribute("data-soul-theme", theme);
+      await expect(page.locator("[data-console-root]")).toHaveAttribute("data-accent-theme", theme);
       await expect(page.locator("[data-console-root]")).toHaveAttribute("data-appearance", appearance);
     }
   }
@@ -72,9 +72,7 @@ test("bootstrap retries and a refresh preserves edits behind the route guard", a
   await proxy.fill(draft);
 
   const refreshed = page.waitForResponse((response) => response.url().endsWith("/api/admin/v1/snapshot?mode=live"));
-  const { ownerToken } = await (await page.request.get("/api/studio/bootstrap")).json();
-  expect((await page.request.post("/protocol/v0/channel/perception", { headers: { "x-ai0-owner-token": ownerToken }, data: { text: "这是一条刷新测试消息。", mode: "live" } })).ok()).toBe(true);
-  await refreshed;
+  expect((await refreshed).ok()).toBe(true);
   await expect(proxy).toHaveValue(draft);
 
   await page.getByRole("button", { name: "SANDBOX", exact: true }).click();

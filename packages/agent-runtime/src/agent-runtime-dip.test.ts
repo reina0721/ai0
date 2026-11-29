@@ -478,11 +478,12 @@ describe("@ai0/agent-runtime universal Agent DIP & dual-loop verification", () =
     expect(agent.popResumedGoal("sess_exp")?.goalSummary).toBe("Finish migration benchmark");
 
     // 4. Async background subagent + mailbox
-    const bg = agent.spawnBackgroundSubagent({ task: "background check", maxSteps: 2 }, { notifyViaAmbient: false });
-    agent.sendSubagentMessage(bg.subagentId, "ping child");
-    await expect.poll(() => agent.getBackgroundSubagent(bg.subagentId)?.status).toBe("completed");
-    expect(agent.getBackgroundSubagent(bg.subagentId)?.inbox).toHaveLength(1);
-    expect(agent.getBackgroundSubagent(bg.subagentId)?.outbox[0]?.content).toContain("echo:background check");
+    const scope = agent.createToolScope({ sessionId: "sess_main", principalId: "owner:local", principalTrust: "owner_verified", audience: "only_owner" });
+    const bg = agent.spawnBackgroundSubagent({ task: "background check", maxSteps: 2 }, { scope, taint: "trusted_owner", notifyViaAmbient: false });
+    agent.sendSubagentMessage(scope, bg.subagentId, "ping child");
+    await expect.poll(() => agent.getBackgroundSubagent(scope, bg.subagentId)?.status).toBe("completed");
+    expect(agent.getBackgroundSubagent(scope, bg.subagentId)?.inbox[0]).toMatchObject({ enteredRequestAtMs: expect.any(Number) });
+    expect(agent.getBackgroundSubagent(scope, bg.subagentId)?.outbox[0]?.content).toContain("echo:ping child");
 
     // 5. HITL suspendOnOwnerConfirm + resumeSuspendedTurn
     const depTurn = await agent.ingest({ sessionId: "sess_main", text: "deploy-now", nowMs: 600 });

@@ -1,10 +1,9 @@
-import type { ModelSlotBinding, MultimodalCapabilityConfig } from "@ai0/protocol";
+import type { MultimodalCapabilityConfig } from "@ai0/protocol";
 import { type ReactElement } from "react";
 
 import { useConsole } from "../context/ConsoleContext.js";
 import {
   CompactInput,
-  CompactSelect,
   JellySwitch,
   RippleButton
 } from "../design-system/primitives/index.js";
@@ -21,6 +20,7 @@ import {
   WorkspaceSection,
   WorkspaceStatus
 } from "./workspace-layout.js";
+import { ModelBindingPicker, groupModelsBySource } from "./model-binding-picker.js";
 import { useWorkspaceDraft, useWorkspaceSave, WorkspaceHeader, WorkspaceSaveButton } from "./workspace.js";
 
 export interface CapabilitiesMultimodalPageProps {
@@ -38,9 +38,8 @@ const DEFAULT_MULTIMODAL: MultimodalCapabilityConfig = {
 export function CapabilitiesMultimodalPage(props: CapabilitiesMultimodalPageProps): ReactElement {
   const ctx = useConsole();
   const snap = props.snapshot ?? ctx?.snapshot;
-  const allProviders = snap?.infrastructure?.providers ?? [];
-  const ttsProviders = allProviders.filter((p) => p.capabilityKind === "tts");
-  const sttProviders = allProviders.filter((p) => p.capabilityKind === "stt");
+  const ttsSources = groupModelsBySource(snap?.infrastructure, "tts");
+  const sttSources = groupModelsBySource(snap?.infrastructure, "stt");
   const extensions = snap?.extensions.filter((ext) => ext.facets.includes("expression.media_transcoder")) ?? [];
   const intent = snap?.latestTrace?.steps.step7_emitted_intent;
 
@@ -52,24 +51,15 @@ export function CapabilitiesMultimodalPage(props: CapabilitiesMultimodalPageProp
     draft.dirty,
     draft.discard,
     async () => {
-      await ctx?.patchAdmin("capabilities/multimodal", draft.value as unknown as Record<string, unknown>, "live");
+      await ctx?.patchAdmin("capabilities/multimodal", {
+        ...draft.value,
+        ttsBinding: draft.value.ttsBinding ?? null,
+        sttBinding: draft.value.sttBinding ?? null
+      }, "live");
     },
     "语音与多模态能力配置已保存",
     draft.accept
   );
-
-  const setBinding = (field: "ttsBinding" | "sttBinding", providerId: string, list: typeof ttsProviders) => {
-    if (!providerId || providerId === "__none__") {
-      draft.setValue((prev) => ({ ...prev, [field]: undefined }));
-      return;
-    }
-    const prov = list.find((item) => item.id === providerId);
-    const next: ModelSlotBinding = { providerId, modelId: prov?.models[0] ?? "" };
-    draft.setValue((prev) => ({ ...prev, [field]: next }));
-  };
-
-  const ttsSelected = ttsProviders.find((p) => p.id === draft.value.ttsBinding?.providerId);
-  const sttSelected = sttProviders.find((p) => p.id === draft.value.sttBinding?.providerId);
 
   return (
     <MainRoundedCardOutlet domainId="capabilities" activePath={props.pathname} onNavigate={props.onNavigate}>
@@ -90,70 +80,28 @@ export function CapabilitiesMultimodalPage(props: CapabilitiesMultimodalPageProp
           <WorkspaceGrid columns={2}>
             <WorkspaceItem>
               <strong>语音合成 (TTS)</strong>
-              <WorkspaceField>
-                <span>TTS 服务提供商</span>
-                <CompactSelect
-                  ariaLabel="TTS 服务提供商"
-                  value={draft.value.ttsBinding?.providerId ?? "__none__"}
-                  disabled={!form.canWrite}
-                  options={[
-                    { value: "__none__", label: "不启用外部 TTS" },
-                    ...ttsProviders.map((p) => ({ value: p.id, label: p.label }))
-                  ]}
-                  onChange={(id) => setBinding("ttsBinding", id, ttsProviders)}
-                />
-              </WorkspaceField>
-              {ttsSelected ? (
-                <WorkspaceField>
-                  <span>声线模型 ID</span>
-                  <CompactSelect
-                    ariaLabel="TTS 声线模型"
-                    value={draft.value.ttsBinding?.modelId ?? ttsSelected.models[0] ?? ""}
-                    disabled={!form.canWrite}
-                    options={ttsSelected.models.map((m) => ({ value: m, label: m }))}
-                    onChange={(modelId) =>
-                      draft.setValue((prev) => ({
-                        ...prev,
-                        ttsBinding: { providerId: ttsSelected.id, modelId }
-                      }))
-                    }
-                  />
-                </WorkspaceField>
-              ) : null}
+              <ModelBindingPicker
+                label="TTS "
+                modelLabel="TTS 声线模型"
+                sources={ttsSources}
+                value={draft.value.ttsBinding}
+                disabled={!form.canWrite}
+                emptyLabel="不启用外部 TTS"
+                onChange={(ttsBinding) => draft.setValue((prev) => ({ ...prev, ttsBinding }))}
+              />
             </WorkspaceItem>
 
             <WorkspaceItem>
               <strong>语音识别 (STT)</strong>
-              <WorkspaceField>
-                <span>STT 服务提供商</span>
-                <CompactSelect
-                  ariaLabel="STT 服务提供商"
-                  value={draft.value.sttBinding?.providerId ?? "__none__"}
-                  disabled={!form.canWrite}
-                  options={[
-                    { value: "__none__", label: "不启用外部 STT" },
-                    ...sttProviders.map((p) => ({ value: p.id, label: p.label }))
-                  ]}
-                  onChange={(id) => setBinding("sttBinding", id, sttProviders)}
-                />
-              </WorkspaceField>
-              {sttSelected ? (
-                <WorkspaceField>
-                  <span>识别模型 ID</span>
-                  <CompactSelect
-                    ariaLabel="STT 识别模型"
-                    value={draft.value.sttBinding?.modelId ?? sttSelected.models[0] ?? ""}
-                    disabled={!form.canWrite}
-                    options={sttSelected.models.map((m) => ({ value: m, label: m }))}
-                    onChange={(modelId) =>
-                      draft.setValue((prev) => ({
-                        ...prev,
-                        sttBinding: { providerId: sttSelected.id, modelId }
-                      }))
-                    }
-                  />
-                </WorkspaceField>
-              ) : null}
+              <ModelBindingPicker
+                label="STT "
+                modelLabel="STT 识别模型"
+                sources={sttSources}
+                value={draft.value.sttBinding}
+                disabled={!form.canWrite}
+                emptyLabel="不启用外部 STT"
+                onChange={(sttBinding) => draft.setValue((prev) => ({ ...prev, sttBinding }))}
+              />
             </WorkspaceItem>
           </WorkspaceGrid>
         </WorkspaceSection>

@@ -9,6 +9,7 @@ import { Domain3SoulPage } from "./domain3-soul.js";
 import { Domain4MemoryPage } from "./domain4-memory.js";
 import { Domain6ExtensionsPage } from "./domain6-extensions.js";
 import { Domain7RuntimePage } from "./domain7-runtime.js";
+import { DeveloperWorkspace } from "./developer-workspace.js";
 import { Domain8SystemPage } from "./domain8-system.js";
 import { IntegrationsPlatformsPage } from "./integrations-platforms-page.js";
 import { IntegrationsProvidersPage } from "./integrations-providers-page.js";
@@ -42,6 +43,8 @@ export function renderRoutePageView(
   }
 
   switch (route.id) {
+    case "system.workspace":
+      return createElement(DeveloperWorkspace);
     // 1. Overview & Chat
     case "overview.dashboard":
     case "overview.conversations":

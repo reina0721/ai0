@@ -43,9 +43,21 @@
       },
       {
         "key": "enable_command_execution",
-        "label": "启用高风险命令执行工具（run_command，须经认知审批门控）",
+        "label": "启用命令执行与交互终端（须经审批）",
         "type": "bool",
         "default": false
+      },
+      {
+        "key": "docker_image",
+        "label": "Docker 终端镜像（需预先安装）",
+        "type": "string",
+        "default": "node:24-alpine"
+      },
+      {
+        "key": "docker_wsl_distribution",
+        "label": "Windows 上提供 Docker 引擎的 WSL 发行版（留空使用本机 Docker CLI）",
+        "type": "string",
+        "default": ""
       },
       {
         "key": "command_timeout_ms",

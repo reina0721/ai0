@@ -15,6 +15,11 @@ export interface HibernationInterval {
   gap_ms: number;
 }
 
+export interface SandboxClockSnapshot {
+  readonly virtualTsMs: number;
+  readonly hibernationIntervals: readonly HibernationInterval[];
+}
+
 export interface IVirtualClock {
   readonly targetInstance: TargetInstance;
   nowMs(): number;
@@ -38,7 +43,7 @@ export class VirtualClock implements IVirtualClock {
   readonly targetInstance: TargetInstance;
   private virtualTsMs: number;
   private readonly wallNowMs: () => number;
-  private readonly hibernationIntervals: HibernationInterval[] = [];
+  private hibernationIntervals: HibernationInterval[] = [];
 
   constructor(options: VirtualClockOptions) {
     this.targetInstance = options.targetInstance;
@@ -94,6 +99,15 @@ export class VirtualClock implements IVirtualClock {
 
   getHibernationIntervals(): ReadonlyArray<HibernationInterval> {
     return this.hibernationIntervals.map((interval) => ({ ...interval }));
+  }
+
+  restoreSandboxTimeline(snapshot: SandboxClockSnapshot): void {
+    if (this.targetInstance === "live") {
+      throw new LiveInstanceClockTamperForbiddenError();
+    }
+    assertFiniteNumber(snapshot.virtualTsMs, "virtualTsMs");
+    this.virtualTsMs = snapshot.virtualTsMs;
+    this.hibernationIntervals = snapshot.hibernationIntervals.map(interval => ({ ...interval }));
   }
 
   private recordHibernation(start: number, end: number): HibernationInterval {

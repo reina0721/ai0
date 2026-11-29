@@ -393,16 +393,16 @@ describe("five polymorphic extension carriers", () => {
 
     const slots = resolveCapabilitySlots(
       {
-        reasoning: { sourceId: "src_main", modelId: "deepseek-r1" },
-        embedding: { sourceId: "src_embed", modelId: "bge-m3" }
+        reasoning: { modelInstanceId: "mdl_deepseek-r1" },
+        embedding: { modelInstanceId: "mdl_bge-m3" }
       },
       {
         reasoning: { mode: "Inherit" },
-        coding: { mode: "Override", sourceId: "src_code", modelId: "claude-sonnet" }
+        coding: { mode: "Override", modelInstanceId: "mdl_claude-sonnet" }
       }
     );
-    expect(slots.reasoning).toEqual({ sourceId: "src_main", modelId: "deepseek-r1" });
-    expect(slots.coding).toEqual({ sourceId: "src_code", modelId: "claude-sonnet" });
+    expect(slots.reasoning).toEqual({ modelInstanceId: "mdl_deepseek-r1" });
+    expect(slots.coding).toEqual({ modelInstanceId: "mdl_claude-sonnet" });
 
     expect(
       MilestonesAndRitualsYamlSchema.safeParse({

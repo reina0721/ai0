@@ -12,7 +12,7 @@ Clean-Slate V1 将磁盘实体分为四层。宿主基础设施与静态角色�
 
 1. **宿主机基础设施** · `owner_claim.json` 保存 Owner 认证状态和 `deployment_mode`。`vault.enc` 加密保存 API 密钥与插件密钥。`infrastructure.json` 保存 Host Provider Pool 及 `consciousness`、`vision`、`speech` 三类 Global Module Defaults。
 2. **静态角色卡注册表** · `cards/<card_id>.ccv3.json` 和配套资源保存用户导入或创建的 CCv3 卡。导入执行越权指令清理，未知 `extensions.<namespace>` 无损保留。注册表初始为空。
-3. **独立活体灵魂存档** · 从 CCv3 卡唤醒后创建 `souls/<soul_id>.soul/`，记录来源、实例配置、事件与状态。`module_overrides` 以 `Inherit | Override` 表示随宿主默认值解析或使用实例配置。连续状态描述符由角色卡或已启用器官初始化。Vault 中的秘密通过引用解析。
+3. **独立活体灵魂存档** · 从 CCv3 卡唤醒后创建 `souls/<soul_id>.soul/`，记录来源、实例配置、事件与状态。`capability_slot_overrides` 以 `Inherit | Override` 表示随宿主默认值解析或使用实例配置。连续状态描述符由角色卡或已启用器官初始化。Vault 中的秘密通过引用解析。
 4. **可重建检索投影** · 每个实例独立持有 FTS5 与向量索引，由同一实例的权威数据重建，始终服从实例的 SQL 受众边界。
 
 **Zero-Preset** · Clean-Slate V1 以零预置灵魂起步，初始灵魂存档列表为空。见 [07 架构决断记录](07-implementation-adrs-and-deviation-ledger.md)。
@@ -27,7 +27,7 @@ souls/
 │       ├── <card_id>.ccv3.json
 │       └── assets/
 └── <soul_id>.soul/
-    ├── manifest.json                  # soul_id、schema_version、origin_card_id、module_overrides
+    ├── manifest.json                  # soul_id、schema_version、origin_card_id、capability_slot_overrides
     ├── identity.yaml                   # 人格核心、声线与行为策略
     ├── narrative.md                    # 可演化自我叙事，带 visibility_scope
     ├── voice_exemplars.jsonl

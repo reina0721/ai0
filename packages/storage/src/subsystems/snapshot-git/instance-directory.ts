@@ -10,7 +10,6 @@ import { basename, join, resolve } from "node:path";
 import {
   BlackboardPolicySchema,
   CapabilitySlotOverridesSchema,
-  CardModuleOverridesSchema,
   ExtensionsStateJsonSchema,
   IdentityYamlSchema,
   MilestonesAndRitualsYamlSchema,
@@ -37,8 +36,7 @@ export const InstanceArchiveManifestSchema = z.object({
   origin_blueprint_id: z.string().min(1).optional(),
   origin_card_id: z.string().min(1).optional(),
   capability_slot_overrides: CapabilitySlotOverridesSchema.optional(),
-  module_overrides: CardModuleOverridesSchema.optional()
-});
+}).strict();
 export type InstanceArchiveManifest = z.infer<typeof InstanceArchiveManifestSchema>;
 
 export const StyleExemplarSchema = z.record(z.unknown());

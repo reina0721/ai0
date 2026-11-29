@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { MemoryRouter } from "react-router";
 
 import { renderRoutePageView } from "./index.js";
 import { renderToHtml } from "../ssr-test-helper.js";
+import type { ConsoleLiveSnapshot } from "../live-snapshot.js";
 
 const workspaces = {
   // 1. Overview & Chat
@@ -68,5 +71,32 @@ describe("console workspace content", () => {
     expect(channel).toContain("not-mounted");
     expect(extension).toContain("页面不可用");
     expect(extension).toContain("unknown-plugin");
+  });
+
+  it("shows the canonical conversation UMO and prefills it in the routing editor", () => {
+    const umo = "qq.napcat.dev:group_chat:room:dev:99";
+    const destination = "/config/routing?" + new URLSearchParams({ umo });
+    const snapshot = {
+      conversations: [{
+        conversationId: JSON.stringify(["qq.napcat.dev", "group:dev", "room:dev:99"]),
+        umo,
+        label: "QQ 开发群路由",
+        platform: "qq.napcat.dev",
+        audienceScope: "fixed_group",
+        profileName: "QQ 开发群专用配置",
+        messageCount: 1,
+        lastSummary: "你好",
+        lastActiveAt: "2026-11-30T00:00:00.000Z"
+      }]
+    } as ConsoleLiveSnapshot;
+    const conversations = renderToHtml(renderRoutePageView("/conversations", snapshot));
+    expect(conversations).toContain(umo);
+    expect(conversations).toContain("QQ 开发群路由");
+    expect(conversations).toContain(`href="${destination}"`);
+
+    const editor = renderToHtml(createElement(MemoryRouter, {
+      initialEntries: [destination]
+    }, renderRoutePageView("/config/routing")));
+    expect(editor).toContain(`value="${umo}"`);
   });
 });

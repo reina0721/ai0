@@ -5,6 +5,7 @@ import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ResourceUpdatedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { McpServerConfig, McpToolDescriptor } from "@ai0/protocol";
+import { iterateMcpPages } from "@ai0/sdk";
 export function resolveMcpEnvironment(rawEnv: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(rawEnv)) {
@@ -52,15 +53,13 @@ export const mcpCapabilities = {
     finally { await close(); }
   },
   async call(server: McpServerConfig, tool: McpToolDescriptor, args: Record<string, unknown>, signal: AbortSignal) {
+    signal = AbortSignal.any([signal, AbortSignal.timeout(server.timeoutMs)]);
     const { client, close } = await openMcpClient(server, signal);
     try {
       const options = { signal, timeout: server.timeoutMs };
-      let cursor: string | undefined;
-      const visited = new Set<string | undefined>();
-      do {
-        if (visited.has(cursor)) throw new Error("Repeated MCP tools cursor");
-        visited.add(cursor);
-        const page = await client.listTools({ cursor }, options);
+      for await (const page of iterateMcpPages(
+        (cursor, signal) => client.listTools({ cursor }, { ...options, signal }), signal
+      )) {
         const current = page.tools.find(item => item.name === tool.name);
         if (current) {
           if (!isDeepStrictEqual(current.inputSchema, tool.inputSchema) || !isDeepStrictEqual(current.outputSchema, tool.outputSchema))
@@ -69,8 +68,7 @@ export const mcpCapabilities = {
           if (response.isError) return { status: "failed" as const, error: "MCP tool reported an error" };
           return { status: "unverified" as const, value: response.structuredContent ?? response.content };
         }
-        cursor = page.nextCursor;
-      } while (cursor);
+      }
       throw new Error("MCP tool unavailable");
     } finally { await close(); }
   },

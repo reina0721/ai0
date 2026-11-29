@@ -7,33 +7,26 @@ import {
   type StateDomain
 } from "@ai0/protocol";
 import { ExtensionComposition } from "../kernel/composition.js";
-import {
-  defineDynamicContract,
-  defineDynamicContractBridge,
-  defineDynamicContractMigration,
-  defineKitContract,
-  DynamicContractConflictError,
-  formatDynamicContractId,
-  validateJsonSchemaStructural,
-  type ArchivedDynamicContractRecord,
-  type ContractArchiveLedgerPort,
-  type DefinedDynamicContract,
-  type DefinedKitContract,
-  type DynamicContractBridge,
-  type DynamicContractCoordinates,
-  type DynamicContractDescriptor,
-  type DynamicContractKind,
-  type DynamicContractMigration,
-  type DynamicContractSnapshot,
-  type DynamicContractTier,
-  type KitContractDescriptor
+import type {
+  ContractArchiveLedgerPort,
+  DefinedDynamicContract,
+  DefinedKitContract,
+  DynamicContractBridge,
+  DynamicContractCoordinates,
+  DynamicContractDescriptor,
+  DynamicContractKind,
+  DynamicContractMigration,
+  DynamicContractSnapshot,
+  KitContractDescriptor
 } from "../kernel/dynamic-contract.js";
 import type { FacetPoint } from "../kernel/facet-point.js";
 import { ServiceBindingError, type ServiceContract, type ServiceStatus } from "../kernel/service-contract.js";
 import { ScopedExtensionView, type ScopedExtensionPolicy } from "./scoped-view.js";
+import { ExtensionContractDirectory } from "./extension-contract-directory.js";
 import { ServiceDirectory, type ServiceActivation, type ServiceActivationScope } from "./service-directory.js";
 
 export type PackageConfig = Readonly<Record<string, unknown>>;
+type ExtensionCleanup = () => void | Promise<void>;
 
 export interface KitProviderHandler<TInput = unknown, TOutput = unknown> {
   readonly contract: KitContractDescriptor<TInput, TOutput>;
@@ -46,12 +39,12 @@ export interface ExtensionActivationScope extends ServiceActivationScope {
   registerDynamicContractMigration<TFrom, TTo>(migration: DynamicContractMigration<TFrom, TTo>): void;
   registerDynamicContractBridge<TSource, TTarget>(bridge: DynamicContractBridge<TSource, TTarget>): void;
   provideKit<TInput, TOutput>(handler: KitProviderHandler<TInput, TOutput>): DefinedKitContract<TInput, TOutput>;
-  onDispose(dispose: () => void): void;
+  onDispose(dispose: ExtensionCleanup): void;
 }
 
 export interface ExtensionPackageDefinition {
   manifest: Ai0ExtensionManifest;
-  activate?(scope: ExtensionActivationScope, config: PackageConfig): void | (() => void);
+  activate?(scope: ExtensionActivationScope, config: PackageConfig): void | ExtensionCleanup;
 }
 
 export interface FacetRegistration<T> {
@@ -84,7 +77,7 @@ interface MountedPackage extends ExtensionPackageState {
     binding?: string;
     views: WeakMap<FacetPoint<unknown>, FacetRegistration<unknown>>;
   }[];
-  disposers: (() => void)[];
+  disposers: ExtensionCleanup[];
 }
 
 export function sortFacetsByPriority<T extends { priority?: number }>(facets: readonly FacetRegistration<T>[]) {
@@ -188,29 +181,6 @@ export interface ExtensionHostView {
   createScopedView(policy: ScopedExtensionPolicy): ExtensionHostView;
 }
 
-interface ActiveDynamicContractEntry {
-  contract: DefinedDynamicContract<unknown>;
-  originPackageId: string;
-  holders: Set<string>;
-  parsersByPackage: Map<string, (raw: unknown) => unknown>;
-}
-
-interface ActiveDynamicMigrationEntry {
-  migration: DynamicContractMigration<unknown, unknown>;
-  packageId: string;
-}
-
-interface ActiveDynamicBridgeEntry {
-  bridge: DynamicContractBridge<unknown, unknown>;
-  packageId: string;
-}
-
-interface ActiveKitEntry {
-  contract: DefinedKitContract<unknown, unknown>;
-  packageId: string;
-  invoke: (input: unknown, context: { audience: AudienceScope; signal?: AbortSignal }) => unknown | Promise<unknown>;
-}
-
 export interface ExtensionCoreHostOptions {
   readonly contractArchiveLedger?: ContractArchiveLedgerPort;
 }
@@ -229,43 +199,29 @@ function findMissingRequiredConfigKeys(manifest: Ai0ExtensionManifest, config: P
   return missing;
 }
 
-function resolveEffectiveContractTier(
-  declaredTier: DynamicContractTier | undefined,
-  manifest: Ai0ExtensionManifest,
-  holderCount: number
-): DynamicContractTier {
-  if (declaredTier) return declaredTier;
-  const isPureContractPackage =
-    manifest.facets.length === 0 && Boolean(manifest.contracts?.defines && manifest.contracts.defines.length > 0);
-  if (isPureContractPackage || holderCount > 1) return "shared_community";
-  return "emergent_custom";
-}
-
 export class ExtensionCoreHost implements ExtensionHostView {
   readonly composition = new ExtensionComposition();
-  private readonly contractArchiveLedger?: ContractArchiveLedgerPort;
-  private readonly archivedFallbackContracts = new Map<string, ArchivedDynamicContractRecord>();
+  private readonly contracts: ExtensionContractDirectory;
   private readonly packages = new Map<string, MountedPackage>();
   private readonly transitioning = new Set<string>();
   private readonly revisions = new Map<string, number>();
   private readonly services = new ServiceDirectory();
-  private readonly dynamicContracts = new Map<string, ActiveDynamicContractEntry>();
-  private readonly dynamicMigrations = new Map<string, ActiveDynamicMigrationEntry>();
-  private readonly dynamicBridges = new Map<string, ActiveDynamicBridgeEntry>();
-  private readonly activeKits = new Map<string, ActiveKitEntry[]>();
   private readonly issued = new WeakMap<
     FacetRegistration<unknown>,
     { registration: MountedPackage["registrations"][number]; binding: string }
   >();
   private readonly revoked = new Set<() => void>();
   private readonly listeners = new Set<(event: ExtensionHostChangeEvent) => void>();
+  private readonly pendingDisposals = new Set<Promise<void>>();
+  private disposal?: Promise<void>;
   private generation = 0;
 
   constructor(options: ExtensionCoreHostOptions = {}) {
-    this.contractArchiveLedger = options.contractArchiveLedger;
-    for (const archived of options.contractArchiveLedger?.listArchivedContracts() ?? []) {
-      this.archivedFallbackContracts.set(archived.id, structuredClone(archived));
-    }
+    this.contracts = new ExtensionContractDirectory(options.contractArchiveLedger, {
+      getPackage: (id) => this.packages.get(id),
+      allowsAudienceScope: (id, audience) => this.allowsAudienceScope(id, audience),
+      emitChange: (event) => this.emitChange(event)
+    });
   }
 
   /**
@@ -343,6 +299,23 @@ export class ExtensionCoreHost implements ExtensionHostView {
       this.stop(pkg, "disabled");
     });
     return true;
+  }
+
+  dispose(): Promise<void> {
+    if (this.disposal) return this.disposal;
+    let resolveDisposal!: () => void;
+    let rejectDisposal!: (error: unknown) => void;
+    this.disposal = new Promise<void>((resolve, reject) => {
+      resolveDisposal = resolve;
+      rejectDisposal = reject;
+    });
+    try {
+      for (const id of this.packages.keys()) this.unmountPackage(id);
+      void Promise.all([this.composition.dispose(), ...this.pendingDisposals]).then(() => resolveDisposal(), rejectDisposal);
+    } catch (error) {
+      rejectDisposal(error);
+    }
+    return this.disposal;
   }
 
   setPackageEnabled(id: string, enabled: boolean): void {
@@ -429,199 +402,34 @@ export class ExtensionCoreHost implements ExtensionHostView {
   }
 
   listKits(): readonly ActiveKitSnapshot[] {
-    const out: ActiveKitSnapshot[] = [];
-    for (const entries of this.activeKits.values()) {
-      for (const item of entries) {
-        const pkg = this.packages.get(item.packageId);
-        if (pkg && pkg.status !== "active") continue;
-        out.push({
-          kitId: item.contract.kitId,
-          version: item.contract.version,
-          kind: item.contract.kind,
-          providerPackageId: item.packageId,
-          ...(item.contract.description !== undefined ? { description: item.contract.description } : {}),
-          ...(item.contract.capabilityRisk !== undefined ? { capabilityRisk: item.contract.capabilityRisk } : {}),
-          inputJsonSchema: structuredClone(item.contract.inputJsonSchema),
-          outputJsonSchema: structuredClone(item.contract.outputJsonSchema)
-        });
-      }
-    }
-    return out;
+    return this.contracts.listKits();
   }
 
-  async invokeKit<TInput = unknown, TOutput = unknown>(
+  invokeKit<TInput = unknown, TOutput = unknown>(
     kitId: string,
     version: number,
     input: TInput,
-    options: { audience?: AudienceScope; signal?: AbortSignal; providerPackageId?: string } = {}
+    options?: { audience?: AudienceScope; signal?: AbortSignal; providerPackageId?: string }
   ): Promise<TOutput> {
-    options.signal?.throwIfAborted();
-    const key = `${kitId}@${version}`;
-    const candidates = (this.activeKits.get(key) ?? []).filter((entry) => {
-      if (options.providerPackageId && entry.packageId !== options.providerPackageId) return false;
-      const pkg = this.packages.get(entry.packageId);
-      if (pkg && pkg.status !== "active") return false;
-      const aud = options.audience ?? "only_owner";
-      if (pkg && !this.allowsAudienceScope(entry.packageId, aud)) return false;
-      return true;
-    });
-    const target = candidates[0];
-    if (!target) {
-      throw new Error(`Kit unavailable or unauthorized: ${key}`);
-    }
-    const validatedIn = target.contract.parseInput!(structuredClone(input));
-    const rawOut = await target.invoke(validatedIn, {
-      audience: options.audience ?? "only_owner",
-      ...(options.signal ? { signal: options.signal } : {})
-    });
-    options.signal?.throwIfAborted();
-    return target.contract.parseOutput!(structuredClone(rawOut)) as TOutput;
+    return this.contracts.invokeKit<TInput, TOutput>(kitId, version, input, options);
   }
 
-  /**
-   * Registers an out-of-process peer Kit (e.g. from `/protocol/v0/ws` remote peer session)
-   * with automatic revocation disposal when the peer disconnects.
-   */
   registerExternalPeerKit<TInput = unknown, TOutput = unknown>(
     peerOwnerId: string,
     handler: KitProviderHandler<TInput, TOutput>
   ): () => void {
-    const defined = defineKitContract(handler.contract);
-    const key = `${defined.kitId}@${defined.version}`;
-    const list = this.activeKits.get(key) ?? [];
-    const entry: ActiveKitEntry = {
-      contract: defined as DefinedKitContract<unknown, unknown>,
-      packageId: peerOwnerId,
-      invoke: handler.invoke as ActiveKitEntry["invoke"]
-    };
-    list.push(entry);
-    this.activeKits.set(key, list);
-    this.emitChange({ packageId: peerOwnerId, reason: "kit_updated", kitId: key });
-    return () => {
-      const current = this.activeKits.get(key);
-      if (!current) return;
-      const idx = current.indexOf(entry);
-      if (idx >= 0) current.splice(idx, 1);
-      if (current.length === 0) this.activeKits.delete(key);
-      this.emitChange({ packageId: peerOwnerId, reason: "kit_updated", kitId: key });
-    };
+    return this.contracts.registerExternalPeerKit(peerOwnerId, handler);
   }
 
-  /**
-   * Registers a dynamic contract announced by an out-of-process peer over `/protocol/v0/ws`
-   * and returns an automatic withdrawal disposer bound to the peer's connection lifetime.
-   */
   registerExternalDynamicContract<T = unknown>(
     peerOwnerId: string,
     descriptor: DynamicContractDescriptor<T>
   ): () => void {
-    const defined = defineDynamicContract(descriptor);
-    let entry = this.dynamicContracts.get(defined.id);
-    const newlySpawned = !entry;
-    if (entry && entry.contract.schemaFingerprint !== defined.schemaFingerprint) {
-      throw new Error(
-        `Dynamic contract schema conflict for ${defined.id}: peer ${peerOwnerId} fingerprint mismatches existing`
-      );
-    }
-    if (!entry) {
-      entry = {
-        contract: defined as DefinedDynamicContract<unknown>,
-        originPackageId: peerOwnerId,
-        holders: new Set([peerOwnerId]),
-        parsersByPackage: new Map([[peerOwnerId, defined.parse as (raw: unknown) => unknown]])
-      };
-      this.dynamicContracts.set(defined.id, entry);
-    } else {
-      entry.holders.add(peerOwnerId);
-      entry.parsersByPackage.set(peerOwnerId, defined.parse as (raw: unknown) => unknown);
-    }
-    const archivedRecord: ArchivedDynamicContractRecord = {
-      id: defined.id,
-      kind: defined.kind,
-      namespace: defined.namespace,
-      name: defined.name,
-      version: defined.version,
-      tier: defined.tier ?? (entry.holders.size > 1 ? "shared_community" : "emergent_custom"),
-      ...(defined.description !== undefined ? { description: defined.description } : {}),
-      jsonSchema: structuredClone(defined.jsonSchema),
-      schemaFingerprint: defined.schemaFingerprint,
-      originPackageId: entry.originPackageId
-    };
-    this.archivedFallbackContracts.set(defined.id, archivedRecord);
-    this.contractArchiveLedger?.saveContract(archivedRecord);
-    if (newlySpawned) {
-      this.emitChange({ packageId: peerOwnerId, reason: "contract_spawned", contractId: defined.id });
-    }
-    return () => {
-      const current = this.dynamicContracts.get(defined.id);
-      if (!current || !current.holders.has(peerOwnerId)) return;
-      current.holders.delete(peerOwnerId);
-      current.parsersByPackage.delete(peerOwnerId);
-      if (current.holders.size === 0) {
-        this.dynamicContracts.delete(defined.id);
-        this.emitChange({ packageId: peerOwnerId, reason: "contract_withdrawn", contractId: defined.id });
-      } else if (current.originPackageId === peerOwnerId) {
-        current.originPackageId = [...current.holders][0]!;
-      }
-    };
+    return this.contracts.registerExternalDynamicContract(peerOwnerId, descriptor);
   }
 
-  listDynamicContracts(
-    kind?: DynamicContractKind,
-    options: DynamicContractQueryOptions = {}
-  ): readonly DynamicContractSnapshot[] {
-    const snapshots: DynamicContractSnapshot[] = [];
-    const seenIds = new Set<string>();
-    for (const entry of this.dynamicContracts.values()) {
-      if (kind !== undefined && entry.contract.kind !== kind) continue;
-      if (entry.holders.size === 0) continue;
-      const originManifest = this.packages.get(entry.originPackageId)?.manifest;
-      const tier = originManifest
-        ? resolveEffectiveContractTier(entry.contract.tier, originManifest, entry.holders.size)
-        : (entry.contract.tier ?? (entry.holders.size > 1 ? "shared_community" : "emergent_custom"));
-      seenIds.add(entry.contract.id);
-      snapshots.push({
-        id: entry.contract.id,
-        kind: entry.contract.kind,
-        namespace: entry.contract.namespace,
-        name: entry.contract.name,
-        version: entry.contract.version,
-        tier,
-        lifecycleStatus: "active",
-        ...(entry.contract.description !== undefined ? { description: entry.contract.description } : {}),
-        jsonSchema: structuredClone(entry.contract.jsonSchema),
-        schemaFingerprint: entry.contract.schemaFingerprint,
-        originPackageId: entry.originPackageId,
-        holders: [...entry.holders]
-      });
-    }
-
-    if (options.includeArchived) {
-      const archivedRecords = [
-        ...this.archivedFallbackContracts.values(),
-        ...(this.contractArchiveLedger?.listArchivedContracts(kind) ?? [])
-      ];
-      for (const rec of archivedRecords) {
-        if (seenIds.has(rec.id)) continue;
-        if (kind !== undefined && rec.kind !== kind) continue;
-        seenIds.add(rec.id);
-        snapshots.push({
-          id: rec.id,
-          kind: rec.kind,
-          namespace: rec.namespace,
-          name: rec.name,
-          version: rec.version,
-          tier: rec.tier,
-          lifecycleStatus: "dormant_archived",
-          ...(rec.description !== undefined ? { description: rec.description } : {}),
-          jsonSchema: structuredClone(rec.jsonSchema),
-          schemaFingerprint: rec.schemaFingerprint,
-          originPackageId: rec.originPackageId,
-          holders: []
-        });
-      }
-    }
-    return snapshots;
+  listDynamicContracts(kind?: DynamicContractKind, options?: DynamicContractQueryOptions): readonly DynamicContractSnapshot[] {
+    return this.contracts.listDynamicContracts(kind, options);
   }
 
   getDynamicContract(
@@ -629,10 +437,9 @@ export class ExtensionCoreHost implements ExtensionHostView {
     namespace: string,
     name: string,
     version: number,
-    options: DynamicContractQueryOptions = {}
+    options?: DynamicContractQueryOptions
   ): DynamicContractSnapshot | undefined {
-    const id = formatDynamicContractId(kind, namespace, name, version);
-    return this.listDynamicContracts(kind, options).find((c) => c.id === id);
+    return this.contracts.getDynamicContract(kind, namespace, name, version, options);
   }
 
   validateDynamicContractPayload<T = unknown>(
@@ -641,31 +448,9 @@ export class ExtensionCoreHost implements ExtensionHostView {
     name: string,
     version: number,
     payload: unknown,
-    options: DynamicContractValidationOptions = {}
+    options?: DynamicContractValidationOptions
   ): T {
-    const id = formatDynamicContractId(kind, namespace, name, version);
-    const entry = this.dynamicContracts.get(id);
-    if (entry && entry.holders.size > 0) {
-      const firstActiveParser = entry.parsersByPackage.values().next().value;
-      if (!firstActiveParser) {
-        throw new Error(`Dynamic contract has no active validator: ${id}`);
-      }
-      return firstActiveParser(structuredClone(payload)) as T;
-    }
-
-    if (options.allowArchived) {
-      const archived =
-        this.archivedFallbackContracts.get(id) ?? this.contractArchiveLedger?.getArchivedContract(id);
-      if (archived) {
-        const cloned = structuredClone(payload);
-        if (!validateJsonSchemaStructural(archived.jsonSchema, cloned)) {
-          throw new Error(`Payload failed archived dynamic contract schema validation: ${id}`);
-        }
-        return cloned as T;
-      }
-    }
-
-    throw new Error(`Dynamic contract unavailable: ${id}`);
+    return this.contracts.validateDynamicContractPayload<T>(kind, namespace, name, version, payload, options);
   }
 
   coerceDynamicContractPayload<T = unknown>(
@@ -676,148 +461,16 @@ export class ExtensionCoreHost implements ExtensionHostView {
     targetVersion: number,
     payload: unknown
   ): T {
-    if (fromVersion === targetVersion) {
-      return this.validateDynamicContractPayload<T>(kind, namespace, name, targetVersion, payload);
-    }
-
-    const prefix = `${kind}:${namespace}.${name}:`;
-    const adjacency = new Map<number, Array<{ toVersion: number; migrate: (val: unknown) => unknown }>>();
-    for (const [migKey, entry] of this.dynamicMigrations.entries()) {
-      if (!migKey.startsWith(prefix)) continue;
-      const list = adjacency.get(entry.migration.fromVersion) ?? [];
-      list.push({
-        toVersion: entry.migration.toVersion,
-        migrate: entry.migration.migrate
-      });
-      adjacency.set(entry.migration.fromVersion, list);
-    }
-
-    const queue: Array<{ ver: number; steps: Array<{ toVersion: number; migrate: (val: unknown) => unknown }> }> = [
-      { ver: fromVersion, steps: [] }
-    ];
-    const visited = new Set<number>([fromVersion]);
-    let foundPath: Array<{ toVersion: number; migrate: (val: unknown) => unknown }> | undefined;
-
-    while (queue.length > 0) {
-      const curr = queue.shift()!;
-      for (const edge of adjacency.get(curr.ver) ?? []) {
-        const nextSteps = [...curr.steps, edge];
-        if (edge.toVersion === targetVersion) {
-          foundPath = nextSteps;
-          break;
-        }
-        if (!visited.has(edge.toVersion)) {
-          visited.add(edge.toVersion);
-          queue.push({ ver: edge.toVersion, steps: nextSteps });
-        }
-      }
-      if (foundPath) break;
-    }
-
-    if (!foundPath) {
-      throw new Error(
-        `No dynamic contract migration path for ${kind}:${namespace}.${name} from v${fromVersion} to v${targetVersion}`
-      );
-    }
-
-    let current: unknown = structuredClone(payload);
-    if (this.getDynamicContract(kind, namespace, name, fromVersion, { includeArchived: true })) {
-      current = this.validateDynamicContractPayload(kind, namespace, name, fromVersion, current, {
-        allowArchived: true
-      });
-    }
-    for (const hop of foundPath) {
-      current = hop.migrate(structuredClone(current));
-      if (this.getDynamicContract(kind, namespace, name, hop.toVersion)) {
-        current = this.validateDynamicContractPayload(kind, namespace, name, hop.toVersion, current);
-      }
-    }
-    return this.validateDynamicContractPayload<T>(kind, namespace, name, targetVersion, current);
+    return this.contracts.coerceDynamicContractPayload<T>(kind, namespace, name, fromVersion, targetVersion, payload);
   }
 
   bridgeDynamicContractPayload<T = unknown>(
     from: DynamicContractCoordinates,
     to: DynamicContractCoordinates,
     payload: unknown,
-    options: DynamicContractValidationOptions = {}
+    options?: DynamicContractValidationOptions
   ): T {
-    const sourceId = formatDynamicContractId(from.kind, from.namespace, from.name, from.version);
-    const targetId = formatDynamicContractId(to.kind, to.namespace, to.name, to.version);
-    if (sourceId === targetId) {
-      return this.validateDynamicContractPayload<T>(
-        to.kind,
-        to.namespace,
-        to.name,
-        to.version,
-        payload,
-        options
-      );
-    }
-
-    const edges = new Map<string, Array<{ toId: string; toCoords: DynamicContractCoordinates; fn: (v: unknown) => unknown }>>();
-    for (const entry of this.dynamicBridges.values()) {
-      const fId = formatDynamicContractId(
-        entry.bridge.from.kind,
-        entry.bridge.from.namespace,
-        entry.bridge.from.name,
-        entry.bridge.from.version
-      );
-      const tId = formatDynamicContractId(
-        entry.bridge.to.kind,
-        entry.bridge.to.namespace,
-        entry.bridge.to.name,
-        entry.bridge.to.version
-      );
-      const list = edges.get(fId) ?? [];
-      list.push({ toId: tId, toCoords: entry.bridge.to, fn: entry.bridge.bridge });
-      edges.set(fId, list);
-    }
-
-    const queue: Array<{ id: string; steps: Array<{ toCoords: DynamicContractCoordinates; fn: (v: unknown) => unknown }> }> = [
-      { id: sourceId, steps: [] }
-    ];
-    const visited = new Set<string>([sourceId]);
-    let foundSteps: Array<{ toCoords: DynamicContractCoordinates; fn: (v: unknown) => unknown }> | undefined;
-
-    while (queue.length > 0) {
-      const curr = queue.shift()!;
-      for (const edge of edges.get(curr.id) ?? []) {
-        const nextSteps = [...curr.steps, { toCoords: edge.toCoords, fn: edge.fn }];
-        if (edge.toId === targetId) {
-          foundSteps = nextSteps;
-          break;
-        }
-        if (!visited.has(edge.toId)) {
-          visited.add(edge.toId);
-          queue.push({ id: edge.toId, steps: nextSteps });
-        }
-      }
-      if (foundSteps) break;
-    }
-
-    if (!foundSteps) {
-      throw new Error(`No dynamic contract bridge registered from ${sourceId} to ${targetId}`);
-    }
-
-    let current: unknown = this.validateDynamicContractPayload(
-      from.kind,
-      from.namespace,
-      from.name,
-      from.version,
-      payload,
-      options
-    );
-    for (const step of foundSteps) {
-      current = step.fn(structuredClone(current));
-    }
-    return this.validateDynamicContractPayload<T>(
-      to.kind,
-      to.namespace,
-      to.name,
-      to.version,
-      current,
-      options
-    );
+    return this.contracts.bridgeDynamicContractPayload<T>(from, to, payload, options);
   }
 
   /** End pending work immediately when this exact registration or one of its declared bindings expires. */
@@ -1001,16 +654,10 @@ export class ExtensionCoreHost implements ExtensionHostView {
     const generation = ++this.generation;
     const services = this.services.prepare(pkg.manifest, generation);
     const registrations: MountedPackage["registrations"] = [];
-    const stagedContracts: DefinedDynamicContract<unknown>[] = [];
-    const stagedMigrations: DynamicContractMigration<unknown, unknown>[] = [];
-    const stagedBridges: DynamicContractBridge<unknown, unknown>[] = [];
-    const stagedKits: Array<{
-      contract: DefinedKitContract<unknown, unknown>;
-      invoke: ActiveKitEntry["invoke"];
-    }> = [];
     const disposers: MountedPackage["disposers"] = [];
     let activating = true;
-    const dispose = (cleanup: () => void) => {
+    const contractActivation = this.contracts.prepareLocal(pkg.manifest, () => activating);
+    const dispose = (cleanup: ExtensionCleanup) => {
       if (!activating) throw new Error("Extension activation has ended");
       disposers.push(cleanup);
     };
@@ -1039,59 +686,7 @@ export class ExtensionCoreHost implements ExtensionHostView {
               views: new WeakMap()
             });
           },
-          registerDynamicContract: <T>(rawContract: DynamicContractDescriptor<T>): DefinedDynamicContract<T> => {
-            if (!activating) {
-              throw new Error("Extension activation has ended");
-            }
-            const defined = defineDynamicContract(rawContract);
-            const existing = this.dynamicContracts.get(defined.id);
-            if (existing && existing.contract.schemaFingerprint !== defined.schemaFingerprint) {
-              throw new DynamicContractConflictError(defined.id, [...existing.holders]);
-            }
-            const archived =
-              this.archivedFallbackContracts.get(defined.id) ??
-              this.contractArchiveLedger?.getArchivedContract(defined.id);
-            if (archived && archived.schemaFingerprint !== defined.schemaFingerprint) {
-              throw new DynamicContractConflictError(defined.id, [archived.originPackageId]);
-            }
-            const stagedDup = stagedContracts.find((item) => item.id === defined.id);
-            if (stagedDup && stagedDup.schemaFingerprint !== defined.schemaFingerprint) {
-              throw new DynamicContractConflictError(defined.id, [pkg.manifest.extension_id]);
-            }
-            if (!stagedDup) {
-              stagedContracts.push(defined as DefinedDynamicContract<unknown>);
-            }
-            return defined;
-          },
-          registerDynamicContractMigration: <TFrom, TTo>(rawMigration: DynamicContractMigration<TFrom, TTo>): void => {
-            if (!activating) {
-              throw new Error("Extension activation has ended");
-            }
-            const validated = defineDynamicContractMigration(rawMigration);
-            stagedMigrations.push(validated as DynamicContractMigration<unknown, unknown>);
-          },
-          registerDynamicContractBridge: <TSource, TTarget>(
-            rawBridge: DynamicContractBridge<TSource, TTarget>
-          ): void => {
-            if (!activating) {
-              throw new Error("Extension activation has ended");
-            }
-            const validated = defineDynamicContractBridge(rawBridge);
-            stagedBridges.push(validated as DynamicContractBridge<unknown, unknown>);
-          },
-          provideKit: <TInput, TOutput>(
-            handler: KitProviderHandler<TInput, TOutput>
-          ): DefinedKitContract<TInput, TOutput> => {
-            if (!activating) {
-              throw new Error("Extension activation has ended");
-            }
-            const defined = defineKitContract(handler.contract);
-            stagedKits.push({
-              contract: defined as DefinedKitContract<unknown, unknown>,
-              invoke: handler.invoke as ActiveKitEntry["invoke"]
-            });
-            return defined;
-          },
+          ...contractActivation.scope,
           onDispose: dispose
         },
         structuredClone(pkg.config)
@@ -1102,68 +697,7 @@ export class ExtensionCoreHost implements ExtensionHostView {
       pkg.disposers = disposers;
       pkg.status = "active";
       pkg.services = services;
-      for (const defined of stagedContracts) {
-        let entry = this.dynamicContracts.get(defined.id);
-        const newlySpawned = !entry || entry.holders.size === 0;
-        if (!entry) {
-          entry = {
-            contract: defined,
-            originPackageId: pkg.manifest.extension_id,
-            holders: new Set([pkg.manifest.extension_id]),
-            parsersByPackage: new Map([[pkg.manifest.extension_id, defined.parse]])
-          };
-          this.dynamicContracts.set(defined.id, entry);
-        } else {
-          entry.holders.add(pkg.manifest.extension_id);
-          entry.parsersByPackage.set(pkg.manifest.extension_id, defined.parse);
-        }
-        const archivedRecord: ArchivedDynamicContractRecord = {
-          id: defined.id,
-          kind: defined.kind,
-          namespace: defined.namespace,
-          name: defined.name,
-          version: defined.version,
-          tier: resolveEffectiveContractTier(defined.tier, pkg.manifest, entry.holders.size),
-          ...(defined.description !== undefined ? { description: defined.description } : {}),
-          jsonSchema: structuredClone(defined.jsonSchema),
-          schemaFingerprint: defined.schemaFingerprint,
-          originPackageId: entry.originPackageId
-        };
-        this.archivedFallbackContracts.set(defined.id, archivedRecord);
-        this.contractArchiveLedger?.saveContract(archivedRecord);
-
-        if (newlySpawned) {
-          this.emitChange({
-            packageId: pkg.manifest.extension_id,
-            reason: "contract_spawned",
-            contractId: defined.id
-          });
-        }
-      }
-      for (const mig of stagedMigrations) {
-        const migKey = `${mig.kind}:${mig.namespace}.${mig.name}:${mig.fromVersion}->${mig.toVersion}`;
-        this.dynamicMigrations.set(migKey, {
-          migration: mig,
-          packageId: pkg.manifest.extension_id
-        });
-      }
-      for (const br of stagedBridges) {
-        const brKey = `${formatDynamicContractId(br.from.kind, br.from.namespace, br.from.name, br.from.version)}=>${formatDynamicContractId(br.to.kind, br.to.namespace, br.to.name, br.to.version)}:${pkg.manifest.extension_id}`;
-        this.dynamicBridges.set(brKey, {
-          bridge: br,
-          packageId: pkg.manifest.extension_id
-        });
-      }
-      for (const kit of stagedKits) {
-        const kitKey = `${kit.contract.kitId}@${kit.contract.version}`;
-        const list = this.activeKits.get(kitKey) ?? [];
-        list.push({
-          contract: kit.contract,
-          packageId: pkg.manifest.extension_id,
-          invoke: kit.invoke
-        });
-        this.activeKits.set(kitKey, list);
-      }
+      contractActivation.publish();
       this.services.publish(services);
     } catch (error) {
       pkg.disposers = disposers;
@@ -1183,41 +717,18 @@ export class ExtensionCoreHost implements ExtensionHostView {
       pkg.fiberHandle = undefined;
       void handle.dispose().catch(() => undefined);
     }
-    for (const [migKey, entry] of [...this.dynamicMigrations.entries()]) {
-      if (entry.packageId === pkgId) {
-        this.dynamicMigrations.delete(migKey);
-      }
-    }
-    for (const [brKey, entry] of [...this.dynamicBridges.entries()]) {
-      if (entry.packageId === pkgId) {
-        this.dynamicBridges.delete(brKey);
-      }
-    }
-    for (const [kitKey, entries] of [...this.activeKits.entries()]) {
-      const remaining = entries.filter((item) => item.packageId !== pkgId);
-      if (remaining.length === 0) this.activeKits.delete(kitKey);
-      else this.activeKits.set(kitKey, remaining);
-    }
-    for (const [contractId, entry] of [...this.dynamicContracts.entries()]) {
-      if (!entry.holders.has(pkgId)) continue;
-      entry.holders.delete(pkgId);
-      entry.parsersByPackage.delete(pkgId);
-      if (entry.holders.size === 0) {
-        this.dynamicContracts.delete(contractId);
-        this.emitChange({
-          packageId: pkgId,
-          reason: "contract_withdrawn",
-          contractId
-        });
-      } else if (entry.originPackageId === pkgId) {
-        entry.originPackageId = [...entry.holders][0]!;
-      }
-    }
+    this.contracts.withdrawLocal(pkgId);
     pkg.services = undefined;
     pkg.registrations = [];
     for (const dispose of pkg.disposers.splice(0).reverse()) {
       try {
-        dispose();
+        const pending = dispose();
+        if (pending) {
+          const tracked = pending
+            .catch(error => { pkg.lastError ??= error instanceof Error ? error.message : String(error); })
+            .finally(() => this.pendingDisposals.delete(tracked));
+          this.pendingDisposals.add(tracked);
+        }
       } catch (error) {
         pkg.lastError ??= error instanceof Error ? error.message : String(error);
       }

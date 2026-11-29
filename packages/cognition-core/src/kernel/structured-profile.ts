@@ -1,5 +1,5 @@
 import { runKernelAgentTurn, singleStepDriver } from "@ai0/agent-core/kernel";
-import type { LlmProviderConfig, PromptFragmentSource, StructuredModelRequest, StructuredModelResponse, UpstreamModelClient } from "@ai0/agent-core";
+import type { PromptFragmentSource, StructuredModelRequest, StructuredModelResponse, StructuredModelTransport } from "@ai0/protocol";
 
 /** A profile owns the instructions and decoder that must agree on an output shape. */
 export interface StructuredInferenceProfile<Input, Output> {
@@ -10,11 +10,17 @@ export interface StructuredInferenceProfile<Input, Output> {
   decode(value: Record<string, unknown>): Output | undefined;
 }
 
-export function prepareProfileRequest<I, O>(
+interface ProfiledModelOptions<ProviderConfig> {
+  model: string;
+  stepId?: string;
+  dynamicLlmConfig?: ProviderConfig;
+}
+
+export function prepareProfileRequest<I, O, ProviderConfig>(
   profile: StructuredInferenceProfile<I, O>,
   input: I,
-  options: { model: string; stepId?: string; dynamicLlmConfig?: LlmProviderConfig }
-): StructuredModelRequest<O> {
+  options: ProfiledModelOptions<ProviderConfig>
+): StructuredModelRequest<O, ProviderConfig> {
   const { system, observation, fragments } = profile.compile(input);
   return {
     outputSchema: profile.outputSchema,
@@ -27,15 +33,15 @@ export function prepareProfileRequest<I, O>(
   };
 }
 
-export class ProfiledInferenceClient<I, O> {
+export class ProfiledInferenceClient<I, O, ProviderConfig = never> {
   constructor(
-    private readonly transport: Pick<UpstreamModelClient, "generateStructured">,
+    private readonly transport: StructuredModelTransport<ProviderConfig>,
     readonly profile: StructuredInferenceProfile<I, O>
   ) {}
 
   async generate(
     input: I,
-    options: { model: string; stepId?: string; dynamicLlmConfig?: LlmProviderConfig },
+    options: ProfiledModelOptions<ProviderConfig>,
     signal?: AbortSignal,
     onReasoning?: (delta: string | null) => void
   ) {

@@ -1,6 +1,6 @@
-import type { TaintLevel } from "../control-plane/index.js";
-import { TaintLevelSchema } from "../control-plane/index.js";
-import type { AudienceScope } from "../core-v0/primitives.js";
+import { z } from "zod";
+import { PrincipalTrustSchema, TaintLevelSchema, type TaintLevel } from "../control-plane/index.js";
+import { AudienceScopeSchema, type AudienceScope } from "../core-v0/primitives.js";
 import { CapabilityRiskSchema, type CapabilityRisk } from "../plugin-manifests/index.js";
 import type {
   AgentMessageContent,
@@ -30,6 +30,43 @@ export interface AgentToolCompensationContext {
   readonly audience: AudienceScope;
 }
 
+/** Ownership verified by the caller hosting the turn, independent of tool input. */
+export const AgentToolScopeSchema = z.object({
+  instanceId: z.string().min(1),
+  target: z.enum(["live", "sandbox", "local"]),
+  sessionId: z.string().min(1),
+  principalId: z.string().min(1),
+  principalTrust: PrincipalTrustSchema,
+  audience: AudienceScopeSchema
+});
+export type AgentToolScope = Readonly<z.infer<typeof AgentToolScopeSchema>>;
+
+export function sameAgentToolScope(left: AgentToolScope, right: AgentToolScope): boolean {
+  return left.instanceId === right.instanceId && left.target === right.target && left.sessionId === right.sessionId &&
+    left.principalId === right.principalId && left.principalTrust === right.principalTrust && left.audience === right.audience;
+}
+
+export interface AgentToolExecutionContext {
+  readonly audience: AudienceScope;
+  readonly scope?: AgentToolScope;
+  readonly runId?: string;
+  readonly callId?: string;
+  readonly activeTurnTaint?: TaintLevel;
+}
+
+export interface ArtifactOffloadEntry {
+  readonly artifactId: string;
+  readonly callId: string;
+  readonly runId?: string;
+  readonly toolName: string;
+  readonly byteLength: number;
+  readonly fullContent: string;
+  readonly previewText: string;
+  readonly scope?: AgentToolScope;
+  readonly taint?: TaintLevel;
+  readonly provenanceRefs?: { readonly memoryIds: readonly string[]; readonly eventIds: readonly string[] };
+}
+
 export interface AgentToolDefinition {
   name: string;
   description: string;
@@ -49,9 +86,9 @@ export interface AgentToolDefinition {
   execute(
     call: AgentToolCall,
     signal: AbortSignal,
-    context?: { audience: AudienceScope }
+    context?: AgentToolExecutionContext
   ): AgentToolResult | Promise<AgentToolResult>;
-  project(value: unknown): unknown;
+  project(value: unknown, context?: AgentToolExecutionContext): unknown;
   /** Optional Saga compensation action invoked on explicit undo/abort rollback of external side effects. */
   compensate?(context: AgentToolCompensationContext, signal: AbortSignal): void | Promise<void>;
 }
@@ -338,6 +375,46 @@ export interface SuspendedStepReceiptEntry {
   readonly projected: AgentToolResult;
 }
 
+const checkpointIdentifier = z.string().min(1);
+export const SuspendedTurnRecoveryContextSchema = z.object({
+  version: z.literal(1),
+  sessionId: checkpointIdentifier,
+  observation: z.object({
+    eventId: checkpointIdentifier,
+    channelId: checkpointIdentifier,
+    principalId: checkpointIdentifier,
+    principalTrust: PrincipalTrustSchema,
+    audienceScope: AudienceScopeSchema,
+    taintLevel: TaintLevelSchema,
+    interactionFrame: z.string().optional(),
+    dynamicContractId: z.string().optional(),
+    text: z.string(),
+    observedAtMs: z.number().finite()
+  }),
+  activeTaint: TaintLevelSchema,
+  exposedMemoryIds: z.array(checkpointIdentifier),
+  toolScope: AgentToolScopeSchema.optional(),
+  scoped: z.object({
+    modelPackageId: checkpointIdentifier.optional(),
+    modelInstanceId: checkpointIdentifier.optional(),
+    modelId: checkpointIdentifier.optional(),
+    usesRequestModel: z.boolean(),
+    outputProfile: z.object({ id: checkpointIdentifier, version: checkpointIdentifier }).optional(),
+    manualPackageIds: z.array(checkpointIdentifier).optional(),
+    maxSteps: z.number().int().positive(),
+    usesRequestApproval: z.boolean(),
+    tools: z.array(z.object({
+      name: checkpointIdentifier,
+      packageId: checkpointIdentifier,
+      capabilityRisk: CapabilityRiskSchema.optional()
+    }))
+  }).optional()
+}).refine(({ activeTaint, observation }) =>
+  TaintLevelSchema.options.indexOf(activeTaint) >= TaintLevelSchema.options.indexOf(observation.taintLevel),
+  { path: ["activeTaint"], message: "The taint watermark must preserve the observation taint" }
+);
+export type SuspendedTurnRecoveryContext = z.infer<typeof SuspendedTurnRecoveryContextSchema>;
+
 export interface SuspendedTurnCheckpoint {
   readonly checkpointId: string;
   readonly runId: string;
@@ -350,11 +427,26 @@ export interface SuspendedTurnCheckpoint {
   readonly blockedCall: AgentToolCall;
   readonly remainingCallsInStep: readonly AgentToolCall[];
   readonly reason: string;
+  /** Present when a composed runtime journals the enclosing observation and authority. */
+  readonly recoveryContext?: SuspendedTurnRecoveryContext;
 }
 
 export type ApprovalResumeDecision =
   | { readonly action: "approve"; readonly modifiedInput?: unknown }
   | { readonly action: "reject"; readonly reason?: string };
+
+export interface PendingApprovalSummary {
+  readonly checkpointId: string;
+  readonly sessionId: string;
+  readonly toolName: string;
+  readonly createdAtMs: number;
+}
+
+export interface PendingApprovalsPage {
+  readonly approvals: readonly PendingApprovalSummary[];
+  readonly total: number;
+  readonly nextCursor?: string;
+}
 
 export type AgentStreamLifecycleEvent =
   | { readonly kind: "turn_start"; readonly runId: string }

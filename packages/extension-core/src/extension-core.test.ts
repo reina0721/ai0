@@ -156,7 +156,9 @@ describe("ExtensionCoreHost", () => {
   it("supports AIRI 5-state readiness, persistent contract archive ledger, semantic bridges, and Kits", async () => {
     const ledgerMap = new Map<string, import("./index.js").ArchivedDynamicContractRecord>();
     const ledger: import("./index.js").ContractArchiveLedgerPort = {
-      saveContract: (rec) => ledgerMap.set(rec.id, structuredClone(rec)),
+      saveContracts: records => {
+        for (const record of records) ledgerMap.set(record.id, structuredClone(record));
+      },
       getArchivedContract: (id) => ledgerMap.get(id),
       listArchivedContracts: (kind) =>
         [...ledgerMap.values()].filter((item) => !kind || item.kind === kind)

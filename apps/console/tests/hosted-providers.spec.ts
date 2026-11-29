@@ -17,7 +17,17 @@ test("discovers a hosted catalog and uses saved model parameters for probe and W
   const reply = "来自托管模型的浏览器测试回复。";
   const key = "sk-browser-test-provider";
   const sourceLabel = "Playwright OpenRouter";
-  const completions: Array<{ model: string; stream?: boolean; reasoning?: { effort: string } }> = [];
+  const completions: Array<{
+    model: string;
+    stream?: boolean;
+    reasoning?: { effort: string };
+    messages?: unknown;
+    response_format?: { type: string };
+  }> = [];
+  const plainJsonReply = JSON.stringify({ surface_utterance: "这是 JSON 数据", item: "保留完整对象" });
+  const genericEnvelopeReply = "没有专用切面时也能交付正文。";
+  let responseText = reply;
+  let plainJson = false;
   let failCatalog = true;
   let includeReasoningEfforts = false;
   let waitForCatalog: Promise<void> | undefined;
@@ -61,8 +71,8 @@ test("discovers a hosted catalog and uses saved model parameters for probe and W
         response.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
         return;
       }
-      const content = JSON.stringify({
-        surface_utterance: reply,
+      const content = plainJson ? plainJsonReply : JSON.stringify({
+        surface_utterance: responseText,
         theatrical_subtext: "确认调用测试模型",
         masked_placeholder: "",
         chosen_strategy: "直接回答",
@@ -90,11 +100,20 @@ test("discovers a hosted catalog and uses saved model parameters for probe and W
 
   let restoreProfiles: (() => Promise<unknown>) | undefined;
   let deleteSource: (() => Promise<unknown>) | undefined;
+  let restoreResponseContract: (() => Promise<unknown>) | undefined;
   try {
     const bootstrap = await page.request.get("/api/studio/bootstrap?mode=live");
     expect(bootstrap.ok()).toBe(true);
-    const { ownerToken } = await bootstrap.json() as { ownerToken: string };
+    const { ownerToken, snapshot } = await bootstrap.json() as {
+      ownerToken: string;
+      snapshot: { studioConfig: { agentStudio: { responseContract: string }; ecosystem: { plugins: Array<{ id: string; enabled: boolean }> } } };
+    };
     const headers = { "x-ai0-owner-token": ownerToken };
+    const { agentStudio, ecosystem } = snapshot.studioConfig;
+    const studioConfigPath = "/api/studio/config";
+    restoreResponseContract = () => page.request.post(studioConfigPath, { headers, data: {
+      agentStudio: { responseContract: agentStudio.responseContract }, ecosystem: { plugins: ecosystem.plugins }
+    } });
     const profilesPath = "/api/admin/v1/config/profiles?target_instance=live";
     const profilesResponse = await page.request.get(profilesPath, { headers });
     expect(profilesResponse.ok()).toBe(true);
@@ -162,8 +181,13 @@ test("discovers a hosted catalog and uses saved model parameters for probe and W
     await expect(catalog.getByText("已选 2 个模型", { exact: true })).toBeVisible();
     const importRequest = page.waitForRequest((request) => request.method() === "POST" &&
       new URL(request.url()).pathname.endsWith("/import-models"));
+    const importResponse = page.waitForResponse((response) => response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith("/import-models"));
     await add.click();
     expect((await importRequest).postDataJSON()).toEqual({ modelIds: [modelId, otherModelId] });
+    const { models: importedModels } = await (await importResponse).json() as { models: Array<{ id: string; modelId: string }> };
+    const modelChoiceValue = importedModels.find((model) => model.modelId === modelId)?.id;
+    expect(modelChoiceValue).toBeTruthy();
     await expect(primaryCheck).toBeDisabled();
     await expect(secondaryCheck).toBeDisabled();
     await expect(catalog.getByRole("checkbox", { name: `选择模型 ${unselectedModelId}` })).toBeEnabled();
@@ -270,16 +294,30 @@ test("discovers a hosted catalog and uses saved model parameters for probe and W
     await expect(modelChoice).toHaveText(modelId);
     restoreProfiles = () => page.request.put(profilesPath, { headers, data: originalProfiles });
     const save = page.getByRole("button", { name: "保存配置", exact: true });
+    const saveRequest = page.waitForRequest((request) => request.method() === "PUT" &&
+      new URL(request.url()).pathname === "/api/admin/v1/config/profiles");
     await save.click();
+    const savedBindings = (await saveRequest).postDataJSON() as { profiles: Array<{ primaryChat?: Record<string, unknown> }> };
+    const selectedBinding = savedBindings.profiles.find((profile) => profile.primaryChat?.modelInstanceId === modelChoiceValue);
+    expect(selectedBinding?.primaryChat).toEqual({ modelInstanceId: modelChoiceValue });
     await expect(save).toBeDisabled();
 
+    const configureResponseContract = await page.request.post(studioConfigPath, { headers, data: {
+      agentStudio: { responseContract: "companion.structured_v1" },
+      ecosystem: { plugins: ecosystem.plugins.map((plugin) => plugin.id === "builtin.companion-homeostasis"
+        ? { ...plugin, enabled: true } : plugin) }
+    } });
+    expect(configureResponseContract.ok()).toBe(true);
     await navigation.getByRole("link", { name: "WebChat", exact: true }).click();
     const live = page.locator('[data-webchat-target="live"]');
     const composer = live.getByRole("textbox", { name: "输入聊天消息" });
     await composer.fill("请用一句话说明模型接入验证是否完成。");
     await composer.press("Enter");
-    await expect(live.locator('[data-message-role="assistant"]').getByText(reply, { exact: true })).toBeVisible();
+    const companionReply = live.locator('[data-message-role="assistant"]').filter({ hasText: reply });
+    await expect(companionReply.getByText(reply, { exact: true })).toBeVisible();
+    await expect(companionReply).not.toContainText("theatrical_subtext");
     expect(completions.at(-1)).toMatchObject({ model: modelId, stream: true, reasoning: { effort: "high" } });
+    expect(JSON.stringify(completions.at(-1)?.messages)).toContain("matching the required output schema");
 
     const beforeTooLong = completions.length;
     await composer.fill("这是一段上下文测试。".repeat(650));
@@ -287,6 +325,25 @@ test("discovers a hosted catalog and uses saved model parameters for probe and W
     await composer.press("Enter");
     await expect(live.getByRole("status").filter({ hasText: "本轮内容超出模型上下文窗口。" })).toBeVisible();
     expect(completions).toHaveLength(beforeTooLong);
+
+    const configurePlainContract = await page.request.post(studioConfigPath, { headers, data: {
+      agentStudio: { responseContract: "agent.standard_v1" },
+      ecosystem: { plugins: ecosystem.plugins.map((plugin) => plugin.id === "builtin.companion-homeostasis"
+        ? { ...plugin, enabled: false } : plugin) }
+    } });
+    expect(configurePlainContract.ok()).toBe(true);
+    responseText = genericEnvelopeReply;
+    await composer.fill("请返回普通通道交付消息。");
+    await composer.press("Enter");
+    const genericReply = live.locator('[data-message-role="assistant"]').filter({ hasText: genericEnvelopeReply });
+    await expect(genericReply.getByText(genericEnvelopeReply, { exact: true })).toBeVisible();
+    await expect(genericReply).not.toContainText("theatrical_subtext");
+    plainJson = true;
+    await composer.fill("请返回完整 JSON 对象。");
+    await composer.press("Enter");
+    await expect(live.locator('[data-message-role="assistant"]').getByText(plainJsonReply, { exact: true })).toBeVisible();
+    expect(completions.at(-1)?.response_format?.type).toBeUndefined();
+    expect(JSON.stringify(completions.at(-1)?.messages)).not.toContain("matching the required output schema");
 
     await navigation.getByRole("link", { name: "服务提供商", exact: true }).click();
     await source.click();
@@ -318,6 +375,7 @@ test("discovers a hosted catalog and uses saved model parameters for probe and W
     expect(completions.at(-1)).not.toHaveProperty("reasoning");
   } finally {
     try {
+      await restoreResponseContract?.();
       await restoreProfiles?.();
       await deleteSource?.();
     } finally {

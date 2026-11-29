@@ -2,6 +2,7 @@ import { readdirSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { AgentStepManifest, CharacterCardV3, ExpressionEnvelope, VerifiableTurnTrace } from "@ai0/protocol";
 import { expect, it, type TestContext } from "vitest";
 import { lifecycleFixture } from "./test-support/lifecycle.js";
@@ -179,11 +180,17 @@ it("progresses from an empty host to a live channel and exports only the sanitiz
   expect((await readiness("L5_LIVE_READY")).missing_prerequisites).toEqual([]);
 
   const text = "Private observing notes for this turn only.";
-  const preview = await request<{ privatePreview: { manifest: AgentStepManifest; promptText: string } }>(
-    "/api/studio/prompt-preview",
-    "POST",
-    { text, channelId }
-  );
+  const reader = new DatabaseSync(runtime.instanceArchiveManager.layout.instanceCoreDatabasePath, { readOnly: true });
+  let preview: { privatePreview: { manifest: AgentStepManifest; promptText: string } };
+  try {
+    // A read-only connection observes every commit by the daemon, across all tables.
+    const version = reader.prepare("PRAGMA data_version");
+    const beforePreview = version.get();
+    preview = await request<typeof preview>("/api/studio/prompt-preview", "POST", { text, channelId });
+    expect(version.get()).toEqual(beforePreview);
+  } finally {
+    reader.close();
+  }
   expect(preview.privatePreview.manifest.responseContract).toBe("agent.standard_v1");
   expect(preview.privatePreview.promptText).not.toMatch(/theatrical_subtext/);
   expect(upstream.requests).toHaveLength(1);

@@ -34,5 +34,14 @@
         "min": 5
       }
     ]
+  },
+  "services": {
+    "provides": [
+      {
+        "owner": "cognition",
+        "name": "state_observation",
+        "version": 1
+      }
+    ]
   }
 }

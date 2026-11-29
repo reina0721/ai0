@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import type { Page } from "@playwright/test";
 
-import { CONSOLE_ROUTES_30 } from "../src/router/routes.js";
+import { CONSOLE_ROUTES } from "../src/router/routes.js";
 import { watchBrowser, workspaceGeometry } from "./browser-guard.js";
 import { expect, test } from "./console-preferences.js";
 import { ROUTE_CONTRACTS, ROUTE_VIEWPORTS, routeProbe } from "./route-contracts.js";
@@ -49,7 +49,11 @@ async function inspectSelectors(page: Page) {
       control.opened = true;
       control.options = await listbox.getByRole("option").count();
       expect(control.options).toBeGreaterThan(0);
-      const bounds = (await listbox.boundingBox())!;
+      const bounds = await listbox.evaluate((element) => {
+        const surface = element.closest(".MuiMenu-paper, .MuiPopover-paper") ?? element;
+        const { x, y, width, height } = surface.getBoundingClientRect();
+        return { x, y, width, height };
+      });
       expect(bounds.x).toBeGreaterThanOrEqual(0);
       expect(bounds.y).toBeGreaterThanOrEqual(0);
       expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewport.width + 1);
@@ -93,10 +97,10 @@ test("capture production workspace comparisons and selector evidence", async ({ 
   } = { routes: [], interactions: [] };
 
   for (const viewport of ROUTE_VIEWPORTS) {
-    await consolePreferences.set({ appearance: viewport.appearance, soulTheme: viewport.theme });
+    await consolePreferences.set({ appearance: viewport.appearance, accentTheme: viewport.theme });
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.emulateMedia({ reducedMotion: "reduce" });
-    for (const route of CONSOLE_ROUTES_30) {
+    for (const route of CONSOLE_ROUTES) {
       const path = route.defaultConcretePath ?? route.path;
       const entry: (typeof report.routes)[number] = { id: route.id, path, viewport: viewport.name, ready: false, issues: [] };
       report.routes.push(entry);
@@ -129,25 +133,25 @@ test("capture production workspace comparisons and selector evidence", async ({ 
     }
   }
 
-  const themeCases = (["sakura-pink", "astral-blue", "cyber-emerald"] as const).flatMap((soulTheme) =>
+  const themeCases = (["sakura-pink", "astral-blue", "cyber-emerald"] as const).flatMap((accentTheme) =>
     (["light", "dark"] as const).map((appearance) => ({
-      id: soulTheme === "astral-blue" && appearance === "dark" ? "desktop-theme" : `desktop-theme-${soulTheme}-${appearance}`,
+      id: accentTheme === "astral-blue" && appearance === "dark" ? "desktop-theme" : `desktop-theme-${accentTheme}-${appearance}`,
       path: "/dashboard",
       appearance,
-      soulTheme,
-      label: "Soul 配色",
+      accentTheme,
+      label: "主题配色",
       width: 1440,
       height: 900
     }))
   );
   for (const interaction of [
     ...themeCases,
-    { id: "mobile-related-pages", path: "/soul/homeostasis", appearance: "dark", soulTheme: "astral-blue", label: "相关页面", width: 390, height: 844 },
-    { id: "desktop-model-routing", path: "/models/routing", appearance: "dark", soulTheme: "astral-blue",
-      field: '[data-route-primary="W1_fast_dialogue"]', width: 1440, height: 900 },
-    { id: "desktop-simulator-audience", path: "/channels/simulator?mode=sandbox", appearance: "light", soulTheme: "astral-blue",
+    { id: "mobile-related-pages", path: "/soul/homeostasis", appearance: "dark", accentTheme: "astral-blue", label: "相关页面", width: 390, height: 844 },
+    { id: "desktop-session-routing", path: "/config/routing", appearance: "dark", accentTheme: "astral-blue",
+      label: "场合类型", width: 1440, height: 900 },
+    { id: "desktop-simulator-audience", path: "/channels/simulator?mode=sandbox", appearance: "light", accentTheme: "astral-blue",
       label: "受众", width: 1440, height: 900 },
-    { id: "mobile-simulator-audience", path: "/channels/simulator?mode=sandbox", appearance: "dark", soulTheme: "astral-blue",
+    { id: "mobile-simulator-audience", path: "/channels/simulator?mode=sandbox", appearance: "dark", accentTheme: "astral-blue",
       label: "受众", width: 390, height: 844 }
   ] as const) {
     const entry: (typeof report.interactions)[number] = { id: interaction.id, kind: "unavailable", issues: [] };
@@ -155,13 +159,12 @@ test("capture production workspace comparisons and selector evidence", async ({ 
     await test.step(interaction.id, async () => {
       try {
         await page.setViewportSize({ width: interaction.width, height: interaction.height });
-        await consolePreferences.set({ appearance: interaction.appearance, soulTheme: interaction.soulTheme });
+        await consolePreferences.set({ appearance: interaction.appearance, accentTheme: interaction.accentTheme });
         await page.goto(interaction.path);
         const root = page.locator("[data-console-root]");
         await expect(root).toHaveAttribute("data-appearance", interaction.appearance);
-        await expect(root).toHaveAttribute("data-soul-theme", interaction.soulTheme);
-        const trigger = "field" in interaction && interaction.field !== undefined ? root.locator(interaction.field) :
-          root.getByRole("combobox", { name: interaction.label, exact: true });
+        await expect(root).toHaveAttribute("data-accent-theme", interaction.accentTheme);
+        const trigger = root.getByRole("combobox", { name: interaction.label, exact: true });
         await expect(trigger).toBeEnabled();
         await trigger.scrollIntoViewIfNeeded();
         const native = await trigger.evaluate((element) => element.tagName === "SELECT");
@@ -196,7 +199,7 @@ test("capture production workspace comparisons and selector evidence", async ({ 
     });
   }
 
-  await consolePreferences.set({ appearance: "dark", soulTheme: "astral-blue", inspectorView: "trace" });
+  await consolePreferences.set({ appearance: "dark", accentTheme: "astral-blue", inspectorView: "trace" });
   for (const state of [
     { id: "keyboard-select-focus", mode: "focused", path: "/models/routing" },
     { id: "sandbox-disabled-select", mode: "disabled", path: "/models/routing?mode=sandbox" }
@@ -208,7 +211,7 @@ test("capture production workspace comparisons and selector evidence", async ({ 
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.goto(state.path);
         const root = page.locator("[data-console-root]");
-        const trigger = root.locator('[data-route-primary="W1_fast_dialogue"]');
+        const trigger = root.getByRole("combobox", { name: "主力对话服务提供商", exact: true });
         await trigger.scrollIntoViewIfNeeded();
         if (state.mode === "focused") {
           await page.keyboard.press("Tab");

@@ -12,6 +12,7 @@
 | `cognitionProposalPolicyFacet` | 扩展按域注入提案审查策略（如反操控护栏或容量限制）。[策略组装](src/subsystems/proposal-policies.ts) |
 | `cognitionStateDynamicsFacet` | 扩展按需声明连续状态轴（未挂载时 `D2_CONTINUOUS_STATES.values` 为 `{}`）。[连续状态域](src/subsystems/continuous-domain.ts) · [稳态插件示例](../../plugins/cognitive-organs/companion-homeostasis/src/index.ts) |
 | `cognitionContextContributorFacet` / `cognitionResponseContractFacet` / `cognitionSleepOrganFacet` / `cognitionAttentionArbitratorFacet` | 扩展向黑板提供受众安全槽位、声明结构化响应契约、参与睡眠巩固或跨通道焦点仲裁。[切面定义](src/subsystems/facets.ts) |
+| `ProfiledInferenceClient` | 按档案组装结构化请求并执行一次话轮，通过协议定义的 `StructuredModelTransport` 接收宿主注入的模型传输。[结构化推理](src/kernel/structured-profile.ts) |
 
 ## 验证
 

@@ -4,11 +4,12 @@ import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { z } from "zod";
-import type { AgentToolDefinition, AgentValueSchema, Ai0ExtensionManifest } from "@ai0/protocol";
+import type { AgentToolDefinition, Ai0ExtensionManifest } from "@ai0/protocol";
 import {
-  agentToolProviderFacet,
+  zodValueSchema, agentToolProviderFacet,
   consoleConfigSchemaFacet,
   defineExtensionPackage,
+  iterateMcpPages,
   perceptionSourceFacet
 } from "@ai0/sdk";
 import rawManifest from "../ai0.extension.json" with { type: "json" };
@@ -37,13 +38,6 @@ export interface McpServerNotificationEvent {
   readonly server: string;
   readonly method: string;
   readonly params?: Readonly<Record<string, unknown>>;
-}
-
-function zodValueSchema<T>(schema: z.ZodType<T>, jsonSchema: Readonly<Record<string, unknown>>): AgentValueSchema {
-  return {
-    jsonSchema,
-    parse: (input: unknown) => schema.parse(input)
-  };
 }
 
 function resolveMcpEnvPlaceholders(rawEnv: Readonly<Record<string, string>>): Record<string, string> {
@@ -239,7 +233,16 @@ export class McpSessionPool {
 
     const pending = this.connecting.get(server);
     if (pending) {
-      return await pending;
+      let abort: () => void = () => {};
+      try {
+        return await new Promise<PooledMcpSession>((resolve, reject) => {
+          abort = () => reject(signal.reason);
+          signal.addEventListener("abort", abort, { once: true });
+          pending.then(resolve, reject);
+        });
+      } finally {
+        signal.removeEventListener("abort", abort);
+      }
     }
 
     const entry = this.servers.get(server);
@@ -293,8 +296,11 @@ export class McpSessionPool {
         });
       };
 
+      const onAbort = () => { void client.close().catch(() => undefined); };
+      signal.addEventListener("abort", onAbort, { once: true });
       try {
         await client.connect(transport, { signal, timeout: this.timeoutMs });
+        signal.throwIfAborted();
         if (this.disposed) {
           pooled.closed = true;
           await client.close().catch(() => undefined);
@@ -307,6 +313,7 @@ export class McpSessionPool {
         await client.close().catch(() => undefined);
         throw err;
       } finally {
+        signal.removeEventListener("abort", onAbort);
         this.connecting.delete(server);
       }
     })();
@@ -402,6 +409,7 @@ export function createMcpBridgeToolDefinitions(
       description:
         "Probe configured MCP servers and list their available tools (with input schemas) and readable resource URIs.",
       capabilityRisk: "read_only_safe",
+      resultTaint: "untrusted_external",
       concurrencySafe: true,
       inputSchema: zodValueSchema(ListServersInputSchema, {
         type: "object",
@@ -414,6 +422,7 @@ export function createMcpBridgeToolDefinitions(
       },
       async execute(call, signal) {
         try {
+          const operationSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
           const input = ListServersInputSchema.parse(call.input ?? {});
           const targetNames = input.server ? [input.server] : [...pool.getServerNames()];
           const discovered: Array<Record<string, unknown>> = [];
@@ -423,29 +432,32 @@ export function createMcpBridgeToolDefinitions(
             if (!spec) {
               return { status: "failed", error: `Unknown MCP server: ${name}` };
             }
-            const info = await pool.withClient(name, signal, async (client) => {
-              const toolsPage = await client.listTools(undefined, { signal, timeout: timeoutMs });
-              let resources: Array<{ uri: string; name: string; description?: string }> = [];
-              try {
-                if (client.getServerCapabilities()?.resources) {
-                  const resPage = await client.listResources(undefined, { signal, timeout: timeoutMs });
-                  resources = resPage.resources.map((r) => ({
-                    uri: r.uri,
-                    name: r.name,
-                    ...(r.description ? { description: r.description } : {})
-                  }));
+            const info = await pool.withClient(name, operationSignal, async (client) => {
+              const capabilities = client.getServerCapabilities();
+              const tools: Array<{ name: string; description: string; inputSchema: unknown }> = [];
+              if (capabilities?.tools) {
+                for await (const page of iterateMcpPages(
+                  (cursor, signal) => client.listTools({ cursor }, { signal, timeout: timeoutMs }), operationSignal
+                )) {
+                  for (const tool of page.tools) {
+                    tools.push({ name: tool.name, description: tool.description ?? "", inputSchema: tool.inputSchema });
+                  }
                 }
-              } catch {
-                resources = [];
+              }
+              const resources: Array<{ uri: string; name: string; description?: string }> = [];
+              if (capabilities?.resources) {
+                for await (const page of iterateMcpPages(
+                  (cursor, signal) => client.listResources({ cursor }, { signal, timeout: timeoutMs }), operationSignal
+                )) {
+                  for (const { uri, name, description } of page.resources) {
+                    resources.push({ uri, name, ...(description ? { description } : {}) });
+                  }
+                }
               }
               return {
                 server: name,
                 transport: spec.transport,
-                tools: toolsPage.tools.map((t) => ({
-                  name: t.name,
-                  description: t.description ?? "",
-                  inputSchema: t.inputSchema
-                })),
+                tools,
                 resources
               };
             });

@@ -11,6 +11,8 @@ import {
   PluginConfigFieldSchema,
   ThemeColorPresetSchema
 } from "../plugin-manifests/index.js";
+export const ReasoningEffortSchema = z.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
+export type ReasoningEffort = z.infer<typeof ReasoningEffortSchema>;
 
 /**
  * Orthogonal Configuration & Control-Plane Schemas (SSOT)
@@ -90,8 +92,6 @@ export const ProviderCatalogSourceSchema = z.enum(["upstream", "official_docs", 
 export type ProviderCatalogSource = z.infer<typeof ProviderCatalogSourceSchema>;
 
 const ModelChatProtocolSchema = z.enum(["chat_completions", "anthropic_messages"]);
-export const ReasoningEffortSchema = z.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
-export type ReasoningEffort = z.infer<typeof ReasoningEffortSchema>;
 
 const ContextWindowSchema = z.number().int().min(512).max(4000000);
 const CatalogMaxOutputTokensSchema = z.number().int().positive().max(4000000);
@@ -156,25 +156,6 @@ export const ModelInstanceSchema = z.object({
   health: ProviderHealthSchema.default({ status: "untested", latencyMs: 0 })
 });
 export type ModelInstance = z.infer<typeof ModelInstanceSchema>;
-
-/** Backward-compatible projected v1 provider entry (derived automatically from Source + Models). */
-export const ProviderInstanceSchema = z.object({
-  id: z.string().min(1),
-  /** Pure connection label (e.g. "DeepSeek 官方", "本地 Ollama"), never hardcoded to a business role. */
-  label: z.string().min(1),
-  vendor: z.string().min(1),
-  capabilityKind: ProviderCapabilityKindSchema,
-  adapterType: ProviderAdapterTypeSchema,
-  baseUrl: z.string().default(""),
-  apiKeyMasked: z.string().default(""),
-  /** Available model IDs exposed by this provider instance. */
-  models: z.array(z.string().min(1)).min(1),
-  defaultTemperature: z.number().min(0).max(2).default(0.75),
-  defaultMaxTokens: z.number().int().min(64).max(128000).default(4096),
-  enabled: z.boolean().default(true),
-  health: ProviderHealthSchema.default({ status: "untested", latencyMs: 0 })
-});
-export type ProviderInstance = z.infer<typeof ProviderInstanceSchema>;
 
 // ---------------------------------------------------------------------------
 // 1b. MCP Servers, Disk-Backed Agent Skills & Extension Market Contracts
@@ -304,15 +285,13 @@ export const DaemonSystemSettingsSchema = z.object({
 export type DaemonSystemSettings = z.infer<typeof DaemonSystemSettingsSchema>;
 
 export const HostInfrastructureConfigSchema = z.object({
-  schemaVersion: z.union([z.literal(1), z.literal(2)]).default(2),
+  schemaVersion: z.literal(2),
   providerSources: z.array(ProviderSourceSchema).default([]),
   modelInstances: z.array(ModelInstanceSchema).default([]),
-  /** Backward-compatible derived flat projection for v1 consumers. */
-  providers: z.array(ProviderInstanceSchema).default([]),
   platforms: z.array(PlatformChannelInstanceSchema).default([]),
   mcpServers: z.array(McpServerConfigSchema).default([]),
   systemSettings: DaemonSystemSettingsSchema.default({})
-});
+}).strict();
 export type HostInfrastructureConfig = z.infer<typeof HostInfrastructureConfigSchema>;
 
 // ---------------------------------------------------------------------------
@@ -320,11 +299,8 @@ export type HostInfrastructureConfig = z.infer<typeof HostInfrastructureConfigSc
 // ---------------------------------------------------------------------------
 
 export const ModelSlotBindingSchema = z.object({
-  providerId: z.string().min(1),
-  modelId: z.string().min(1),
-  /** Optional explicit Tier-2 ModelInstance ID for exact resolution. */
-  modelInstanceId: z.string().min(1).optional()
-});
+  modelInstanceId: z.string().min(1)
+}).strict();
 export type ModelSlotBinding = z.infer<typeof ModelSlotBindingSchema>;
 
 export const RoleArchetypeSchema = z.string().min(1);
@@ -368,7 +344,7 @@ export const AgentConfigProfileSchema = z.object({
   description: z.string().default(""),
   roleArchetype: RoleArchetypeSchema.default("assistant"),
   /** Primary LLM binding. */
-  primaryChat: ModelSlotBindingSchema,
+  primaryChat: ModelSlotBindingSchema.optional(),
   /** Optional progressive-disclosure overrides for heterogeneous compute regions. */
   computeRegionOverrides: ComputeRegionOverridesSchema.default({}),
   computeBudgetPolicy: ComputeBudgetPolicySchema.default({}),
@@ -445,8 +421,8 @@ export const ResolvedSessionRouteSchema = z.object({
   profileName: z.string(),
   effectiveAudienceScope: AudienceScopeSchema,
   audienceDowngradedByCeiling: z.boolean(),
-  primaryChat: ModelSlotBindingSchema,
-  fallbackChat: ModelSlotBindingSchema,
+  primaryChat: ModelSlotBindingSchema.optional(),
+  fallbackChat: ModelSlotBindingSchema.optional(),
   socialMaskActive: z.boolean(),
   socialMaskDampingPct: z.number().int().min(0).max(100),
   maxContextTokens: z.number().int(),

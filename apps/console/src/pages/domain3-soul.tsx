@@ -14,7 +14,8 @@ import {
 } from "../design-system/primitives/index.js";
 import { MainRoundedCardOutlet } from "../design-system/shell/index.js";
 import { renderConsoleIcon, type ConsoleIconName } from "../design-system/tokens/index.js";
-import type { ConsoleLiveSnapshot } from "../live-snapshot.js";
+import { formatStateAndRhythm, type ConsoleLiveSnapshot } from "../live-snapshot.js";
+import { BioRhythmAffectCurveCanvas } from "../design-system/domain-visualizers/BioRhythmAffectCurveCanvas.js";
 import { resolveConsoleRoute, type ConsoleRoute } from "../router/routes.js";
 import { LorebookWorkspace } from "./soul-lorebook-workspace.js";
 import { useWorkspaceDraft, useWorkspaceSave, WorkspaceConfirm, WorkspaceHeader, WorkspaceSaveButton } from "./workspace.js";
@@ -317,8 +318,9 @@ export function Domain3SoulPage(props: Domain3SoulPageProps): ReactElement {
               <WorkspaceField as="label">结束小时<CompactInput type="number" min={0} max={23} value={dndEndHour}
                 disabled={!bioForm.canWrite} onInput={(value) => setBio("dndEndHour", Math.max(0, Math.min(23, Number(value))))} /></WorkspaceField>
             </WorkspaceGrid>
-            <small>{typeof snap?.stateValence === "number" && typeof snap.scheduleEnergy === "number" ? `状态 ${snap.stateValence.toFixed(2)} · 活力 ${Math.round(snap.scheduleEnergy * 100)}%` : "暂无连续状态与节律数据。"}</small>
+            <small>{formatStateAndRhythm(snap) || "暂无连续状态与节律数据。"}</small>
           </WorkspaceSection>
+          {snap?.homeostasisSamples?.length ? <BioRhythmAffectCurveCanvas samples={snap.homeostasisSamples} /> : null}
         </WorkspacePage>
       </MainRoundedCardOutlet>
     );

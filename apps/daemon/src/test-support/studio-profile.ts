@@ -1,12 +1,12 @@
 import type { Ai0DaemonRuntime } from "../index.js";
-import { updateStudioConfig } from "../studio-service.js";
+import { updateStudioConfig } from "../studio-config.js";
 
 export function installStudioTestProfile(runtime: Ai0DaemonRuntime) {
   const agent = {
     name: "Reviewer",
     icon: "R",
     specialty: "Review documents",
-    modelProviderId: "test-model",
+    modelInstanceId: "",
     systemPrompt: "Review evidence.",
     allowedTools: ["rag.search_docs"],
     maxSteps: 2,

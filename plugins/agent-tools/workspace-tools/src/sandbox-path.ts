@@ -2,12 +2,18 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 
 const SENSITIVE_REL_PATTERNS: readonly RegExp[] = [
-  /(?:^|\/)\.git\/hooks(?:\/|$)/iu,
-  /(?:^|\/)souls\/host\/vault(?:\/|$)/iu,
-  /(?:^|\/)souls\/host\/infrastructure\.json$/iu,
-  /(?:^|\/)\.env(?:\.[^/]+)?$/iu,
+  /(?:^|\/)(?:\.git|\.ai0)(?:\/|$)/iu,
+  /(?:^|\/)\.ai0-stage-[a-f0-9-]+\.tmp$/iu,
+  /(?:^|\/)(?:souls|agents)\/(?:[^/]+\/)*vault(?:\/|$)/iu,
+  /(?:^|\/)(?:souls|agents)\/host\/infrastructure\.json$/iu,
+  /(?:^|\/)\.env(?:\.[^/]+)?(?:\/|$)/iu,
+  /(?:^|\/)(?:\.ssh|\.aws|\.gnupg|\.npmrc|\.netrc)(?:\/|$)/iu,
   /\.(?:pem|key|p12|pfx|keystore)$/iu
 ];
+
+export function isSensitiveWorkspacePath(relativePosixPath: string): boolean {
+  return SENSITIVE_REL_PATTERNS.some((pattern) => pattern.test(relativePosixPath));
+}
 
 export class WorkspaceSandboxError extends Error {
   constructor(
@@ -35,7 +41,7 @@ export function resolveConfiguredWorkspaceRoot(rawRoot: unknown): string | null 
 function isStrictlyInsideRoot(rootPath: string, targetPath: string): boolean {
   const rel = relative(rootPath, targetPath);
   if (rel === "") return true;
-  return !rel.startsWith("..") && !isAbsolute(rel);
+  return rel !== ".." && !rel.startsWith(process.platform === "win32" ? "..\\" : "../") && !isAbsolute(rel);
 }
 
 function resolveRealTargetOrAncestor(candidate: string): string {
@@ -65,6 +71,10 @@ export function resolveSandboxedWorkspacePath(
   if (!isStrictlyInsideRoot(realRoot, lexicalCandidate)) {
     throw new WorkspaceSandboxError("PATH_OUTSIDE_WORKSPACE", `Path escapes workspace root: ${requestedPath}`);
   }
+  const lexicalRelative = relative(realRoot, lexicalCandidate).split("\\").join("/");
+  if (isSensitiveWorkspacePath(lexicalRelative)) {
+    throw new WorkspaceSandboxError("SENSITIVE_PATH_DENIED", `Access to sensitive path is denied: ${lexicalRelative}`);
+  }
   const realCandidate = resolveRealTargetOrAncestor(lexicalCandidate);
   if (!isStrictlyInsideRoot(realRoot, realCandidate)) {
     throw new WorkspaceSandboxError("PATH_OUTSIDE_WORKSPACE", `Symlink target escapes workspace root: ${requestedPath}`);
@@ -73,7 +83,7 @@ export function resolveSandboxedWorkspacePath(
   if (!allowRootDirectory && relativePosixPath === ".") {
     throw new WorkspaceSandboxError("INVALID_PATH", "File path must not point to workspace root directory");
   }
-  if (SENSITIVE_REL_PATTERNS.some((pattern) => pattern.test(relativePosixPath))) {
+  if (isSensitiveWorkspacePath(relativePosixPath)) {
     throw new WorkspaceSandboxError("SENSITIVE_PATH_DENIED", `Access to sensitive path is denied: ${relativePosixPath}`);
   }
   return { absolutePath: realCandidate, relativePosixPath };

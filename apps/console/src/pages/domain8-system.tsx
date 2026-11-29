@@ -33,8 +33,7 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
   const ctx = useConsole();
   const route = resolveConsoleRoute(props.pathname);
   const snap = props.snapshot ?? ctx?.snapshot;
-  const studio = snap?.studioConfig;
-  const sys = snap?.infrastructure?.systemSettings ?? studio?.systemSettings;
+  const sys = snap?.infrastructure?.systemSettings;
   const instances = snap?.availableInstances ?? [];
 
   const canWrite = Boolean(ctx?.ownerToken && ctx.mode === "live");

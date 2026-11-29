@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { InstanceProfileAndCapabilitiesConfigSchema } from "@ai0/protocol";
-import { matchesUmoPattern, resolveSessionProfile } from "./umo-session-router.js";
+import { matchesUmoPattern, resolveSessionProfile, toComputeRouterConfig } from "./umo-session-router.js";
 
 const SAMPLE_CONFIG = InstanceProfileAndCapabilitiesConfigSchema.parse({
   defaultProfileId: "prof_private",
@@ -8,7 +8,7 @@ const SAMPLE_CONFIG = InstanceProfileAndCapabilitiesConfigSchema.parse({
     {
       id: "prof_private",
       name: "私密默认",
-      primaryChat: { providerId: "prov_deepseek", modelId: "deepseek-flash" },
+      primaryChat: { modelInstanceId: "mdl_deepseek_flash" },
       socialMaskEnabled: false,
       socialMaskDampingPct: 0,
       maxContextTokens: 2200
@@ -16,7 +16,7 @@ const SAMPLE_CONFIG = InstanceProfileAndCapabilitiesConfigSchema.parse({
     {
       id: "prof_work",
       name: "代码协作",
-      primaryChat: { providerId: "prov_claude", modelId: "claude-3-7-sonnet-latest" },
+      primaryChat: { modelInstanceId: "mdl_claude_sonnet" },
       socialMaskEnabled: true,
       socialMaskDampingPct: 50,
       maxContextTokens: 3400
@@ -24,7 +24,6 @@ const SAMPLE_CONFIG = InstanceProfileAndCapabilitiesConfigSchema.parse({
     {
       id: "prof_public",
       name: "公开隔离",
-      primaryChat: { providerId: "prov_ollama", modelId: "qwen2.5:7b-instruct" },
       socialMaskEnabled: true,
       socialMaskDampingPct: 70,
       maxContextTokens: 1600
@@ -79,7 +78,8 @@ describe("UMO session router", () => {
     });
     expect(work.route.matchedRuleId).toBe("rule_work");
     expect(work.route.profileId).toBe("prof_work");
-    expect(work.route.primaryChat.modelId).toBe("claude-3-7-sonnet-latest");
+    expect(work.route.primaryChat).toEqual({ modelInstanceId: "mdl_claude_sonnet" });
+    expect(toComputeRouterConfig(work.regionBindings).W1_fast_dialogue.primary_model_id).toBe("mdl_claude_sonnet");
 
     const fallback = resolveSessionProfile({
       channelId: "builtin.webchat",
@@ -91,6 +91,20 @@ describe("UMO session router", () => {
     expect(fallback.route.matchedRuleId).toBeNull();
     expect(fallback.route.profileId).toBe("prof_private");
     expect(fallback.route.socialMaskActive).toBe(false);
+  });
+
+  it("keeps unconfigured regions empty without synthesizing a model binding", () => {
+    const result = resolveSessionProfile({
+      channelId: "builtin.webchat",
+      venueType: "public_livestream",
+      sessionKey: "room_1",
+      maxAudienceCeiling: "public_all",
+      config: SAMPLE_CONFIG
+    });
+    expect(result.route.profileId).toBe("prof_public");
+    expect(result.route.primaryChat).toBeUndefined();
+    expect(result.route.fallbackChat).toBeUndefined();
+    expect(toComputeRouterConfig(result.regionBindings).L0_policy_guard.primary_model_id).toBeUndefined();
   });
 
   it("enforces fail-closed audience ceiling downgrade even when a rule requests only_owner", () => {

@@ -8,7 +8,6 @@ import {
   compensateSettledToolRounds,
   computeToolIdempotencyKey,
   ExecutionIdempotencyLedger,
-  extractStructuredJson,
   InMemoryArtifactOffloadStore,
   offloadOversizedToolProjection,
   orderMessagesForPrefixStability,
@@ -70,11 +69,6 @@ describe("@ai0/agent-core universal execution runtime", () => {
     expect(result.stopReason).toBe("finished");
     expect(result.goalVerification).toBe("verified");
     expect(deltas.join("")).toBe("Health verified.");
-  });
-
-  it("strips <think> reasoning blocks when extracting structured JSON", () => {
-    const raw = `<think id="1">internal chain of thought</think>\n\`\`\`json\n{"ok":true,"count":2}\n\`\`\``;
-    expect(extractStructuredJson(raw)).toEqual({ ok: true, count: 2 });
   });
 
   it("batches read_only_safe tools concurrently, enforces write barriers, distinguishes step-exact idempotency, and suspends/resumes HITL approvals with compensation", async () => {
@@ -293,7 +287,7 @@ describe("@ai0/agent-core universal execution runtime", () => {
       artifactStore,
       { maxInlineChars: 2_000 }
     );
-    expect(offloaded.offloaded?.artifactId).toContain("art_call_big_");
+    expect(offloaded.offloaded).toMatchObject({ artifactId: expect.stringMatching(/^art_[\da-f-]+$/u), callId: "call_big" });
     expect(artifactStore.listArtifacts()).toHaveLength(1);
 
     const bigRounds = Array.from({ length: 6 }, (_, idx) => ({

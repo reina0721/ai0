@@ -798,6 +798,16 @@ function mutateFromPlan(
   }
 
   const tainted = new Set(plan.tainted_memory_ids);
+  if (sql.tableExists("tool_result_artifacts")) {
+    const eventIds = JSON.stringify(plan.root_event_ids);
+    const memoryIds = JSON.stringify([...new Set([...plan.requested_memory_ids, ...tainted])]);
+    sql.run(`INSERT OR IGNORE INTO tool_result_revocations(source_type, source_id)
+             SELECT 'event', value FROM json_each(?) UNION ALL SELECT 'memory', value FROM json_each(?)`, [eventIds, memoryIds]);
+    sql.run(`DELETE FROM tool_result_artifacts
+             WHERE EXISTS (SELECT 1 FROM json_each(event_ids_json) AS dependency WHERE dependency.value IN (SELECT value FROM json_each(?)))
+                OR EXISTS (SELECT 1 FROM json_each(memory_ids_json) AS dependency WHERE dependency.value IN (SELECT value FROM json_each(?)))`,
+      [eventIds, memoryIds]);
+  }
   const hasChannelProcess = sql.tableExists("channel_run_process");
   for (const trace of plan.traces) {
     if (hasChannelProcess) {

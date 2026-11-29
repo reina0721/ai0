@@ -3,40 +3,16 @@ import { describe, expect, it } from "vitest";
 import {
   AgentConfigProfileSchema,
   AgentSkillRecordSchema,
-  HOSTED_CHAT_PROVIDER_TEMPLATES,
   HostInfrastructureConfigSchema,
   InstanceProfileAndCapabilitiesConfigSchema,
   McpServerConfigSchema,
   ModelInstanceSchema,
-  ProviderInstanceSchema,
   ProviderSourceSchema,
   exportProtocolSchemaCatalog
 } from "./index.js";
 import { PluginConfigFieldSchema } from "../plugin-manifests/index.js";
 
 describe("orthogonal control-plane config schemas", () => {
-  it("round-trips hosted provider catalogs alongside entries saved without protocol metadata", () => {
-    for (const template of HOSTED_CHAT_PROVIDER_TEMPLATES) {
-      const discoveredModels = [
-        { modelId: "legacy-model", inferredCapability: "chat" },
-        { modelId: "claude-model", inferredCapability: "chat", chatProtocol: "anthropic_messages", supportsTemperature: false }
-      ];
-      const source = ProviderSourceSchema.parse({
-        id: template.id,
-        label: template.label,
-        vendor: template.vendor,
-        adapterType: template.adapterType,
-        supportedCapabilities: template.supportedCapabilities,
-        baseUrl: template.defaultBaseUrl,
-        discoveredModels
-      });
-
-      expect(source.adapterType).toBe(template.adapterType);
-      expect(source.discoveredModels).toEqual(discoveredModels);
-      expect(ProviderSourceSchema.parse(JSON.parse(JSON.stringify(source)))).toEqual(source);
-    }
-  });
-
   it("validates two-tier provider sources, model instances, MCP servers, skills, and plugin config fields", () => {
     const source = ProviderSourceSchema.parse({
       id: "src_deepseek",
@@ -95,32 +71,22 @@ describe("orthogonal control-plane config schemas", () => {
     expect(field.type).toBe("select");
   });
 
-  it("validates pure provider instances decoupled from business slots", () => {
-    const provider = ProviderInstanceSchema.parse({
-      id: "prov_openai_main",
-      label: "OpenAI 官方",
-      vendor: "OpenAI",
-      capabilityKind: "chat",
-      adapterType: "openai_compatible",
-      baseUrl: "https://api.openai.com/v1",
-      models: ["gpt-4.1", "gpt-4.1-mini"]
-    });
-    expect(provider.models).toEqual(["gpt-4.1", "gpt-4.1-mini"]);
-    expect(provider.enabled).toBe(true);
-    expect(provider.health.status).toBe("untested");
+  it("rejects a retired host config instead of silently stripping its connection data", () => {
+    expect(HostInfrastructureConfigSchema.safeParse({ schemaVersion: 1, providers: [] }).success).toBe(false);
+    expect(HostInfrastructureConfigSchema.safeParse({ schemaVersion: 2, providers: [] }).success).toBe(false);
   });
 
   it("validates host infrastructure and soul profile/capability separation", () => {
     const infra = HostInfrastructureConfigSchema.parse({
-      providers: [
+      schemaVersion: 2,
+      providerSources: [
         {
           id: "prov_deepseek",
           label: "DeepSeek",
           vendor: "DeepSeek",
-          capabilityKind: "chat",
           adapterType: "deepseek",
           baseUrl: "https://api.deepseek.com",
-          models: ["deepseek-flash"]
+          supportedCapabilities: ["chat"]
         }
       ],
       platforms: [
@@ -133,10 +99,11 @@ describe("orthogonal control-plane config schemas", () => {
         }
       ]
     });
-    expect(infra.providers).toHaveLength(1);
+    expect(infra.providerSources).toHaveLength(1);
     expect(infra.platforms).toHaveLength(1);
 
     const savedWithoutLayoutPreferences = HostInfrastructureConfigSchema.parse({
+      schemaVersion: 2,
       systemSettings: { appearance: "dark", accentTheme: "astral-blue" }
     });
     expect(savedWithoutLayoutPreferences.systemSettings).toMatchObject({
@@ -149,7 +116,7 @@ describe("orthogonal control-plane config schemas", () => {
     const profile = AgentConfigProfileSchema.parse({
       id: "profile_default",
       name: "默认私密配置",
-      primaryChat: { providerId: "prov_deepseek", modelId: "deepseek-flash" }
+      primaryChat: { modelInstanceId: "mdl_deepseek-flash" }
     });
     expect(profile.conversationGate.debounceMs).toBe(1200);
     expect(profile.conversationGate.neverBroadcastAll).toBe(true);
@@ -168,15 +135,15 @@ describe("orthogonal control-plane config schemas", () => {
       ],
       capabilities: {
         knowledge: {
-          embeddingBinding: { providerId: "prov_embed", modelId: "bge-m3" }
+          embeddingBinding: { modelInstanceId: "mdl_bge-m3" }
         },
         multimodal: {
-          ttsBinding: { providerId: "prov_tts", modelId: "warm-v2" }
+          ttsBinding: { modelInstanceId: "mdl_warm-v2" }
         }
       }
     });
-    expect(instanceCfg.capabilities.knowledge.embeddingBinding?.modelId).toBe("bge-m3");
-    expect(instanceCfg.capabilities.multimodal.ttsBinding?.providerId).toBe("prov_tts");
+    expect(instanceCfg.capabilities.knowledge.embeddingBinding?.modelInstanceId).toBe("mdl_bge-m3");
+    expect(instanceCfg.capabilities.multimodal.ttsBinding?.modelInstanceId).toBe("mdl_warm-v2");
     expect(exportProtocolSchemaCatalog().control_plane.HostInfrastructureConfigSchema.name).toBe(
       "HostInfrastructureConfigSchema"
     );

@@ -10,6 +10,9 @@ import type {
 import type { BrainRegionModelConfig } from "../kernel/brain-region-router.js";
 import type { StandardComputeRegion } from "./compute-qos-router.js";
 
+type RegionBinding = { primary?: ModelSlotBinding; fallback?: ModelSlotBinding };
+type RegionBindings = Readonly<Record<StandardComputeRegion, RegionBinding>>;
+
 export interface UmoResolutionInput {
   readonly channelId: string;
   readonly venueType: VenueType;
@@ -23,7 +26,7 @@ export interface UmoResolutionOutput {
   readonly route: ResolvedSessionRoute;
   readonly profile: AgentConfigProfile;
   readonly matchedRule?: UmoRoutingRule;
-  readonly regionBindings: Readonly<Record<StandardComputeRegion, { primary: ModelSlotBinding; fallback: ModelSlotBinding }>>;
+  readonly regionBindings: RegionBindings;
 }
 
 function audienceRank(scope: AudienceScope): number {
@@ -87,13 +90,10 @@ function patternSpecificity(pattern: string): number {
 
 export function buildRegionBindingsFromProfile(
   profile: AgentConfigProfile
-): Readonly<Record<StandardComputeRegion, { primary: ModelSlotBinding; fallback: ModelSlotBinding }>> {
+): RegionBindings {
   const primary = profile.primaryChat;
   const fallback = profile.computeRegionOverrides.fallbackChat ?? primary;
-  const l0 = profile.computeRegionOverrides.L0_policy_guard ?? {
-    providerId: "prov_local_guard",
-    modelId: "policy-l0-guard-v1"
-  };
+  const l0 = profile.computeRegionOverrides.L0_policy_guard;
 
   return Object.freeze({
     W1_fast_dialogue: { primary, fallback },
@@ -114,29 +114,18 @@ export function buildRegionBindingsFromProfile(
 }
 
 export function toComputeRouterConfig(
-  bindings: Readonly<Record<StandardComputeRegion, { primary: ModelSlotBinding; fallback: ModelSlotBinding }>>
+  bindings: RegionBindings
 ): Record<StandardComputeRegion, BrainRegionModelConfig> {
+  const models = ({ primary, fallback }: RegionBinding): BrainRegionModelConfig => ({
+    primary_model_id: primary?.modelInstanceId,
+    fallback_model_id: fallback?.modelInstanceId
+  });
   return {
-    W1_fast_dialogue: {
-      primary_model_id: bindings.W1_fast_dialogue.primary.modelId,
-      fallback_model_id: bindings.W1_fast_dialogue.fallback.modelId
-    },
-    W2_agency_planner: {
-      primary_model_id: bindings.W2_agency_planner.primary.modelId,
-      fallback_model_id: bindings.W2_agency_planner.fallback.modelId
-    },
-    W3_background_consolidation: {
-      primary_model_id: bindings.W3_background_consolidation.primary.modelId,
-      fallback_model_id: bindings.W3_background_consolidation.fallback.modelId
-    },
-    W4_multimodal: {
-      primary_model_id: bindings.W4_multimodal.primary.modelId,
-      fallback_model_id: bindings.W4_multimodal.fallback.modelId
-    },
-    L0_policy_guard: {
-      primary_model_id: bindings.L0_policy_guard.primary.modelId,
-      fallback_model_id: bindings.L0_policy_guard.fallback.modelId
-    }
+    W1_fast_dialogue: models(bindings.W1_fast_dialogue),
+    W2_agency_planner: models(bindings.W2_agency_planner),
+    W3_background_consolidation: models(bindings.W3_background_consolidation),
+    W4_multimodal: models(bindings.W4_multimodal),
+    L0_policy_guard: models(bindings.L0_policy_guard)
   };
 }
 

@@ -2,12 +2,20 @@ import { openMcpClient } from "./mcp-capabilities.js";
 import { isDeepStrictEqual } from "node:util";
 
 import type { McpServerConfig, McpToolDescriptor } from "@ai0/protocol";
+import { iterateMcpPages } from "@ai0/sdk";
+
+interface McpDiscoveredResource {
+  readonly uri: string;
+  readonly name: string;
+  readonly description?: string;
+}
 
 export interface McpProbeResult {
   ok: boolean;
   status: "connected" | "error";
   latencyMs: number;
   tools: McpToolDescriptor[];
+  resources: McpDiscoveredResource[];
   detail: string;
   error?: string;
 }
@@ -64,35 +72,43 @@ function parseToolsArray(rawTools: unknown): McpToolDescriptor[] {
   return tools;
 }
 
-export async function probeMcpServer(server: McpServerConfig): Promise<McpProbeResult> {
+export async function probeMcpServer(server: McpServerConfig, requestSignal?: AbortSignal): Promise<McpProbeResult> {
   const started = Date.now();
   const timeout = Math.max(1500, Math.min(server.timeoutMs, 30000));
   if (server.transport === "stdio" && !server.command.trim())
-    return { ok: false, status: "error", tools: [], latencyMs: 0, detail: "stdio 模式必须配置可执行命令", error: "MISSING_COMMAND" };
+    return { ok: false, status: "error", tools: [], resources: [], latencyMs: 0, detail: "stdio 模式必须配置可执行命令", error: "MISSING_COMMAND" };
   if (server.transport !== "stdio" && !/^https?:\/\//iu.test(server.url))
-    return { ok: false, status: "error", tools: [], latencyMs: 0, detail: "HTTP 模式需要 HTTP(S) URL", error: "INVALID_URL" };
+    return { ok: false, status: "error", tools: [], resources: [], latencyMs: 0, detail: "HTTP 模式需要 HTTP(S) URL", error: "INVALID_URL" };
   try {
-    const signal = AbortSignal.timeout(timeout);
+    const deadline = AbortSignal.timeout(timeout);
+    const signal = requestSignal ? AbortSignal.any([requestSignal, deadline]) : deadline;
     const { client, close } = await openMcpClient(server, signal);
     try {
       const tools: McpToolDescriptor[] = [];
-      if (client.getServerCapabilities()?.tools) {
-        let cursor: string | undefined;
-        const previous = new Set<string | undefined>();
-        do {
-          if (previous.has(cursor)) throw new Error("Repeated MCP tools cursor");
-          previous.add(cursor);
-          const page = await client.listTools({ cursor }, { signal, timeout });
+      const resources: McpDiscoveredResource[] = [];
+      const capabilities = client.getServerCapabilities();
+      if (capabilities?.tools) {
+        for await (const page of iterateMcpPages(
+          (cursor, signal) => client.listTools({ cursor }, { signal, timeout }), signal
+        )) {
           tools.push(...parseToolsArray(page.tools));
-          cursor = page.nextCursor;
-        } while (cursor);
+        }
+      }
+      if (capabilities?.resources) {
+        for await (const page of iterateMcpPages(
+          (cursor, signal) => client.listResources({ cursor }, { signal, timeout }), signal
+        )) {
+          for (const { uri, name, description } of page.resources) {
+            resources.push({ uri, name, ...(description ? { description } : {}) });
+          }
+        }
       }
       const latencyMs = Date.now() - started;
-      return { ok: true, status: "connected", latencyMs, tools,
+      return { ok: true, status: "connected", latencyMs, tools, resources,
         detail: server.transport + " 探测成功 · 发现 " + tools.length + " 个工具 (" + latencyMs + "ms)" };
     } finally { await close(); }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return { ok: false, status: "error", latencyMs: Date.now() - started, tools: [], detail: "连接失败：" + message, error: message };
+    return { ok: false, status: "error", latencyMs: Date.now() - started, tools: [], resources: [], detail: "连接失败：" + message, error: message };
   }
 }

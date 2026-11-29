@@ -100,9 +100,9 @@ test("verifies AstrBot-grade Extension Center (Installed Plugins + Schema Drawer
   await page.getByRole("textbox", { name: "技能显示名称" }).fill("Playwright 晚安仪式");
   await page.getByRole("textbox", { name: "技能目录标识" }).fill("pw-goodnight");
   await page.locator('[data-confirm-save-skill="true"]').click();
-  const tempSkillCard = page.locator('[data-skill-card="soul.skill.pw-goodnight"]');
+  const tempSkillCard = page.locator('[data-skill-card="instance.skill.pw-goodnight"]');
   await expect(tempSkillCard).toBeVisible();
-  await tempSkillCard.locator('[data-delete-skill="soul.skill.pw-goodnight"]').click();
+  await tempSkillCard.locator('[data-delete-skill="instance.skill.pw-goodnight"]').click();
   await page.getByRole("dialog").getByRole("button", { name: "确认" }).click();
   await expect(tempSkillCard).toHaveCount(0);
 

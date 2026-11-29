@@ -6,7 +6,7 @@ import { DeploymentReadinessReportSchema, type DeploymentStage } from "@ai0/prot
 import { expect, type TestContext } from "vitest";
 import { createDefaultDaemonRuntime, createUnifiedDaemonHttpApp } from "../index.js";
 
-export function lifecycleFixture(ctx: TestContext, prepare?: (instancesRoot: string) => void) {
+export function lifecycleFixture(ctx: TestContext, options: { includeErrorBody?: boolean } = {}) {
   const tempRoot = mkdtempSync(join(tmpdir(), "ai0-lifecycle-"));
   const instancesRoot = join(tempRoot, "agents");
   const ownerMasterToken = randomUUID();
@@ -19,7 +19,6 @@ export function lifecycleFixture(ctx: TestContext, prepare?: (instancesRoot: str
     }
   });
   mkdirSync(instancesRoot);
-  prepare?.(instancesRoot);
   runtime = createDefaultDaemonRuntime({ instancesRoot, ownerMasterToken, allowDeterministicSandbox: false });
   const app = createUnifiedDaemonHttpApp(runtime);
 
@@ -39,8 +38,8 @@ export function lifecycleFixture(ctx: TestContext, prepare?: (instancesRoot: str
       body: body === undefined ? undefined : JSON.stringify(body)
     });
     if (response.status !== status) {
-      const detail = await response.clone().text().catch(() => "");
-      expect(response.status, `${method} ${path} (${detail})`).toBe(status);
+      const detail = options.includeErrorBody === false ? "" : await response.clone().text().catch(() => "");
+      expect(response.status, detail ? `${method} ${path} (${detail})` : `${method} ${path}`).toBe(status);
     }
     return response.json() as Promise<T>;
   }

@@ -4,7 +4,7 @@ import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import Tooltip from "@mui/material/Tooltip";
 import { useReducedMotion } from "motion/react";
-import { useRef, useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import { RippleButton, SegmentedPill, CompactSelect, HoverTooltip } from "../primitives/index.js";
 import { CONSOLE_ACCENT_THEMES, renderConsoleIcon, type ConsoleAccentTheme } from "../tokens/index.js";
@@ -17,8 +17,10 @@ export interface PendingApprovalItem {
 }
 
 export interface GlobalPendingApprovalDrawerProps {
+  toolApprovals?: ReactNode;
   open: boolean;
   approvals: readonly PendingApprovalItem[];
+  approvalTotal?: number;
   pending?: boolean;
   readOnly?: boolean;
   onApprove?: (id: string, kind?: "growth" | "task") => void;
@@ -37,9 +39,10 @@ export function GlobalPendingApprovalDrawer(props: GlobalPendingApprovalDrawerPr
       slotProps={{ paper: { className: "ai0-approvals-drawer", "aria-label": "待审批队列" } }}
     >
       <header className="ai0-drawer-title">
-        <h2>待审批队列 ({props.approvals.length})</h2>
+        <h2>待审批队列{props.approvalTotal !== undefined && ` (${props.approvalTotal})`}</h2>
         <RippleButton variant="ghost" size="sm" ariaLabel="关闭待审批" onClick={props.onClose}>{renderConsoleIcon("close")}</RippleButton>
       </header>
+      {props.open && props.toolApprovals}
       {props.readOnly ? <p className="ai0-approval-note">审批写入正式存档，在 LIVE 环境可以处理。</p> : null}
       {!props.approvals.length ? <p className="ai0-approval-note">暂无待处理的提案与任务。</p> : null}
       {props.approvals.map((approval) => (
@@ -147,7 +150,7 @@ export function HybridTopBar(props: HybridTopBarProps): ReactElement {
           ) : null}
           <RippleButton variant="ghost" size="sm" data-toggle-approvals="true" className="ai0-topbar-secondary" ariaLabel="查看待审批" onClick={props.onToggleApprovals}>
             {renderConsoleIcon("bell", 15)}
-            <span>待审批{props.approvals.length ? " (" + props.approvals.length + ")" : ""}</span>
+            <span>待审批{props.approvalTotal ? ` (${props.approvalTotal})` : ""}</span>
           </RippleButton>
           <RippleButton variant="ghost" size="sm" data-toggle-appearance="true" className="ai0-topbar-secondary ai0-icon-button" ariaLabel="切换浅色或深色外观" disabled={props.preferencesDisabled} onClick={props.onToggleAppearance}>
             {renderConsoleIcon(props.appearance === "dark" ? "sun" : "moon", 15)}
@@ -174,7 +177,7 @@ export function HybridTopBar(props: HybridTopBarProps): ReactElement {
               }
               closeMenu();
             }}>{renderConsoleIcon("export", 15)}导出与存储</MenuItem>
-            <MenuItem onClick={() => { closeMenu(); props.onToggleApprovals?.(); }}>{renderConsoleIcon("bell", 15)}待审批 ({props.approvals.length})</MenuItem>
+            <MenuItem onClick={() => { closeMenu(); props.onToggleApprovals?.(); }}>{renderConsoleIcon("bell", 15)}待审批{props.approvalTotal !== undefined && ` (${props.approvalTotal})`}</MenuItem>
             <MenuItem disabled={props.preferencesDisabled} onClick={() => { closeMenu(); props.onToggleAppearance?.(); }}>{renderConsoleIcon(props.appearance === "dark" ? "sun" : "moon", 15)}切换外观</MenuItem>
             {themes.map((theme) => (
               <MenuItem key={theme.value} selected={props.accentTheme === theme.value} disabled={props.preferencesDisabled} onClick={() => { closeMenu(); props.onAccentThemeChange?.(theme.value); }}>
@@ -185,8 +188,10 @@ export function HybridTopBar(props: HybridTopBarProps): ReactElement {
         </div>
       </header>
       <GlobalPendingApprovalDrawer
+        toolApprovals={props.toolApprovals}
         open={Boolean(props.approvalsOpen)}
         approvals={props.approvals}
+        approvalTotal={props.approvalTotal}
         readOnly={targetMode === "sandbox" || props.readOnly}
         pending={props.pending}
         onApprove={props.onApprove}

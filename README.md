@@ -6,11 +6,11 @@
 
 [![Architecture](https://img.shields.io/badge/Architecture-Clean--Slate_V1-111827?style=flat-square)](docs/architecture/01-system-overview-and-monorepo.md)
 [![Phase](https://img.shields.io/badge/Phase-Universal_Foundation_(Stage_0--10)-1f2937?style=flat-square)](labs/README.md)
-[![AST Invariants](https://img.shields.io/badge/AST_Invariants-9_Enforced-0f766e?style=flat-square)](scripts/verify-architecture-boundaries.mjs)
+[![AST Invariants](https://img.shields.io/badge/AST_Invariants-13_Enforced-0f766e?style=flat-square)](scripts/verify-architecture-boundaries.mjs)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D24.0-339933?style=flat-square&logo=node.js&logoColor=white)](package.json)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white)](tsconfig.base.json)
 [![Cordis](https://img.shields.io/badge/IoC-Cordis_4.1-4f46e5?style=flat-square)](packages/extension-core/package.json)
-[![Vercel AI SDK](https://img.shields.io/badge/LLM_Transport-AI_SDK_v7-000000?style=flat-square)](packages/agent-core/package.json)
+[![Vercel AI SDK](https://img.shields.io/badge/LLM_Transport-AI_SDK_v7-000000?style=flat-square)](packages/model-providers/package.json)
 [![MCP SDK](https://img.shields.io/badge/Protocol-MCP_1.32_%7C_Zod_3.24-0369a1?style=flat-square)](plugins/agent-tools/mcp-bridge/package.json)
 
 ---
@@ -36,7 +36,7 @@
 
 | 维度 | 本阶段已固化并受机器门禁锁死的通用底座 | 留待后续阶段展开的上层愿景与产品演进 |
 | :--- | :--- | :--- |
-| **微内核边界** | 10 个公共核心包，其中 8 个有状态包严格执行 `L0 ./kernel ← L1 ./subsystems` 双层分层，由 [verify-architecture-boundaries.mjs](scripts/verify-architecture-boundaries.mjs) 9 条 AST 铁律自动守门。 | 上层多角色编排产品形态、长期关系叙事产品体验与跨设备商业化部署封装。 |
+| **微内核边界** | 8 个有状态核心包采用 `L0 ./kernel ← L1 ./subsystems` 双层分层。工作区还容纳模型接入等独立通用库，所有包的内部依赖由 [架构门禁](scripts/verify-architecture-boundaries.mjs) 检查。 | 上层多角色编排产品形态、长期关系叙事产品体验与跨设备商业化部署封装。 |
 | **通用智能体能力** | `@ai0/agent-runtime` 无头双环运行时、`DynamicContractRegistry` 涌现契约与多跳版本迁移（`v1 -> v2`）、`AgentCore` 统一门面与 `ExecutionIdempotencyLedger` 副作用幂等账本、`ScopedExtensionView` 单调收窄、四车道安全投影、同轮污点熔断、有界可串行化跨状态域原子事务、多前提（`all_of / any_of`）非单调信念纠偏与内生经验结晶、以及独立 `pnpm agent` CLI。 | 面向特定垂直行业的复杂多智能体协作工作流、大规模强化学习闭环与云端托管容器沙箱。 |
 | **标准扩展生态** | 一等内置工具链（`workspace-tools` 9 工具、`web-tools` 检索+抓取、`utility-tools` 零副作用计算、`mcp-bridge` 渐进式标准 MCP 桥）及 2 份通用元技能 `SKILL.md`。 | 社区插件市场分发基础设施、第三方生态签名校验与大规模具身硬件驱动集。 |
 | **形式化证伪基线** | `labs/stage0` → `labs/stage10` 渐进实验套件、黄金剧本明暗消融回放与 Playwright 浏览器端到端回归测试。 | 真实长周期（数周至数月）人机共处实证标定与个性化记忆压缩参数调优。 |
@@ -51,7 +51,7 @@
 2. **身份与具身分离（Identity ≠ Embodiment）**：宿主基础设施（`souls/host/`）、静态角色卡（`chara_card_v3`）、唤醒后的独立灵魂实例（`{soul_id}.soul/`）与运行期挂载的 `InteractionChannel` 四层正交分立；切设备不丢经历，无摄像头绝不可伪造视觉观察。
 3. **输出与接地分离（Generated ≠ Presented ≠ Actuated ≠ UserGrounded）**：模型生成文本不等于对方已听见或执行器已生效；媒介断连或语音打断时，必须依据真实播放游标与回执结算已呈现前缀并保留 `unsaid_remainder`。
 
-### 图 1 · 全系统四层架构与十包双层微内核（`L0 ./kernel ← L1 ./subsystems`）全景蓝图
+### 图 1 · 系统架构与核心包双层分层（`L0 ./kernel ← L1 ./subsystems`）
 
 ```mermaid
 flowchart TB
@@ -69,6 +69,7 @@ flowchart TB
             GW_L0 --> GW_L1
         end
         Daemon["@ai0/daemon (薄宿主装配 · 零硬编码人设)\nW1 快环 / W2 异步工具环 / W3 睡眠巩固 / W4 多模态分析 · RuntimePluginLoader"]
+        Models["@ai0/model-providers\n目录发现 · 连通性探测 · 供应商适配 · 推理传输"]
     end
 
     subgraph Tier1["Tier I · 通用智能体底层工程底座 (Universal Agent Foundation)"]
@@ -82,7 +83,7 @@ flowchart TB
 
         subgraph AgentCore["@ai0/agent-core (内环机械执行引擎 · Inner Harness)"]
             Agent_L0["L0 kernel: Turn/Round 引擎 · 四车道权威投影 · 重试边界 · AbortSignal · goalVerification"]
-            Agent_L1["L1 subsystems: ContextAssemblyCompiler · 动态污点升级 · 多模型回退链 (modelPackageIds) · UpstreamModelClient (AI SDK v7)"]
+            Agent_L1["L1 subsystems: ContextAssemblyCompiler · 动态污点升级 · 多模型回退链 (modelPackageIds)"]
             Agent_L0 --> Agent_L1
         end
 
@@ -127,12 +128,14 @@ flowchart TB
         T3Domain["Tier III 垂直领域与具身插件\ncompanion-homeostasis · lorebook-contributor · attention-arbitrator · dream-journal · conversational-gate · emotion-tts-sideband · webchat / terminal"]
     end
 
-    CLI --> AgentRT & SDK
+    CLI --> AgentRT & SDK & Models
     Console <--> GW
+    Console -->|"./metadata"| Models
     Channels <--> GW
     Probes --> GW
     GW --> Daemon
     Daemon --> AgentRT & PercCore & CogCore & ExprCore & Stor & SDK
+    Daemon --> Models
 
     ExtCore --> Proto
     AgentCore & PercCore & ExprCore & Stor & SDK --> Proto & ExtCore
@@ -150,7 +153,7 @@ flowchart TB
 | :--- | :--- | :--- | :--- | :--- |
 | **`@ai0/protocol`** | 公共契约 | 纯 Zod Schema 与开放 `custom.*` 契约（零内部依赖、零 Node I/O 依赖、零伴侣预设） | — | [protocol](packages/protocol/README.md) |
 | **`@ai0/extension-core`** | Tier I 扩展核 | `ExtensionComposition`（Cordis）、`DynamicContract` & `DynamicContractMigration`、`FacetPoint`（含 `custom.*`）、`ServiceContract`、`HookPoint` | `ExtensionCoreHost`（`DynamicContractRegistry` 自举/多跳版本迁移/防劫持/引用计数撤回）、`ScopedExtensionView`（单调收窄）、`ServiceDirectory`、`AssetCodec` | [extension-core](packages/extension-core/README.md) |
-| **`@ai0/agent-core`** | Tier I 内环 | `runKernelAgentTurn`、`ExecutionIdempotencyLedger`（外部副作用幂等账本）、四车道权威投影、重试边界、`AbortSignal`、`goalVerification` | 一体自洽 `AgentCore`、`agent.execution_guard@1`（死循环/震荡熔断护栏）、`dynamicCapabilityContract` 校验、`ContextAssemblyCompiler`、`UpstreamModelClient`（AI SDK v7） | [agent-core](packages/agent-core/README.md) |
+| **`@ai0/agent-core`** | Tier I 内环 | `runKernelAgentTurn`、`ExecutionIdempotencyLedger`（外部副作用幂等账本）、四车道权威投影、重试边界、`AbortSignal`、`goalVerification` | 一体自洽 `AgentCore`、`agent.execution_guard@1`（死循环/震荡熔断护栏）、`dynamicCapabilityContract` 校验、`ContextAssemblyCompiler` | [agent-core](packages/agent-core/README.md) |
 | **`@ai0/agent-runtime`** | Tier I 外环 | `UniversalAgentLoop`（时钟推进、通道队列与打断取消） | `ComposedAgentRuntime`、`PrincipalIdentityBinder` 跨端主体绑定、`IntrinsicToolsHostOverlay`（8 内生工具含 `agent.revise_memory`） | [agent-runtime](packages/agent-runtime/README.md) |
 | **`@ai0/perception-core`** | Tier II 感知核 | `UniversalObservationFrame` 六元组（含全链路溯源印记）、`SensoryCoverage`、`TurnLifecycleGate`、`ReflexGate`、`Chronoception` | 一体自洽 `PerceptionCore`、`perception.transducer@1` 跨管道模态转译、`PerceptionFilterPipeline` 通道隔离防抖、`ObservationNormalizer` | [perception-core](packages/perception-core/README.md) |
 | **`@ai0/cognition-core`** | Tier II 认知核 | `VirtualClock`、`ContinuousStateMetaEngine`（阿贝尔群潜空间闭式 ODE）、两阶段批量 `StateDomainArbiter`、`BrainRegionRouter` | 一体自洽 `CognitionCore`、`D1..D5 + custom.*` 跨状态域原子事务与崩溃对账、`reviseMemoryBelief` 信念纠偏、单调收紧 `CapabilityPolicyGate`、`BlackboardCompiler` | [cognition-core](packages/cognition-core/README.md) |
@@ -158,6 +161,8 @@ flowchart TB
 | **`@ai0/storage`** | 基础设施 | `node:sqlite` WAL/FTS5 引擎、`reviseBeliefLineage` 信念血缘纠偏级联、`HardForgetEngine`（跨快照擦除账本） | `HybridMemoryRetriever`、宿主 Vault、`chara_card_v3` 无损编解码、`.soul` 归档管理 | [storage](packages/storage/README.md) |
 | **`@ai0/gateway`** | 传输边界 | `ScopedCapabilityToken` 签发校验、受众/主体鉴权原语 | `ChannelProtocolGateway`（Channel A）、`PrivilegedAdminServer`（Channel B）、`/healthz` & `/readyz` | [gateway](packages/gateway/README.md) |
 | **`@ai0/sdk`** | 扩展作者 SDK | — | 全部核心 `FacetPoint` 1:1 对等导出、`defineDynamicContract`、`mountCarrierProjections`、`discoverAndMountExtensions` 无头加载器 | [sdk](packages/sdk/README.md) |
+
+`@ai0/model-providers` 是独立的模型接入工作区包。调用方通过 `workspace:*` 声明依赖，再按包名导入。Daemon 解析配置和凭据，并把通用模型请求接入 ai0 话轮。CLI 复用推理入口，Console 从 `@ai0/model-providers/metadata` 读取供应商模板和参数规则。[model-providers](packages/model-providers/README.md)
 
 ---
 
@@ -310,24 +315,28 @@ flowchart LR
 | **运行时与语言** | Node.js `>=24.0` · TypeScript `5.7` · pnpm `10.22` | ![Node](https://img.shields.io/badge/Node.js-24+-339933?style=flat-square&logo=node.js&logoColor=white) ![TS](https://img.shields.io/badge/TS-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white) ![pnpm](https://img.shields.io/badge/pnpm-10.22-F69220?style=flat-square&logo=pnpm&logoColor=white) | 全仓原生 ESM（`NodeNext`）与严格类型检查，利用 Node 24 原生 `node:sqlite` 与 `process.getBuiltinModule` 减少外部原生编译依赖。 |
 | **机器契约层** | Zod `^3.24` · Ajv `8.20` · YAML `2.9` | ![Zod](https://img.shields.io/badge/Zod-3.24-3E67B1?style=flat-square) | `@ai0/protocol` 仅允许依赖 `zod`，作为全仓数据、权限与清单的唯一运行时验证源；Ajv 用于严格校验外部 MCP JSON Schema 2020-12。 |
 | **扩展与 IoC 内核** | `@deepseek-ai/cordis` `4.1.0` | ![Cordis](https://img.shields.io/badge/Cordis-4.1.0-4f46e5?style=flat-square) | 仅落位于 `@ai0/extension-core`，支撑插件 Fiber 生命周期、服务依赖图谱与作用域资源自动回收。 |
-| **模型推理传输** | Vercel AI SDK `ai` `7.0`（`@ai-sdk/openai-compatible` / `@ai-sdk/anthropic` / `@ai-sdk/deepseek`） | ![AI SDK](https://img.shields.io/badge/Vercel_AI_SDK-7.0-000000?style=flat-square) | 严格收口在 `@ai0/agent-core`，`apps/daemon` 禁止直接依赖 `ai`，统一提供多供应商流式推理、结构化输出与多 Key 轮询。 |
+| **模型推理传输** | Vercel AI SDK `ai` `7.0`（`@ai-sdk/openai-compatible` / `@ai-sdk/anthropic` / `@ai-sdk/deepseek`） | ![AI SDK](https://img.shields.io/badge/Vercel_AI_SDK-7.0-000000?style=flat-square) | `@ai0/model-providers` 持有厂商 SDK，统一提供多供应商流式推理、结构化输出与多密钥轮换。 |
 | **MCP 外部协议** | `@modelcontextprotocol/sdk` `1.32.2` | ![MCP](https://img.shields.io/badge/MCP_SDK-1.32.2-0369a1?style=flat-square) | 仅落位于 `plugins/agent-tools/mcp-bridge` 与 `apps/daemon`，支持 `stdio`、`SSE` 与 `Streamable HTTP` 全传输。 |
 | **本地优先存储** | Node 内置 `node:sqlite`（WAL + FTS5） | ![SQLite](https://img.shields.io/badge/SQLite-WAL_%2B_FTS5-003B57?style=flat-square&logo=sqlite&logoColor=white) | 仅落位于 `@ai0/storage`，零 C++ 原生二进制编译痛点，实现受众 SQL 隔离、记忆血缘溯源与跨快照硬遗忘。 |
 | **宿主服务网关** | Hono `4.13` + `@hono/node-server` `2.1` | ![Hono](https://img.shields.io/badge/Hono-4.13-E36002?style=flat-square&logo=hono&logoColor=white) | 仅落位于 `apps/daemon`，承载双平面 REST/SSE 路由与静态编译后插件资产安全分发。 |
 | **控制台与通道 UI** | React `19.3` · MUI `9.5` · React Router `8.5` · Vite `8.3` · `@assistant-ui/react` `0.15` · `streamdown` `2.8` | ![React](https://img.shields.io/badge/React-19.3-61DAFB?style=flat-square&logo=react&logoColor=black) ![MUI](https://img.shields.io/badge/MUI-9.5-007FFF?style=flat-square&logo=mui&logoColor=white) ![Vite](https://img.shields.io/badge/Vite-8.3-646CFF?style=flat-square&logo=vite&logoColor=white) | `apps/console` 专注宿主运维控制台；聊天流式渲染依赖（`@assistant-ui/react`、`streamdown`）由 AST 门禁锁死在 `plugins/channels/webchat` 内部，宿主零污染。 |
-| **自动化验证与门禁** | Vitest `3.0` · Playwright `1.65` · TypeScript AST Compiler API | ![Vitest](https://img.shields.io/badge/Vitest-3.0-6E9F18?style=flat-square&logo=vitest&logoColor=white) ![Playwright](https://img.shields.io/badge/Playwright-1.65-2EAD33?style=flat-square) | 覆盖 9 条仓库级 AST 架构不变量检查、61 个测试文件（221 条用例）、黄金剧本回归与真实浏览器 E2E 测试。 |
+| **自动化验证与门禁** | Vitest `3.0` · Playwright `1.65` · TypeScript AST Compiler API | ![Vitest](https://img.shields.io/badge/Vitest-3.0-6E9F18?style=flat-square&logo=vitest&logoColor=white) ![Playwright](https://img.shields.io/badge/Playwright-1.65-2EAD33?style=flat-square) | 覆盖 13 条仓库级 AST 架构不变量检查、61 个测试文件（221 条用例）、黄金剧本回归与真实浏览器 E2E 测试。 |
 
-### 9 条机械强制执行的 AST 架构不变量（`pnpm verify:boundaries`）
+### 13 条机械强制执行的 AST 架构不变量（`pnpm verify:boundaries`）
 
-1. **包布局锁定**：`packages/` 目录严格限定为 10 个已声明工作区包，禁止野包膨胀；
+1. **工作区包登记**。`packages/*` 按目录发现，新增核心包或通用库在依赖策略中登记，包名与目录对应。
 2. **协议零依赖**：`@ai0/protocol` 仅可依赖 `zod`，严禁引用任何内部包或 `node:fs / sqlite / http`；
 3. **插件零后门**：`plugins/**` 在所有内部包中仅允许引用 `@ai0/protocol` 与 `@ai0/sdk`；
-4. **核心无头纯净**：六个无头核心包严禁引用任何前端框架、Electron、聊天平台 SDK 或 Live2D 渲染库，且严格遵循单向依赖白名单；
+4. **单向依赖与无头边界**。工作区包遵循已登记的内部依赖，无头核心与通用库隔离 UI、Electron、聊天平台 SDK 和 Live2D。
 5. **控制台设计系统分治**：业务组件与设计原语分层隔离；
 6. **禁止静态旁路 Schema**：杜绝未通过协议校验的静态旁路定义；
 7. **宿主零插件污染**：`packages/**` 与 `apps/**` 严禁在编译期静态导入 `@ai0/plugin-*` 或 `plugins/**` 源码，一切插件仅通过清单与 SDK 动态装配；
 8. **Clean-Slate V1 纯净与切面 1:1 对等**：严禁历史兼容垫片、严禁在无头核心嵌入伴侣人设预设、严禁在 `extension-core/kernel` 残留 UI 符号，并强制校验 `@ai0/sdk` 与消费核 `FacetPoint` 1:1 契约对等；
 9. **八包双层微内核单向锁**：全部 8 个有状态包必须同时导出 `.`、`./kernel`、`./subsystems`，且 `L0 ./kernel` 严禁反向导入 `L1 ./subsystems`。
+10. 检查核心与 daemon 中已退役的符号。
+11. daemon 的话轮统一经过组合运行时。
+12. 五种模态的扩展契约在核心包和 SDK 中一一对应。
+13. 检查供应商投影、宿主专属状态键、共享 schema 适配函数与模型入口的职责归属。独立接入包持有厂商 SDK，门禁检查其工作区依赖和 `./metadata` 浏览器依赖图。
 
 ---
 
@@ -384,10 +393,11 @@ stateDiagram-v2
 
 ```text
 ai0/
-├── packages/                                # 10 个核心公共包（其中 8 个为 L0 ./kernel <- L1 ./subsystems）
+├── packages/                                # 核心包与独立通用库
 │   ├── protocol/                            # 纯 Zod 机器契约唯一真相源
 │   ├── extension-core/                      # Cordis · Facet/Service/Hook · ScopedExtensionView 单调收窄
 │   ├── agent-core/                          # 四车道内环 Turn/Round 执行引擎与动态污点熔断
+│   ├── model-providers/                        # 模型目录、探测、供应商适配与推理传输
 │   ├── agent-runtime/                       # 无头通用双环外环运行时与 7 项子层内生可替换工具
 │   ├── perception-core/                     # 观察六元组 · 感官覆盖锁 · 话轮门控 · 清醒时距
 │   ├── cognition-core/                      # 五域 MVCC · 认识论防火墙 · 动态黑板 · 记忆契约与 W2/W3 循环
@@ -411,7 +421,7 @@ ai0/
 │   ├── host/                                # 宿主基础设施与加密 Vault（初始零角色卡）
 │   └── <soul_id>.soul/                      # Owner 显式唤醒后生成的独立灵魂存档
 ├── scripts/
-│   └── verify-architecture-boundaries.mjs   # 9 条仓库级 AST 架构不变量门禁
+│   └── verify-architecture-boundaries.mjs   # 13 条仓库级 AST 架构不变量门禁
 └── docs/
     ├── vision/                              # 01–05（长期愿景研究，留待后续阶段迭代）
     └── architecture/                        # 01–09（上层工程规格，留待后续阶段迭代）
@@ -427,12 +437,16 @@ ai0/
 
 ```bash
 pnpm install
-pnpm verify:boundaries          # 9 条 AST 架构不变量静态门禁
+pnpm verify:boundaries          # 13 条 AST 架构不变量静态门禁
 pnpm build && pnpm typecheck    # 全仓 24 个工作区项目构建与类型检查
-pnpm test                       # 64 个测试文件（235 条用例，含 labs/stage0..stage10）
+pnpm test:local                 # 使用临时目录与可控上游运行 Vitest 回归
+pnpm test:live-provider         # 在临时宿主探测真实 OpenCode Go 模型并完成一轮对话
+pnpm verify:all                 # 架构、构建、类型、回归、浏览器及真实提供方检查
 pnpm replay:golden              # 黄金回归场景明暗消融回放（22/22 断言）
 pnpm dev                        # 启动守护进程与 Owner 控制台 (http://127.0.0.1:4173)
 ```
+
+`pnpm test:live-provider` 需要在进程环境中设置 `AI0_LIVE_OPENCODE_GO_API_KEY` 和 `AI0_LIVE_OPENCODE_GO_MODEL`。模型 ID 必须是该 Key 可调用的聊天模型。测试通过环境变量引用获取凭据，并在临时宿主中验证模型探测、通道对话和追踪落库。缺少变量时命令会指出缺失项并返回失败。`pnpm verify:all` 也会运行此检查，可控上游回归可独立运行 `pnpm test:local`。
 
 ### 2. 脱离 WebUI 与 HTTP 网关运行独立通用 Agent CLI（`pnpm agent`）
 
@@ -446,10 +460,12 @@ pnpm agent --workspace . --sandbox --skill builtin.skill.systematic-code-enginee
 pnpm agent --workspace /path/to/repo --enable-web --mcp-config ./mcp.json
 ```
 
+在 CLI 中用 `--allow-command` 启用工作区终端。通过 `--docker-image` 选择本地已有的容器镜像，Windows 上可用 `--docker-wsl-distribution Ubuntu-24.04` 指定运行 Docker 的 WSL 发行版。
+
 ### 3. 浏览器端到端回归验收
 
 ```bash
-pnpm verify:composition-browser # Playwright 真实浏览器插件热组合与 WebChat 回归（8/8 用例）
+pnpm verify:composition-browser # Playwright 插件热组合、托管模型配置与 WebChat 回归
 ```
 
 ---
@@ -486,3 +502,4 @@ pnpm verify:composition-browser # Playwright 真实浏览器插件热组合与 W
 7. Clean-Slate V1 架构决断记录与先行项目实证：[07 ADR 与先行实证](docs/architecture/07-implementation-adrs-and-deviation-ledger.md)
 8. 渐进证伪、空卷上线验收与交付门槛：[08 产品验证与交付计划](docs/architecture/08-product-validation-and-delivery-plan.md)
 9. 通用 Agent 扩展边界、契约改动半径与验证方案：[09 通用 Agent 契约与验证](docs/architecture/09-universal-agent-contracts.md)
+10. 工具能力、上游源码对照与行为测试见[工作区与 Agent 工具](docs/architecture/10-agent-workspace-tools.md)。

@@ -16,6 +16,7 @@ import useMediaQuery from "@mui/material/useMediaQuery";
 import { StyledEngineProvider, ThemeProvider } from "@mui/material/styles";
 import { LazyMotion, MotionConfig, domAnimation, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type ReactElement } from "react";
+import { PROVIDER_VENDOR_TEMPLATES } from "@ai0/model-providers/metadata";
 import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
 
 import { ConsoleProvider, useConsole } from "./context/ConsoleContext.js";
@@ -39,10 +40,11 @@ import {
   type ConsoleIconName,
   type ConsoleAccentTheme
 } from "./design-system/tokens/index.js";
-import type { ConsoleLiveSnapshot } from "./live-snapshot.js";
+import { formatStateAndRhythm, taskDeliveryDescription, type ConsoleLiveSnapshot } from "./live-snapshot.js";
 import { consoleMaterialThemes } from "./design-system/tokens/material-theme.js";
 import { renderRoutePageView } from "./pages/index.js";
 import { resolveConsoleRoute } from "./router/routes.js";
+import { PendingToolApprovals, usePendingToolApprovals } from "./pages/pending-tool-approvals.js";
 
 export interface ConsoleAppOptions {
   pathname?: string;
@@ -74,7 +76,7 @@ function buildPendingApprovals(snapshot?: ConsoleLiveSnapshot): PendingApprovalI
       items.push({
         id: task.id,
         title: `异步任务授权：${task.title}`,
-        summary: task.stepLabel,
+        summary: taskDeliveryDescription(task.completionRequirement, task.title) || task.stepLabel,
         kind: "task"
       });
     }
@@ -93,19 +95,20 @@ function OnboardingWizardOverlay(props: {
   const readiness = props.snapshot?.readiness;
   const sources = infrastructure?.providerSources.filter(source => source.enabled && source.supportedCapabilities.includes("chat")) ?? [];
   const models = infrastructure?.modelInstances.filter(model => model.enabled && model.capabilityKind === "chat") ?? [];
-  const defaultModel = models.find(model => model.modelId === readiness?.checks.defaultChatModel &&
+  const defaultModel = models.find(model => model.id === readiness?.checks.defaultChatModelInstanceId &&
     sources.some(source => source.id === model.sourceId) && model.health.status === "ready");
   const defaultSource = sources.find(source => source.id === defaultModel?.sourceId);
   const providerOptions = sources.length ? sources.map(source => ({
     value: source.id, label: source.label, baseUrl: source.baseUrl,
     modelId: (source.id === defaultModel?.sourceId ? defaultModel : models.find(model => model.sourceId === source.id))?.modelId
-  })) : [
-    { value: "tpl_deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com", modelId: undefined },
-    { value: "tpl_anthropic", label: "Anthropic Claude", baseUrl: "https://api.anthropic.com/v1", modelId: undefined },
-    { value: "tpl_ollama_chat", label: "Ollama 本地模型", baseUrl: "http://127.0.0.1:11434/v1", modelId: undefined }
-  ];
+  })) : PROVIDER_VENDOR_TEMPLATES.filter(template => template.capabilityKind === "chat").map(template => ({
+    value: template.id,
+    label: template.label,
+    baseUrl: template.defaultBaseUrl,
+    modelId: template.defaultModels[0]
+  }));
   const [selectedProviderId, setSelectedProviderId] = useState<string>();
-  const provider = providerOptions.find(option => option.value === (selectedProviderId ?? defaultSource?.id)) ?? providerOptions[0]!;
+  const provider = providerOptions.find(option => option.value === (selectedProviderId ?? defaultSource?.id)) ?? providerOptions[0];
   const [baseUrl, setBaseUrl] = useState<string>();
   const [apiKey, setApiKey] = useState("");
   const [displayName, setDisplayName] = useState(studio?.agentStudio.displayName ?? "");
@@ -129,10 +132,11 @@ function OnboardingWizardOverlay(props: {
       ctx.showToast("请输入实例名称或导入包含名称的蓝图/角色卡");
       return;
     }
+    if (apiKey.trim() && !provider) return;
     setSaving(true);
     try {
       await ctx.postStudio("/api/studio/onboarding", {
-        ...(apiKey.trim() && { providerId: provider.value, baseUrl: baseUrl ?? provider.baseUrl, modelId: provider.modelId, apiKey }),
+        ...(apiKey.trim() && provider && { providerId: provider.value, baseUrl: baseUrl ?? provider.baseUrl, modelId: provider.modelId, apiKey }),
         ...(rawCard.trim() ? { rawCard: rawCard.trim(), instantiateNew: true } : {
           displayName: displayName.trim(), coreSystemPrompt: personaPrompt
         }),
@@ -190,7 +194,8 @@ function OnboardingWizardOverlay(props: {
               <CompactSelect
                 id="onb-provider-id"
                 labelId="onb-provider-label"
-                value={provider.value}
+                value={provider?.value ?? ""}
+                disabled={!provider}
                 onChange={(id) => {
                   setSelectedProviderId(id);
                   setBaseUrl(undefined);
@@ -201,7 +206,7 @@ function OnboardingWizardOverlay(props: {
             </div>
             <div className="ai0-onboarding-field">
               <label htmlFor="onb-base-url">API Base URL</label>
-              <CompactInput id="onb-base-url" type="url" value={baseUrl ?? provider.baseUrl} onInput={setBaseUrl} />
+              <CompactInput id="onb-base-url" type="url" value={baseUrl ?? provider?.baseUrl ?? ""} disabled={!provider} onInput={setBaseUrl} />
             </div>
             <div className="ai0-onboarding-field">
               <label htmlFor="onb-api-key">API Key</label>
@@ -210,6 +215,7 @@ function OnboardingWizardOverlay(props: {
                 type="password"
                 placeholder="sk-..."
                 value={apiKey}
+                disabled={!provider}
                 onInput={setApiKey}
               />
               <small>密钥保存在宿主保险箱。留空可沿用宿主模型配置。</small>
@@ -300,11 +306,10 @@ function ConsoleShell(props: ConsoleAppOptions): ReactElement {
   const pathname =
     props.pathname ?? (location.pathname === "/" ? "/dashboard" : location.pathname);
   const snapshot = props.snapshot ?? ctx?.snapshot;
-  const studio = snapshot?.studioConfig;
   const accentTheme =
-    props.accentTheme ?? ctx?.accentTheme ?? studio?.systemSettings.accentTheme ?? "astral-blue";
+    props.accentTheme ?? ctx?.accentTheme ?? snapshot?.infrastructure?.systemSettings.accentTheme ?? "astral-blue";
   const appearance =
-    props.appearance ?? ctx?.appearance ?? studio?.systemSettings.appearance ?? "light";
+    props.appearance ?? ctx?.appearance ?? snapshot?.infrastructure?.systemSettings.appearance ?? "light";
   const mode = props.mode ?? ctx?.mode ?? "live";
   const navRailMode = props.navRailMode ?? ctx?.navRailMode ?? "expanded";
   const route = resolveConsoleRoute(pathname);
@@ -345,13 +350,16 @@ function ConsoleShell(props: ConsoleAppOptions): ReactElement {
   }, [inspectorMode, refreshSnapshot, props.snapshot]);
 
   const approvals = buildPendingApprovals(snapshot);
+  const pendingTools = usePendingToolApprovals(snapshot?.instanceId, targetInstance, Boolean(ctx?.approvalsOpen));
+  const approvalTotal = pendingTools
+    ? pendingTools.page && approvals.length + pendingTools.page.total
+    : approvals.length;
   const instances = snapshot?.availableInstances?.map((s) => ({
     value: s.active && snapshot?.instanceId ? snapshot.instanceId : s.id,
     label: s.name
   }));
   const vitalSummary = snapshot ? [
-    typeof snapshot.stateValence === "number" && `状态 ${snapshot.stateValence >= 0 ? "+" : ""}${snapshot.stateValence.toFixed(2)}`,
-    typeof snapshot.scheduleEnergy === "number" && `节律 ${Math.round(snapshot.scheduleEnergy * 100)}%`,
+    formatStateAndRhythm(snapshot),
     typeof snapshot.computeEnergy === "number" && `算力余量 ${Math.round(snapshot.computeEnergy * 100)}%`
   ].filter(Boolean).join(" · ") || undefined : undefined;
 
@@ -412,6 +420,10 @@ function ConsoleShell(props: ConsoleAppOptions): ReactElement {
         onNavigate={(path) => ctx?.navigateConsole(path)}
         topBar={
           <HybridTopBar
+            toolApprovals={pendingTools && snapshot?.instanceId && (
+              <PendingToolApprovals key={JSON.stringify([targetInstance, snapshot.instanceId])} instance={snapshot.instanceId} pending={pendingTools} />
+            )}
+            approvalTotal={approvalTotal}
             activeInstanceId={snapshot?.instanceId || "unclaimed"}
             personaDisplay={snapshot?.personaName || "未就绪"}
             instances={instances}

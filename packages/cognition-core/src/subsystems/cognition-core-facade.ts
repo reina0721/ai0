@@ -1,3 +1,4 @@
+import { abortable } from "@ai0/agent-core/kernel";
 import {
   sortFacetsByPriority,
   type DynamicContractSnapshot,
@@ -9,7 +10,8 @@ import type {
   AudienceScope,
   CognitionMemoryProvider,
   CognitionMemoryRecord,
-  CognitionMemoryRevisionInput
+  CognitionMemoryRevisionInput,
+  CognitionMemoryRevisionOutcome
 } from "@ai0/protocol";
 import { SessionGraphEngine, type SessionGraphStoragePort } from "../kernel/session-dag.js";
 import { VirtualClock, type IVirtualClock } from "../kernel/virtual-clock.js";
@@ -31,6 +33,8 @@ import {
 import { cognitionMemoryProviderFacet } from "./facets.js";
 import { InMemoryCognitiveMemoryProvider } from "./memory-provider.js";
 import { AgencyTaskWorker, SleepConsolidationWorker, type MilestoneThresholdRule, type ReadOnlyCognitiveEventView } from "./worker-loops.js";
+
+const MEMORY_PROVIDER_REVISION_TIMEOUT_MS = 5_000;
 
 export interface CognitionCoreOptions {
   readonly clock?: IVirtualClock;
@@ -184,6 +188,32 @@ export class CognitionCore {
     };
   }
 
+  private completeBeliefRevision(
+    request: BeliefRevisionRequest,
+    input: CognitionMemoryRevisionInput,
+    outcomes: readonly (CognitionMemoryRevisionOutcome | undefined)[],
+    signal?: AbortSignal
+  ): BeliefRevisionResult {
+    signal?.throwIfAborted();
+    const containsTarget = this.defaultMemory.getById(input.targetMemoryId) !== undefined;
+    const result = this.coordinator.reviseMemoryBelief(request, {
+      outcomes,
+      defaultProvider: {
+        containsTarget,
+        // A target resolved in another store can invalidate local dependents.
+        // The replacement belongs to a store holding the target.
+        revise: () => this.defaultMemory.revise(
+          containsTarget ? input : { ...input, replacementRecord: undefined },
+          signal
+        )
+      }
+    });
+    if (result.accepted && result.paused_task_ids.length > 0) {
+      this.taskWorker.abortOnPremiseInvalidation(result.paused_task_ids, request.reason);
+    }
+    return result;
+  }
+
   /**
    * Synchronous belief revision across `defaultMemory` plus any synchronous mounted
    * `cognition.memory_provider@1` facets, cascading stale-premise invalidation into D4 tasks & D5 approvals.
@@ -191,36 +221,21 @@ export class CognitionCore {
   reviseBelief(request: BeliefRevisionRequest): BeliefRevisionResult {
     if (!this.active) throw new Error("CognitionCore is stopped");
     const revInput = this.buildRevisionInput(request);
-    const invalidatedSet = new Set<string>(request.extra_invalidated_memory_ids ?? []);
-
-    const mountedEntries = this.host ? sortFacetsByPriority(this.host.listFacets(cognitionMemoryProviderFacet)) : [];
-    for (const entry of mountedEntries) {
-      const outcome = this.host!.invokeFacet(entry, (provider) => {
-        if (typeof provider.revise !== "function") return undefined;
-        const maybePromise = provider.revise(revInput);
-        if (maybePromise && typeof (maybePromise as Promise<unknown>).then === "function") {
+    const host = this.host;
+    const mountedEntries = host ? sortFacetsByPriority(host.listFacets(cognitionMemoryProviderFacet)) : [];
+    const outcomes = mountedEntries.map((entry) => {
+      if (!host?.allowsProposeDomain(entry.packageId, "D3_MEMORY_PROJECTION")) return undefined;
+      return host.invokeFacet(entry, (provider) => {
+        const outcome = provider.revise?.(revInput);
+        if (outcome && "then" in outcome) {
+          // The synchronous path cannot use a result that arrives later.
+          void Promise.resolve(outcome).catch(() => undefined);
           return undefined;
         }
-        return maybePromise as { invalidatedMemoryIds: readonly string[] };
+        return outcome;
       });
-      for (const id of outcome?.invalidatedMemoryIds ?? []) {
-        invalidatedSet.add(id);
-      }
-    }
-
-    const defaultOutcome = this.defaultMemory.revise(revInput);
-    for (const id of defaultOutcome.invalidatedMemoryIds) {
-      invalidatedSet.add(id);
-    }
-
-    const res = this.coordinator.reviseMemoryBelief({
-      ...request,
-      extra_invalidated_memory_ids: [...invalidatedSet]
     });
-    if (res.accepted && res.paused_task_ids.length > 0) {
-      this.taskWorker.abortOnPremiseInvalidation(res.paused_task_ids, request.reason);
-    }
-    return res;
+    return this.completeBeliefRevision(request, revInput, outcomes);
   }
 
   /**
@@ -229,30 +244,43 @@ export class CognitionCore {
   async reviseBeliefAsync(request: BeliefRevisionRequest, signal?: AbortSignal): Promise<BeliefRevisionResult> {
     if (!this.active) throw new Error("CognitionCore is stopped");
     const revInput = this.buildRevisionInput(request);
-    const invalidatedSet = new Set<string>(request.extra_invalidated_memory_ids ?? []);
-
-    const mountedEntries = this.host ? sortFacetsByPriority(this.host.listFacets(cognitionMemoryProviderFacet)) : [];
+    const host = this.host;
+    const mountedEntries = host ? sortFacetsByPriority(host.listFacets(cognitionMemoryProviderFacet)) : [];
+    const outcomes: Array<CognitionMemoryRevisionOutcome | undefined> = [];
     for (const entry of mountedEntries) {
       signal?.throwIfAborted();
-      const outcome = await this.host!.invokeFacetAsync(entry, (provider) => provider.revise?.(revInput, signal));
-      for (const id of outcome?.invalidatedMemoryIds ?? []) {
-        invalidatedSet.add(id);
+      if (!host?.allowsProposeDomain(entry.packageId, "D3_MEMORY_PROJECTION") || !entry.implementation.revise) {
+        outcomes.push(undefined);
+        continue;
+      }
+
+      const deadline = new AbortController();
+      const timer = setTimeout(() => {
+        deadline.abort(new DOMException("Memory revision provider timed out", "TimeoutError"));
+      }, MEMORY_PROVIDER_REVISION_TIMEOUT_MS);
+      const providerSignal = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
+      try {
+        const outcome = await abortable(
+          () => host.invokeFacetAsync(entry, async (provider) => {
+            try {
+              return await provider.revise?.(revInput, providerSignal);
+            } catch (error) {
+              if (providerSignal.aborted && error === providerSignal.reason) return undefined;
+              throw error;
+            }
+          }),
+          providerSignal
+        );
+        outcomes.push(outcome);
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (!deadline.signal.aborted) throw error;
+        outcomes.push(undefined);
+      } finally {
+        clearTimeout(timer);
       }
     }
-
-    const defaultOutcome = this.defaultMemory.revise(revInput, signal);
-    for (const id of defaultOutcome.invalidatedMemoryIds) {
-      invalidatedSet.add(id);
-    }
-
-    const res = this.coordinator.reviseMemoryBelief({
-      ...request,
-      extra_invalidated_memory_ids: [...invalidatedSet]
-    });
-    if (res.accepted && res.paused_task_ids.length > 0) {
-      this.taskWorker.abortOnPremiseInvalidation(res.paused_task_ids, request.reason);
-    }
-    return res;
+    return this.completeBeliefRevision(request, revInput, outcomes, signal);
   }
 
   /**

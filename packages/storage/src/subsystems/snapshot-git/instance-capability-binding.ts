@@ -1,3 +1,4 @@
+import { resolveCapabilitySlots } from "@ai0/protocol";
 import type {
   HostInfrastructureConfig,
   InstanceProfileAndCapabilitiesConfig,
@@ -5,6 +6,8 @@ import type {
   ProviderCapabilityKind
 } from "@ai0/protocol";
 import type { InstanceArchiveManifest } from "./instance-directory.js";
+import { resolveEffectiveSourceApiKeys } from "./host-vault.js";
+import { resolveBoundProviderModel } from "./model-references.js";
 
 function availableModels(infrastructure: HostInfrastructureConfig, capability: ProviderCapabilityKind | "vision") {
   const sources = new Map(infrastructure.providerSources.filter((source) => source.enabled).map((source) => [source.id, source]));
@@ -42,7 +45,7 @@ function availableModels(infrastructure: HostInfrastructureConfig, capability: P
       return [
         {
           rank,
-          binding: { providerId: source.id, modelId: model.modelId, modelInstanceId: model.id }
+          binding: { modelInstanceId: model.id }
         }
       ];
     })
@@ -50,14 +53,43 @@ function availableModels(infrastructure: HostInfrastructureConfig, capability: P
     .map((model) => model.binding);
 }
 
-export function resolveHostDefaultChatBinding(infrastructure: HostInfrastructureConfig): ModelSlotBinding | undefined {
-  return availableModels(infrastructure, "chat")[0];
+export function resolveChatConnection(
+  infrastructure: HostInfrastructureConfig,
+  binding: ModelSlotBinding | undefined,
+  hostDir: string
+) {
+  const resolved = resolveBoundProviderModel(binding, infrastructure);
+  if (!resolved) return;
+  const { source, model } = resolved;
+  const { adapterType } = source;
+  if (
+    !source.enabled ||
+    adapterType === "builtin_local" ||
+    !model.enabled ||
+    model.capabilityKind !== "chat" ||
+    model.health.status === "error"
+  ) return;
+
+  const apiKeys = resolveEffectiveSourceApiKeys(hostDir, source);
+  const keylessEndpoint = adapterType === "ollama" ||
+    (adapterType === "custom_http" && model.health.status === "ready" && Boolean(source.baseUrl.trim()));
+  if (apiKeys.length === 0 && !keylessEndpoint) return;
+
+  return { source, model, apiKeys, adapterType };
+}
+
+export function resolveHostChatConnection(infrastructure: HostInfrastructureConfig, hostDir: string) {
+  for (const binding of availableModels(infrastructure, "chat")) {
+    const connection = resolveChatConnection(infrastructure, binding, hostDir);
+    if (connection) return { binding, connection };
+  }
 }
 
 export function resolveInstanceTurnModelBinding(
   instanceManifest: InstanceArchiveManifest,
   instanceProfiles: InstanceProfileAndCapabilitiesConfig,
-  infrastructure: HostInfrastructureConfig
+  infrastructure: HostInfrastructureConfig,
+  hostDir: string
 ) {
   const profile =
     instanceProfiles.profiles.find((item) => item.id === instanceManifest.active_model_profile) ??
@@ -69,31 +101,22 @@ export function resolveInstanceTurnModelBinding(
     inherited?: ModelSlotBinding
   ) => {
     const models = availableModels(infrastructure, capability);
-    const slotOverride =
-      instanceManifest.capability_slot_overrides?.[
-        slotKey === "consciousness" ? "reasoning" : slotKey
-      ] ??
-      (slotKey === "consciousness" || slotKey === "vision" || slotKey === "speech"
-        ? instanceManifest.module_overrides?.[slotKey]
-        : undefined);
-    if (slotOverride?.mode === "Override") {
-      const binding = models.find(
-        (model) =>
-          model.providerId === slotOverride.sourceId &&
-          (model.modelId === slotOverride.modelId || model.modelInstanceId === slotOverride.modelId)
-      );
-      const voiceId = "voiceId" in slotOverride ? slotOverride.voiceId : ("voice_id" in slotOverride ? slotOverride.voice_id : undefined);
-      return binding && { ...binding, ...(voiceId ? { voice_id: voiceId } : {}) };
+    const key = slotKey === "consciousness" ? "reasoning" : slotKey;
+    const override = instanceManifest.capability_slot_overrides?.[key];
+    const preferred = models.find(model => model.modelInstanceId === inherited?.modelInstanceId);
+    const canUse = capability === "chat"
+      ? (binding: ModelSlotBinding) => Boolean(resolveChatConnection(infrastructure, binding, hostDir))
+      : undefined;
+    let fallback: ModelSlotBinding | undefined = preferred ?? models[0];
+    if (canUse && override?.mode !== "Override") {
+      fallback = preferred && canUse(preferred)
+        ? preferred
+        : models.find(model => model !== preferred && canUse(model));
     }
-    return (
-      models.find(
-        (model) =>
-          inherited?.providerId === model.providerId &&
-          (inherited.modelInstanceId
-            ? inherited.modelInstanceId === model.modelInstanceId
-            : inherited.modelId === model.modelId)
-      ) ?? models[0]
-    );
+    const resolved = resolveCapabilitySlots({ [key]: fallback ?? {} }, override && { [key]: override })[key]!;
+    const binding = models.find(model => model.modelInstanceId === resolved.modelInstanceId);
+    if (binding && canUse && override?.mode === "Override" && !canUse(binding)) return;
+    return binding && { ...binding, ...(resolved.voiceId ? { voiceId: resolved.voiceId } : {}) };
   };
 
   return {

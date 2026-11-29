@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { ContinuousStateDescriptorSchema } from "../cognition/index.js";
 
 const text = z.string().default("");
 
@@ -34,24 +33,4 @@ export const CharacterCardV3Schema = z
   })
   .passthrough();
 
-export const ModuleSelectionModeSchema = z.enum(["Inherit", "Override"]);
-const CardSlotSelectionSchema = z.object({
-  mode: ModuleSelectionModeSchema,
-  sourceId: z.string().min(1).optional(),
-  modelId: z.string().min(1).optional(),
-  voice_id: z.string().optional()
-});
-
-export const CardModuleOverridesSchema = z.record(z.string().min(1), CardSlotSelectionSchema);
-
-export const Ai0CardBlueprintExtensionV1Schema = z
-  .object({
-    module_overrides: CardModuleOverridesSchema.optional(),
-    state_descriptors: z.array(ContinuousStateDescriptorSchema).optional()
-  })
-  .passthrough();
-
 export type CharacterCardV3 = z.infer<typeof CharacterCardV3Schema>;
-export type ModuleSelectionMode = z.infer<typeof ModuleSelectionModeSchema>;
-export type CardModuleOverrides = z.infer<typeof CardModuleOverridesSchema>;
-export type Ai0CardBlueprintExtensionV1 = z.infer<typeof Ai0CardBlueprintExtensionV1Schema>;

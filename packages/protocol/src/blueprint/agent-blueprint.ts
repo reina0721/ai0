@@ -8,11 +8,10 @@ export type CapabilitySelectionMode = z.infer<typeof CapabilitySelectionModeSche
 
 export const CapabilitySlotSelectionSchema = z.object({
   mode: CapabilitySelectionModeSchema,
-  sourceId: z.string().min(1).optional(),
-  modelId: z.string().min(1).optional(),
+  modelInstanceId: z.string().min(1).optional(),
   voiceId: z.string().optional(),
   options: z.record(z.string(), z.unknown()).optional()
-});
+}).strict().refine(slot => slot.mode === "Inherit" || Boolean(slot.modelInstanceId), "Override requires a model instance");
 export type CapabilitySlotSelection = z.infer<typeof CapabilitySlotSelectionSchema>;
 
 /**
@@ -22,9 +21,13 @@ export type CapabilitySlotSelection = z.infer<typeof CapabilitySlotSelectionSche
 export const CapabilitySlotOverridesSchema = z.record(z.string().min(1), CapabilitySlotSelectionSchema);
 export type CapabilitySlotOverrides = z.infer<typeof CapabilitySlotOverridesSchema>;
 
+const BlueprintCardExtensionSchema = z.object({
+  capability_slot_overrides: CapabilitySlotOverridesSchema.default({}),
+  state_descriptors: z.array(ContinuousStateDescriptorSchema).default([])
+}).strict();
+
 export interface ResolvedCapabilityBinding {
-  readonly sourceId?: string;
-  readonly modelId?: string;
+  readonly modelInstanceId?: string;
   readonly voiceId?: string;
   readonly options?: Readonly<Record<string, unknown>>;
 }
@@ -42,18 +45,14 @@ export function resolveCapabilitySlots(
   for (const slot of keys) {
     const fallback = hostDefaults[slot] ?? {};
     const override = overrides?.[slot];
-    if (!override || override.mode === "Inherit" || override.sourceId === "speech-noop") {
+    if (!override || override.mode === "Inherit") {
       resolved[slot] = { ...fallback };
       continue;
     }
-    const sourceId = override.sourceId ?? fallback.sourceId;
-    const modelId = override.modelId ?? (sourceId === fallback.sourceId ? fallback.modelId : undefined);
-    const voiceId =
-      override.voiceId ??
-      (sourceId === fallback.sourceId && modelId === fallback.modelId ? fallback.voiceId : undefined);
+    const modelInstanceId = override.modelInstanceId;
+    const voiceId = override.voiceId ?? (modelInstanceId === fallback.modelInstanceId ? fallback.voiceId : undefined);
     resolved[slot] = {
-      ...(sourceId ? { sourceId } : {}),
-      ...(modelId ? { modelId } : {}),
+      modelInstanceId,
       ...(voiceId ? { voiceId } : {}),
       ...(override.options || fallback.options
         ? { options: { ...(fallback.options ?? {}), ...(override.options ?? {}) } }
@@ -101,16 +100,7 @@ export function blueprintFromCharacterCardV3(
   const id =
     blueprintId ??
     `bp_${card.data.name.toLowerCase().replace(/[^a-z0-9_-]+/giu, "_").replace(/^_+|_+$/gu, "") || "imported"}`;
-  const ai0Ext =
-    typeof card.data.extensions?.["ai0.blueprint.v1"] === "object" && card.data.extensions["ai0.blueprint.v1"] !== null
-      ? (card.data.extensions["ai0.blueprint.v1"] as Record<string, unknown>)
-      : undefined;
-  const slotOverrides = ai0Ext?.capability_slot_overrides
-    ? CapabilitySlotOverridesSchema.parse(ai0Ext.capability_slot_overrides)
-    : {};
-  const stateDescriptors = Array.isArray(ai0Ext?.state_descriptors)
-    ? ai0Ext.state_descriptors.map((d) => ContinuousStateDescriptorSchema.parse(d))
-    : [];
+  const extension = BlueprintCardExtensionSchema.parse(card.data.extensions["ai0.blueprint.v1"] ?? {});
   const instructionParts = [card.data.system_prompt, card.data.personality, card.data.scenario]
     .map((part) => part.trim())
     .filter(Boolean);
@@ -125,8 +115,8 @@ export function blueprintFromCharacterCardV3(
     post_history_instructions: card.data.post_history_instructions,
     opening_utterance: card.data.first_mes,
     alternate_openings: card.data.alternate_greetings,
-    capability_slot_overrides: slotOverrides,
-    state_descriptors: stateDescriptors,
+    capability_slot_overrides: extension.capability_slot_overrides,
+    state_descriptors: extension.state_descriptors,
     tags: card.data.tags,
     author: card.data.creator,
     version: card.data.character_version || "1.0.0",

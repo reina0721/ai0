@@ -7,6 +7,7 @@ import {
   cognitionResponseContractPoint,
   cognitionStateDomainContract,
   ContinuousStateDescriptorSchema,
+  type CognitionContextContribution,
   type ContinuousStateDescriptor,
   type StateDomain
 } from "@ai0/protocol";
@@ -23,7 +24,7 @@ export interface CognitionContextContributor<Snapshot = Readonly<Record<string, 
     snapshot: Snapshot,
     maxTokens: number,
     request?: { text: string }
-  ): { slot_id: string; text: string } | null | Promise<{ slot_id: string; text: string } | null>;
+  ): CognitionContextContribution | null | Promise<CognitionContextContribution | null>;
 }
 
 export interface CognitionSleepOrgan {
