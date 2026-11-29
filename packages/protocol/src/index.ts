@@ -9,6 +9,7 @@ export * from "./agent/index.js";
 export * from "./perception/index.js";
 export * from "./cognition/index.js";
 export * from "./character-card-v3/index.js";
+export * from "./blueprint/agent-blueprint.js";
 export * from "./deployment/index.js";
 export * from "./expression/index.js";
 export * from "./expression/intent.js";

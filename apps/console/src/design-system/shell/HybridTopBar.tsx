@@ -7,7 +7,7 @@ import { useReducedMotion } from "motion/react";
 import { useRef, useState, type ReactElement } from "react";
 
 import { RippleButton, SegmentedPill, CompactSelect, HoverTooltip } from "../primitives/index.js";
-import { CONSOLE_SOUL_THEMES, renderConsoleIcon, type ConsoleSoulTheme } from "../tokens/index.js";
+import { CONSOLE_ACCENT_THEMES, renderConsoleIcon, type ConsoleAccentTheme } from "../tokens/index.js";
 
 export interface PendingApprovalItem {
   id: string;
@@ -65,19 +65,19 @@ export function GlobalPendingApprovalDrawer(props: GlobalPendingApprovalDrawerPr
 }
 
 export interface HybridTopBarProps extends Omit<GlobalPendingApprovalDrawerProps, "open"> {
-  activeSoulId: string;
+  activeInstanceId: string;
   personaDisplay?: string;
-  souls?: readonly { value: string; label: string }[];
+  instances?: readonly { value: string; label: string }[];
   targetInstance: "live" | `sandbox:${string}`;
-  soulTheme: ConsoleSoulTheme;
+  accentTheme: ConsoleAccentTheme;
   appearance?: "light" | "dark";
   preferencesDisabled?: boolean;
   stateRev?: number;
   vitalSummary?: string;
   approvalsOpen?: boolean;
-  onSoulChange?: (soulId: string) => void;
+  onInstanceChange?: (instanceId: string) => void;
   onTargetModeChange?: (mode: "live" | "sandbox") => void;
-  onSoulThemeChange?: (theme: ConsoleSoulTheme) => void;
+  onAccentThemeChange?: (theme: ConsoleAccentTheme) => void;
   onToggleAppearance?: () => void;
   onOpenOnboarding?: () => void;
   onOpenNavigation?: () => void;
@@ -91,7 +91,7 @@ const themes = [
   { value: "sakura-pink", label: "樱粉" },
   { value: "astral-blue", label: "星蓝" },
   { value: "cyber-emerald", label: "翠绿" }
-] as const satisfies readonly { value: typeof CONSOLE_SOUL_THEMES[number]; label: string }[];
+] as const satisfies readonly { value: typeof CONSOLE_ACCENT_THEMES[number]; label: string }[];
 
 export function HybridTopBar(props: HybridTopBarProps): ReactElement {
   const targetMode = props.targetInstance === "live" ? "live" : "sandbox";
@@ -115,14 +115,14 @@ export function HybridTopBar(props: HybridTopBarProps): ReactElement {
           }}>
             {renderConsoleIcon("logo", 18)}<span>ai0</span>
           </Link>
-          {props.onSoulChange ? <div className="ai0-topbar-soul"><CompactSelect
-              value={props.activeSoulId}
-              options={props.souls?.length ? props.souls : [{ value: props.activeSoulId, label: props.personaDisplay ?? props.activeSoulId }]}
+          {props.onInstanceChange ? <div className="ai0-topbar-soul"><CompactSelect
+              value={props.activeInstanceId}
+              options={props.instances?.length ? props.instances : [{ value: props.activeInstanceId, label: props.personaDisplay ?? props.activeInstanceId }]}
               ariaLabel="当前存档"
-              onChange={props.onSoulChange}
-          /></div> : <Tooltip describeChild title={<>{props.activeSoulId}</>} placement="bottom">
-            <span className="ai0-topbar-soul" tabIndex={props.personaDisplay !== props.activeSoulId ? 0 : undefined}>
-              {props.personaDisplay ?? props.activeSoulId}
+              onChange={props.onInstanceChange}
+          /></div> : <Tooltip describeChild title={<>{props.activeInstanceId}</>} placement="bottom">
+            <span className="ai0-topbar-soul" tabIndex={props.personaDisplay !== props.activeInstanceId ? 0 : undefined}>
+              {props.personaDisplay ?? props.activeInstanceId}
             </span>
           </Tooltip>}
           {props.stateRev !== undefined ? <code className="ai0-revision" data-state-rev-badge="true">rev {props.stateRev}</code> : null}
@@ -138,7 +138,7 @@ export function HybridTopBar(props: HybridTopBarProps): ReactElement {
 
         <div className="ai0-topbar-actions">
           {props.vitalSummary ? (
-            <Tooltip describeChild title={<>心境、节律精力和代谢精力</>} placement="bottom">
+            <Tooltip describeChild title={<>连续状态、节律与算力余量</>} placement="bottom">
               <span className="ai0-top-vital-strip" tabIndex={0}>
                 <span className={"ai0-status-dot" + (targetMode === "sandbox" ? " is-sandbox" : "")} />
                 {props.vitalSummary}
@@ -152,7 +152,7 @@ export function HybridTopBar(props: HybridTopBarProps): ReactElement {
           <RippleButton variant="ghost" size="sm" data-toggle-appearance="true" className="ai0-topbar-secondary ai0-icon-button" ariaLabel="切换浅色或深色外观" disabled={props.preferencesDisabled} onClick={props.onToggleAppearance}>
             {renderConsoleIcon(props.appearance === "dark" ? "sun" : "moon", 15)}
           </RippleButton>
-          <CompactSelect className="ai0-topbar-secondary" value={props.soulTheme} ariaLabel="Soul 配色" options={themes} disabled={props.preferencesDisabled} onChange={props.onSoulThemeChange} />
+          <CompactSelect className="ai0-topbar-secondary" value={props.accentTheme} ariaLabel="主题配色" options={themes} disabled={props.preferencesDisabled} onChange={props.onAccentThemeChange} />
           <HoverTooltip content="命令面板 · Ctrl / ⌘ + K" interactiveChild>
             <RippleButton variant="ghost" size="sm" data-open-palette="true" ariaLabel="打开命令面板" ariaHasPopup="dialog" className="ai0-command-trigger" onClick={props.onOpenCommandPalette}>
               {renderConsoleIcon("search", 16)}<kbd>⌘K</kbd>
@@ -177,8 +177,8 @@ export function HybridTopBar(props: HybridTopBarProps): ReactElement {
             <MenuItem onClick={() => { closeMenu(); props.onToggleApprovals?.(); }}>{renderConsoleIcon("bell", 15)}待审批 ({props.approvals.length})</MenuItem>
             <MenuItem disabled={props.preferencesDisabled} onClick={() => { closeMenu(); props.onToggleAppearance?.(); }}>{renderConsoleIcon(props.appearance === "dark" ? "sun" : "moon", 15)}切换外观</MenuItem>
             {themes.map((theme) => (
-              <MenuItem key={theme.value} selected={props.soulTheme === theme.value} disabled={props.preferencesDisabled} onClick={() => { closeMenu(); props.onSoulThemeChange?.(theme.value); }}>
-                {renderConsoleIcon(props.soulTheme === theme.value ? "check" : "sparkles", 15)}{theme.label}
+              <MenuItem key={theme.value} selected={props.accentTheme === theme.value} disabled={props.preferencesDisabled} onClick={() => { closeMenu(); props.onAccentThemeChange?.(theme.value); }}>
+                {renderConsoleIcon(props.accentTheme === theme.value ? "check" : "sparkles", 15)}{theme.label}
               </MenuItem>
             ))}
           </Menu>

@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { DiscoveredRemoteModel, ModelInstance, ProviderCatalogSource, ProviderSource, ChannelTokenUsage, SoulProfileAndCapabilitiesConfig } from "@ai0/protocol";
+import type { DiscoveredRemoteModel, ModelInstance, ProviderCatalogSource, ProviderSource, ChannelTokenUsage, InstanceProfileAndCapabilitiesConfig } from "@ai0/protocol";
 import { expect, it } from "vitest";
 
 import { updateStudioConfig } from "./studio-service.js";
@@ -139,8 +139,8 @@ it("discovers, imports, probes and uses hosted models through real admin and Web
       response.end(JSON.stringify(usesMessages ? { content: [{ type: "text", text: content }] } : { choices: [{ message: { content } }] }));
     }
   });
-  const runtime = createDefaultDaemonRuntime({ soulDir: join(tempRoot, "test.soul"), ownerMasterToken: ownerToken });
-  updateStudioConfig(runtime, { soulStudio: { responseContract: "companion.structured_v1" }, ecosystem: { plugins: [{
+  const runtime = createDefaultDaemonRuntime({ instanceDir: join(tempRoot, "test.agent"), ownerMasterToken: ownerToken });
+  updateStudioConfig(runtime, { agentStudio: { responseContract: "companion.structured_v1" }, ecosystem: { plugins: [{
     id: "builtin.companion-homeostasis", name: "Structured dialogue", carrier: "native_code_plugin", bus: "cognition.response_contract",
     version: "1", description: "", enabled: true, configFields: [] }] } });
   await runtime.refreshCapabilities(true);
@@ -203,7 +203,7 @@ it("discovers, imports, probes and uses hosted models through real admin and Web
       expect(probe).toMatchObject({ ok: true, health: { status: "ready" }, lastResponseSnippet: "OK" });
       expect(requests.at(-1)).toMatchObject({ path: apiPath, headers: { authorization: `Bearer ${apiKey}` }, body: { model: modelId } });
 
-      const config = await admin<SoulProfileAndCapabilitiesConfig>("config/profiles");
+      const config = await admin<InstanceProfileAndCapabilitiesConfig>("config/profiles");
       await admin("config/profiles", "PUT", {
         defaultProfileId: config.defaultProfileId,
         profiles: config.profiles.map((profile) => profile.id === config.defaultProfileId ? {
@@ -438,8 +438,8 @@ it("applies a model context override to real conversation prompts and rejects in
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.end(makeReplyStream(modelId, false, undelivered ? "assistant-undelivered-marker" : "正常送达的模型回复。"));
   });
-  const runtime = createDefaultDaemonRuntime({ soulDir: join(tempRoot, "test.soul"), ownerMasterToken: ownerToken });
-  updateStudioConfig(runtime, { soulStudio: { responseContract: "companion.structured_v1" }, ecosystem: { plugins: [{
+  const runtime = createDefaultDaemonRuntime({ instanceDir: join(tempRoot, "test.agent"), ownerMasterToken: ownerToken });
+  updateStudioConfig(runtime, { agentStudio: { responseContract: "companion.structured_v1" }, ecosystem: { plugins: [{
     id: "builtin.companion-homeostasis", name: "Structured dialogue", carrier: "native_code_plugin", bus: "cognition.response_contract",
     version: "1", description: "", enabled: true, configFields: [] }] } });
   await runtime.refreshCapabilities(true);
@@ -513,7 +513,7 @@ it("applies a model context override to real conversation prompts and rejects in
     }
 
     const profilePath = "/api/admin/v1/config/profiles";
-    const { defaultProfileId, profiles } = await json<SoulProfileAndCapabilitiesConfig>(profilePath, "GET");
+    const { defaultProfileId, profiles } = await json<InstanceProfileAndCapabilitiesConfig>(profilePath, "GET");
     await json(profilePath, "PUT", {
       defaultProfileId,
       profiles: profiles.map((profile) => profile.id === defaultProfileId ? {
@@ -527,9 +527,9 @@ it("applies a model context override to real conversation prompts and rejects in
       await turn(`history-item-${index} ${"abcdef0123456789 ".repeat(60)}`);
     }
     await turn("foreign-thread-marker", { thread: "foreign-thread" });
-    updateStudioConfig(runtime, { soulStudio: { responseContract: "agent.standard_v1" } });
+    updateStudioConfig(runtime, { agentStudio: { responseContract: "agent.standard_v1" } });
     await turn("public-audience-marker", { venue_type: "public_livestream", audience_scope: "public_all" });
-    updateStudioConfig(runtime, { soulStudio: { responseContract: "companion.structured_v1" } });
+    updateStudioConfig(runtime, { agentStudio: { responseContract: "companion.structured_v1" } });
     const redacted = await turn("redacted-history-marker");
     runtime.storage.sqlite.prepare("UPDATE event_log SET redacted_at_ts_ms = ? WHERE event_id = ?").run(Date.now(), redacted.event_id);
     const beforePending = modelRequests.length;

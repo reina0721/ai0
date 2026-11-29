@@ -1,5 +1,5 @@
 import { cognitionMemoryProviderFacet, taskExecutorContract, type ExtensionCoreHost } from "@ai0/sdk";
-import { readSoulProfileConfig, type HybridMemoryRetriever } from "@ai0/storage";
+import { readInstanceProfileConfig, type HybridMemoryRetriever } from "@ai0/storage";
 import type { VirtualClock } from "@ai0/cognition-core";
 import type { CognitionMemoryTier } from "@ai0/protocol";
 import type { Ai0DaemonRuntime } from "./index.js";
@@ -17,17 +17,17 @@ function normalizeMemoryTier(tier: string): CognitionMemoryTier {
   return "episodic_trace";
 }
 
-/** Bridge the active Soul's SQLite HybridMemoryRetriever as a standard `cognition.memory_provider@1` facet. */
-export function mountSoulMemoryProvider(
+/** Bridge the active Instance's SQLite HybridMemoryRetriever as a standard `cognition.memory_provider@1` facet. */
+export function mountInstanceMemoryProvider(
   host: ExtensionCoreHost,
   getRetriever: () => HybridMemoryRetriever,
   clock: VirtualClock
 ) {
-  if (host.getPackage("host.soul-memory")) return;
+  if (host.getPackage("host.instance-memory")) return;
   host.mountPackage({
     manifest: {
-      extension_id: "host.soul-memory",
-      display_name: "灵魂混合记忆检索提供方",
+      extension_id: "host.instance-memory",
+      display_name: "实例混合记忆检索提供方",
       version: "1.0.0",
       author: "ai0",
       manifest_version: "2.0.0",
@@ -73,20 +73,38 @@ export function mountKnowledgeTaskExecutor(host: ExtensionCoreHost, runtime: Ai0
   const contract = taskExecutorContract(ref);
   host.mountPackage({
     manifest: {
-      extension_id: ref.owner, display_name: "知识库检索", version: "1", author: "ai0",
-      manifest_version: "2.0.0", carrier_kind: "native_code_plugin", facets: [],
-      permissions: { read_blackboard_domains: [], propose_mutation_domains: [], max_audience_scope: "only_owner", network_access: false },
+      extension_id: ref.owner,
+      display_name: "知识库检索",
+      version: "1",
+      author: "ai0",
+      manifest_version: "2.0.0",
+      carrier_kind: "native_code_plugin",
+      facets: [],
+      permissions: {
+        read_blackboard_domains: [],
+        propose_mutation_domains: [],
+        max_audience_scope: "only_owner",
+        network_access: false
+      },
       services: { defines: [ref], provides: [ref] }
     },
     activate(scope) {
       scope.defineService(contract);
       scope.provideService(contract, async ({ title, allowedTools }) => {
         if (!allowedTools.includes("rag.search_docs")) throw new Error("Knowledge retrieval permission denied");
-        const cfg = readSoulProfileConfig(runtime.soulDir);
-        const mounted = cfg.profiles.find(profile => profile.id === cfg.defaultProfileId)?.knowledgeCollectionIds ?? [];
-        const result = await searchKnowledge(runtime, runtime.storage, title, allowedCollections(runtime.storage, mounted, "only_owner", true));
-        const hits = result.results.filter(hit => hit.score >= cfg.capabilities.knowledge.honestForgetThreshold);
-        return { summary: "知识库检索完成，返回 " + hits.length + " 个片段", evidence: { query: title, chunk_ids: hits.map(hit => hit.chunkId) } };
+        const cfg = readInstanceProfileConfig(runtime.instanceDir);
+        const mounted = cfg.profiles.find((profile) => profile.id === cfg.defaultProfileId)?.knowledgeCollectionIds ?? [];
+        const result = await searchKnowledge(
+          runtime,
+          runtime.storage,
+          title,
+          allowedCollections(runtime.storage, mounted, "only_owner", true)
+        );
+        const hits = result.results.filter((hit) => hit.score >= cfg.capabilities.knowledge.honestForgetThreshold);
+        return {
+          summary: "知识库检索完成，返回 " + hits.length + " 个片段",
+          evidence: { query: title, chunk_ids: hits.map((hit) => hit.chunkId) }
+        };
       });
     }
   });

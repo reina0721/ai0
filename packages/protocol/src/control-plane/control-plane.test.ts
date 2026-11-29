@@ -10,16 +10,21 @@ import {
 } from "../index.js";
 import {
   Ai0ExtensionManifestSchema,
+  AgentBlueprintV1Schema,
   BlackboardPolicySchema,
+  CharacterCardV3Schema,
   ExtensionsStateJsonSchema,
   IdentityYamlSchema,
-  LorebookYamlSchema,
   MilestonesAndRitualsYamlSchema,
   OrchestrationRulesSchema,
   ProtocolBridgeConfigSchema,
+  ReferenceBookYamlSchema,
   ScenarioPlaybookSchema,
   ScopedCapabilityTokenSchema,
-  SkillMarkdownFrontmatterSchema
+  SkillMarkdownFrontmatterSchema,
+  blueprintFromCharacterCardV3,
+  blueprintToCharacterCardV3,
+  resolveCapabilitySlots
 } from "../index.js";
 
 const documentedTurnTrace = {
@@ -40,7 +45,8 @@ const documentedTurnTrace = {
         "我下周二下午两点有个很重要的架构评审，真有点紧张。"
     },
     step2_gate_safety: {
-      l0_sb243_crisis_check: "PASS",
+      policy_gate_status: "PASS",
+      policy_gate_verdicts: [{ gate_id: "host.default_policy", status: "PASS" }],
       salience_score: 0.92,
       debounce_merged_events: 1,
       recognized_intent: "share_anxiety_and_future_event"
@@ -62,17 +68,17 @@ const documentedTurnTrace = {
         }
       ]
     },
-    step4_homeostasis: {
+    step4_continuous_state: {
       pre_state: {
         mood_valence: 0.35,
         metabolic_energy: 0.82,
         social_longing: 0.4
       },
-      llm_proposed_impulse: {
+      proposed_impulse: {
         empathy_concern: "+medium",
         social_satisfaction: "+high"
       },
-      code_clamped_post_state: {
+      clamped_post_state: {
         mood_valence: 0.42,
         metabolic_energy: 0.81,
         social_longing: 0.15
@@ -85,13 +91,8 @@ const documentedTurnTrace = {
         authority_badge: "MODEL_SELF_REPORT_UNVERIFIED",
         text: "主人在为下周二的评审紧张，我应该结合他这两周的努力给他打气，并把下周二下午记入前瞻承诺。"
       },
-      theatrical_subtext: {
-        spoiler_mask_level: "shy_subtext",
-        drives_embodied_channel: true,
-        masked_placeholder:
-          "💭 她心里正在悄悄记下为你加油的小约定 [点击揭开剧透毛玻璃遮罩]",
-        raw_text:
-          "笨蛋，明明准备得那么认真了还紧张……下周二下午我一定要第一时间问他结果！"
+      extension_metadata: {
+        subtext_level: "shy_subtext"
       }
     },
     step6_tool_auth: {
@@ -257,7 +258,7 @@ describe("five polymorphic extension carriers", () => {
           focus_hysteresis_window_ms: 4_000,
           priority_order: [
             {
-              match: { event_urgency: "l0_crisis" },
+              match: { event_urgency: "urgent_priority" },
               action: "preempt_immediately"
             },
             {
@@ -317,16 +318,16 @@ describe("five polymorphic extension carriers", () => {
     ).toBe(true);
   });
 
-  it("validates Carrier I identity, lorebook, milestones, and scenario assets", () => {
+  it("validates Carrier I identity, reference book, blueprint, milestones, and scenario assets", () => {
     const parsedIdentity = IdentityYamlSchema.safeParse({
-      soul_id: "soul.mio",
+      instance_id: "agent.mio",
       display_name: "Mio",
       theme_color_preset: "sakura-pink",
       ontological_contract: "poetic_cyber_life",
       core_values: ["curiosity", "mutual_growth"],
       in_character_refusal_posture: "Warm, clear, and unwavering.",
       voice_signature: {
-        catchphrases: ["笨蛋~"],
+        signature_phrases: ["已核验"],
         pronouns: { self: "我", owner: "主人" },
         target_sentence_length: "expressive",
         forbidden_corporate_phrases: ["作为一个AI"]
@@ -355,9 +356,9 @@ describe("five polymorphic extension carriers", () => {
     expect(legacyThemeIdentity.theme_color_preset).toBe("sakura-pink");
 
     expect(
-      LorebookYamlSchema.safeParse({
-        book_id: "lore.mio.home",
-        title: "Shared home lore",
+      ReferenceBookYamlSchema.safeParse({
+        book_id: "ref.mio.home",
+        title: "Shared context reference",
         entries: [
           {
             entry_id: "entry-1",
@@ -372,6 +373,36 @@ describe("five polymorphic extension carriers", () => {
         ]
       }).success
     ).toBe(true);
+
+    const card = CharacterCardV3Schema.parse({
+      spec: "chara_card_v3",
+      spec_version: "3.0",
+      data: {
+        name: "Architect",
+        description: "Systems engineering blueprint",
+        system_prompt: "Verify invariants first.",
+        extensions: {
+          "custom.vendor": { nested: [1, 2, 3] }
+        }
+      }
+    });
+    const bp = blueprintFromCharacterCardV3(card, "bp_architect");
+    expect(AgentBlueprintV1Schema.parse(bp).blueprint_id).toBe("bp_architect");
+    const roundTrip = blueprintToCharacterCardV3(bp);
+    expect(roundTrip.data.extensions["custom.vendor"]).toEqual({ nested: [1, 2, 3] });
+
+    const slots = resolveCapabilitySlots(
+      {
+        reasoning: { sourceId: "src_main", modelId: "deepseek-r1" },
+        embedding: { sourceId: "src_embed", modelId: "bge-m3" }
+      },
+      {
+        reasoning: { mode: "Inherit" },
+        coding: { mode: "Override", sourceId: "src_code", modelId: "claude-sonnet" }
+      }
+    );
+    expect(slots.reasoning).toEqual({ sourceId: "src_main", modelId: "deepseek-r1" });
+    expect(slots.coding).toEqual({ sourceId: "src_code", modelId: "claude-sonnet" });
 
     expect(
       MilestonesAndRitualsYamlSchema.safeParse({
@@ -394,7 +425,7 @@ describe("five polymorphic extension carriers", () => {
       ScenarioPlaybookSchema.safeParse({
         scenario_id: "regression.core.memory_privacy_v1",
         description: "Validate private-memory isolation",
-        initial_soul_snapshot: "clean_baseline_v0",
+        initial_instance_snapshot: "clean_baseline_v0",
         target_instance_mode: "sandbox_fork",
         ablation_matrix_runs: [
           { run_name: "full_cognitive_kernel", disabled_organs: [] }
@@ -412,7 +443,7 @@ describe("five polymorphic extension carriers", () => {
               summary_text: "记住一个秘密。"
             },
             assertions: [
-              "trace.steps.step2_gate_safety.l0_sb243_crisis_check == 'PASS'"
+              "trace.steps.step2_gate_safety.policy_gate_status == 'PASS'"
             ]
           }
         ]

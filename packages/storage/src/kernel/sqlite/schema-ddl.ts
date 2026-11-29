@@ -8,11 +8,7 @@ PRAGMA secure_delete = ON;
 `;
 
 /**
- * The authoritative `.soul` SQLite schema from architecture section 2.
- *
- * `IF NOT EXISTS` is the only addition to the documented statements: it makes
- * archive initialization safe to repeat without changing any column, index,
- * foreign-key, or CHECK constraint.
+ * The authoritative `.agent` SQLite schema for the Universal Agent Microkernel.
  */
 export const SQLITE_SCHEMA_DDL = `
 CREATE TABLE IF NOT EXISTS channel_action_intents (
@@ -36,7 +32,7 @@ CREATE TABLE IF NOT EXISTS event_log (
     event_id            TEXT NOT NULL UNIQUE,
     wall_ts_ms          INTEGER NOT NULL,
     virtual_ts_ms       INTEGER NOT NULL,
-    source_channel_id     TEXT NOT NULL,
+    source_channel_id   TEXT NOT NULL,
     principal_id        TEXT NOT NULL,
     principal_trust     TEXT NOT NULL CHECK (principal_trust IN ('owner_verified', 'bound_friend', 'stranger', 'environment_sensor', 'tool_output')),
     venue_type          TEXT NOT NULL CHECK (venue_type IN ('private_1on1', 'group_chat', 'public_livestream', 'local_ambient', 'internal_background')),
@@ -49,7 +45,7 @@ CREATE TABLE IF NOT EXISTS event_log (
                             'curiosity_exploration_run',
                             'config_or_ablation_changed',
                             'memory_redacted_tombstone',
-                            'soul_rollback_bridge'
+                            'instance_rollback_bridge'
                         )),
     modality            TEXT NOT NULL,
     summary_text        TEXT NOT NULL,
@@ -80,7 +76,7 @@ CREATE TABLE IF NOT EXISTS memories (
                                 'semantic_fact',
                                 'relational_tacit',
                                 'kb_crystallized_gist',
-                                'topic_taboo_seal'
+                                'restricted_policy_guard'
                             )),
     epistemic_type          TEXT NOT NULL CHECK (epistemic_type IN (
                                 'observed_firsthand',
@@ -92,8 +88,8 @@ CREATE TABLE IF NOT EXISTS memories (
     visibility_scope        TEXT NOT NULL,
     taint_level             TEXT NOT NULL CHECK (taint_level IN ('trusted_owner', 'semi_trusted_friend', 'untrusted_external')),
     content_text            TEXT NOT NULL,
-    emotional_valence       REAL NOT NULL DEFAULT 0.0,
-    emotional_arousal       REAL NOT NULL DEFAULT 0.0,
+    salience_valence        REAL NOT NULL DEFAULT 0.0,
+    salience_arousal        REAL NOT NULL DEFAULT 0.0,
     base_importance         REAL NOT NULL DEFAULT 0.5,
     stability_half_life     REAL NOT NULL DEFAULT 168.0,
     recall_count            INTEGER NOT NULL DEFAULT 0,
@@ -130,6 +126,13 @@ CREATE INDEX IF NOT EXISTS idx_lineage_parent ON memory_lineage_edges(parent_typ
 
 CREATE TABLE IF NOT EXISTS memories_vec (
     memory_id       TEXT PRIMARY KEY REFERENCES memories(memory_id) ON DELETE CASCADE,
+    embedding_json  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS memory_embeddings (
+    memory_id       TEXT PRIMARY KEY REFERENCES memories(memory_id) ON DELETE CASCADE,
+    model_id        TEXT NOT NULL,
+    dimensions      INTEGER NOT NULL,
     embedding_json  TEXT NOT NULL
 );
 
@@ -171,11 +174,70 @@ CREATE TABLE IF NOT EXISTS turn_decision_traces (
     step1_perception_json          TEXT NOT NULL,
     step2_gate_safety_json         TEXT NOT NULL,
     step3_memory_recall_json       TEXT NOT NULL,
-    step4_homeostasis_json         TEXT NOT NULL,
+    step4_continuous_state_json    TEXT NOT NULL,
     step5_strategy_proposal_json   TEXT NOT NULL,
     step6_tool_auth_json           TEXT NOT NULL,
     step7_emitted_intent_json      TEXT NOT NULL,
-    step8_delivery_receipt_json    TEXT DEFAULT NULL
+    step8_delivery_receipt_json    TEXT DEFAULT NULL,
+    extension_metadata_json        TEXT NOT NULL DEFAULT '{}'
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    session_id              TEXT PRIMARY KEY,
+    title                   TEXT NOT NULL,
+    channel_id              TEXT NOT NULL,
+    audience_scope          TEXT NOT NULL,
+    parent_session_id       TEXT DEFAULT NULL,
+    forked_from_checkpoint  TEXT DEFAULT NULL,
+    head_checkpoint_id      TEXT DEFAULT NULL,
+    created_at_ms           INTEGER NOT NULL,
+    updated_at_ms           INTEGER NOT NULL,
+    status                  TEXT NOT NULL CHECK (status IN ('active', 'suspended', 'archived')),
+    preempted_goals_json    TEXT NOT NULL DEFAULT '[]'
+);
+
+CREATE TABLE IF NOT EXISTS session_checkpoints (
+    checkpoint_id           TEXT PRIMARY KEY,
+    session_id              TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
+    parent_checkpoint_id    TEXT DEFAULT NULL,
+    turn_index              INTEGER NOT NULL,
+    state_rev               INTEGER NOT NULL,
+    created_at_ms           INTEGER NOT NULL,
+    user_text               TEXT DEFAULT NULL,
+    assistant_text          TEXT DEFAULT NULL,
+    rounds_json             TEXT NOT NULL DEFAULT '[]',
+    provenance_json         TEXT DEFAULT NULL,
+    taint_watermark         TEXT NOT NULL DEFAULT 'trusted_owner',
+    metadata_json           TEXT DEFAULT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_session_checkpoints_session ON session_checkpoints(session_id, turn_index);
+
+CREATE TABLE IF NOT EXISTS step_execution_journal (
+    run_id                  TEXT NOT NULL,
+    step_index              INTEGER NOT NULL,
+    canonical_round_json    TEXT NOT NULL,
+    projected_round_json    TEXT NOT NULL,
+    manifest_json           TEXT NOT NULL,
+    created_virtual_ts      INTEGER NOT NULL,
+    PRIMARY KEY (run_id, step_index)
+);
+
+CREATE TABLE IF NOT EXISTS suspended_turn_checkpoints (
+    checkpoint_id           TEXT PRIMARY KEY,
+    run_id                  TEXT NOT NULL,
+    payload_json            TEXT NOT NULL,
+    created_virtual_ts      INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS dynamic_contract_ledger (
+    contract_key            TEXT PRIMARY KEY,
+    plane                   TEXT NOT NULL,
+    contract_id             TEXT NOT NULL,
+    version                 INTEGER NOT NULL,
+    origin_package_id       TEXT NOT NULL,
+    description             TEXT DEFAULT NULL,
+    json_schema             TEXT NOT NULL,
+    archived_at_ms          INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS knowledge_chunks (
@@ -237,7 +299,7 @@ CREATE TABLE IF NOT EXISTS knowledge_turn_sources (
     PRIMARY KEY(event_id, chunk_id)
 );
 
-CREATE TABLE IF NOT EXISTS soul_milestones_ledger (
+CREATE TABLE IF NOT EXISTS instance_milestones_ledger (
     milestone_id            TEXT PRIMARY KEY,
     title                   TEXT NOT NULL,
     category                TEXT NOT NULL CHECK (category IN ('temporal_anniversary', 'trust_breakthrough', 'joint_agency_achievement', 'story_event')),
@@ -247,9 +309,9 @@ CREATE TABLE IF NOT EXISTS soul_milestones_ledger (
     state_rev_unlocked      INTEGER NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS sb243_annual_metrics (
+CREATE TABLE IF NOT EXISTS policy_audit_metrics (
     year_month                          TEXT PRIMARY KEY,
-    crisis_referral_triggered_count     INTEGER NOT NULL DEFAULT 0
+    policy_intervention_count           INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS memory_premise_policies (

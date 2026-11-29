@@ -6,6 +6,7 @@ import type {
   PerceptionEnvelope,
   UniversalObservationFrame
 } from "@ai0/protocol";
+import { ScopedContextRegistry, SelfEchoSuppressionRing } from "../kernel/context.js";
 import { ChronoceptiveSignalSynthesizer, type ObservationAdmission } from "../kernel/observation-grammar.js";
 import {
   SensoryCoverageBucketManager,
@@ -26,10 +27,12 @@ import {
 export interface PerceptionCoreOptions {
   readonly clock: PerceptionClockPort;
   readonly host?: ExtensionHostView;
+  readonly echoWindowMs?: number;
 }
 
 /**
- * Cohesive PerceptionCore uniting lifecycle, dynamic 3-axis extension loading
+ * Cohesive PerceptionCore uniting lifecycle, writer-keyed `ScopedContextRegistry`,
+ * acoustic `SelfEchoSuppressionRing`, dynamic 3-axis extension loading
  * (X: channel ingress/sources, Y: cross-channel modality transducers/extractors, Z: internal filters)
  * plus emergent `perception_event` dynamic contracts and verifiable origin provenance.
  */
@@ -38,6 +41,8 @@ export class PerceptionCore {
   readonly host?: ExtensionHostView;
   readonly affordances: EmbodimentAffordanceRegistry;
   readonly coverage: SensoryCoverageBucketManager;
+  readonly contextBuckets: ScopedContextRegistry;
+  readonly echoSuppressor: SelfEchoSuppressionRing;
   readonly filters: PerceptionFilterPipeline;
   readonly normalizer: ObservationNormalizer;
   readonly chronoception: ChronoceptiveSignalSynthesizer;
@@ -51,14 +56,22 @@ export class PerceptionCore {
     this.host = options.host;
     this.affordances = new EmbodimentAffordanceRegistry();
     this.coverage = new SensoryCoverageBucketManager(options.clock);
+    this.contextBuckets = new ScopedContextRegistry();
+    this.echoSuppressor = new SelfEchoSuppressionRing(options.echoWindowMs ?? 5_000);
     this.filters = new PerceptionFilterPipeline(options.host);
     this.normalizer = new ObservationNormalizer(options.clock, options.host);
     this.chronoception = new ChronoceptiveSignalSynthesizer(options.clock);
 
     const maybeCoreHost = options.host as Partial<ExtensionCoreHost> | undefined;
     if (typeof maybeCoreHost?.onDidChange === "function") {
-      this.unsubscribeHost = maybeCoreHost.onDidChange(() => {
-        // Dynamic transducers, extractors, filters, and perception_event contracts are queried live.
+      this.unsubscribeHost = maybeCoreHost.onDidChange((event) => {
+        if (
+          event.reason === "unmounted" ||
+          event.reason === "faulted_isolated" ||
+          (event.reason === "enabled_changed" && this.host?.getPackage(event.packageId)?.enabled === false)
+        ) {
+          this.contextBuckets.removeWritersByPrefix(event.packageId);
+        }
       });
     }
   }
@@ -90,6 +103,11 @@ export class PerceptionCore {
 
   unmountChannel(channelId: string): void {
     this.affordances.unmount(channelId);
+    this.contextBuckets.disconnect(channelId);
+  }
+
+  recordOutboundUtteranceForEchoGuard(text: string, emittedAtMs = this.clock.nowMs()): void {
+    this.echoSuppressor.recordOutboundUtterance(text, emittedAtMs);
   }
 
   listDynamicEventContracts(): readonly DynamicContractSnapshot[] {
@@ -111,7 +129,9 @@ export class PerceptionCore {
     if (!this.active) {
       throw new Error("PerceptionCore is stopped");
     }
+    const nowMs = this.clock.nowMs();
     const frame = await this.normalizer.transduceAndNormalize(envelope, admission, signal);
+
     const meta: AdmittedChannelMeta = {
       eventId: admission.eventId ?? envelope.event_id,
       channelId: admission.channelId,
@@ -130,6 +150,35 @@ export class PerceptionCore {
         : {})
     };
 
+    // Suppress self-echo when audio transcript matches recent speaker playback
+    if (
+      (envelope.modality === "audio_transcript" || frame.channel.modality === "audio_transcript") &&
+      this.echoSuppressor.isLikelySelfEcho(frame.interpretation.primaryCue, nowMs)
+    ) {
+      return {
+        frame,
+        disposition: {
+          kind: "suppress",
+          admission: meta,
+          appliedFilters: [{ packageId: "kernel.self_echo_suppressor", generation: 1 }]
+        }
+      };
+    }
+
+    if (envelope.persistence_hint === "ephemeral_blackboard") {
+      this.contextBuckets.update(
+        `${admission.channelId}:${frame.channel.modality}`,
+        "replace-self",
+        {
+          audienceScope: admission.audienceScope,
+          payload: frame.interpretation.primaryCue,
+          coverage: frame.channel.sensorCoverage,
+          observedAtMs: frame.chronology.observedAtMs,
+          freshnessTtlMs: frame.chronology.freshnessTtlMs
+        }
+      );
+    }
+
     if (admission.bypassFilters) {
       return {
         frame,
@@ -142,7 +191,7 @@ export class PerceptionCore {
                   frame,
                   lifecycle: envelope.lifecycle,
                   text: frame.interpretation.primaryCue,
-                  virtual_ts_ms: this.clock.nowMs()
+                  virtual_ts_ms: nowMs
                 },
                 admission: meta,
                 appliedFilters: []
@@ -154,9 +203,9 @@ export class PerceptionCore {
       frame,
       lifecycle: envelope.lifecycle,
       text: frame.interpretation.primaryCue,
-      virtual_ts_ms: this.clock.nowMs()
+      virtual_ts_ms: nowMs
     };
-    const disposition = this.filters.ingestWithProvenance(debounceEvent, meta, this.clock.nowMs());
+    const disposition = this.filters.ingestWithProvenance(debounceEvent, meta, nowMs);
     if (disposition.appliedFilters.length > 0) {
       frame.provenance.filteredVia = disposition.appliedFilters;
     }

@@ -55,30 +55,30 @@ export function Domain3SoulPage(props: Domain3SoulPageProps): ReactElement {
   const routeId = route?.id;
   const snap = props.snapshot ?? ctx?.snapshot;
   const studio = snap?.studioConfig;
-  const soul = studio?.soulStudio;
+  const agent = studio?.agentStudio;
 
   const bio = useWorkspaceDraft({
-    anchors: soul?.circadianAnchors ?? DEFAULT_ANCHORS,
-    sensitivity: soul?.temperament.emotionSensitivity ?? 1,
-    moodHalfLife: soul?.temperament.moodHalfLifeHours ?? 12,
-    tensionHalfLife: soul?.temperament.tensionHalfLifeHours ?? 24,
-    maxProactive: soul?.temperament.maxDailyProactive ?? 0,
-    subtextTension: soul?.temperament.subtextTensionIntensity ?? 0,
-    baseMood: soul?.temperament.baseMoodValence ?? 0,
-    dndStartHour: soul?.dndStartHour ?? 0,
-    dndEndHour: soul?.dndEndHour ?? 7
+    anchors: agent?.scheduleAnchors ?? DEFAULT_ANCHORS,
+    sensitivity: agent?.continuousDynamicsPolicy.impulseSensitivity ?? 1,
+    moodHalfLife: agent?.continuousDynamicsPolicy.stateHalfLifeHours ?? 12,
+    tensionHalfLife: agent?.continuousDynamicsPolicy.tensionHalfLifeHours ?? 24,
+    maxProactive: agent?.continuousDynamicsPolicy.maxDailyProactive ?? 0,
+    subtextTension: agent?.continuousDynamicsPolicy.extensionIntensity ?? 0,
+    baseMood: agent?.continuousDynamicsPolicy.baselineOffset ?? 0,
+    dndStartHour: agent?.dndStartHour ?? 0,
+    dndEndHour: agent?.dndEndHour ?? 7
   });
   const identity = useWorkspaceDraft({
-    selectedRole: soul?.primaryRole ?? "assistant" as string,
-    autoSwitchByVenue: soul?.autoSwitchByVenue ?? true,
-    displayName: soul?.displayName ?? "",
-    ontologicalMode: soul?.ontologicalMode ?? "poetic_honest",
-    corePrompt: soul?.corePersonalityPrompt ?? "",
-    catchphrases: (soul?.catchphrases ?? []).join(" / "),
-    bannedCliches: (soul?.bannedCliches ?? []).join(" / ")
+    selectedRole: agent?.primaryRole ?? "assistant" as string,
+    autoSwitchByVenue: agent?.autoSwitchByVenue ?? true,
+    displayName: agent?.displayName ?? "",
+    ontologicalMode: agent?.ontologicalMode ?? "transparent_autonomous",
+    corePrompt: agent?.coreSystemPrompt ?? "",
+    signaturePhrases: (agent?.signaturePhrases ?? []).join(" / "),
+    bannedCliches: (agent?.bannedCliches ?? []).join(" / ")
   });
   const { anchors, sensitivity, moodHalfLife, tensionHalfLife, maxProactive, subtextTension, baseMood, dndStartHour, dndEndHour } = bio.value;
-  const { selectedRole, autoSwitchByVenue, displayName, ontologicalMode, corePrompt, catchphrases, bannedCliches } = identity.value;
+  const { selectedRole, autoSwitchByVenue, displayName, ontologicalMode, corePrompt, signaturePhrases, bannedCliches } = identity.value;
   const setBio = <K extends keyof typeof bio.value>(key: K, value: (typeof bio.value)[K]) =>
     bio.setValue((previous) => ({ ...previous, [key]: value }));
   const setIdentity = <K extends keyof typeof identity.value>(key: K, value: (typeof identity.value)[K]) =>
@@ -97,35 +97,35 @@ export function Domain3SoulPage(props: Domain3SoulPageProps): ReactElement {
   const bioForm = useWorkspaceSave(routeId === "config.homeostasis" ? routeId : undefined, bio.dirty, bio.discard,
     async () => {
       await ctx?.postStudio("config", {
-        soulStudio: {
-          circadianAnchors: anchors,
+        agentStudio: {
+          scheduleAnchors: anchors,
           dndStartHour, dndEndHour,
-          temperament: {
-            emotionSensitivity: sensitivity,
-            moodHalfLifeHours: moodHalfLife,
+          continuousDynamicsPolicy: {
+            impulseSensitivity: sensitivity,
+            stateHalfLifeHours: moodHalfLife,
             tensionHalfLifeHours: tensionHalfLife,
             maxDailyProactive: maxProactive,
-            subtextTensionIntensity: subtextTension,
-            baseMoodValence: baseMood
+            extensionIntensity: subtextTension,
+            baselineOffset: baseMood
           }
         }
       });
-    }, "节律与情绪动力学参数已保存", bio.accept);
+    }, "连续状态与作息节律参数已保存", bio.accept);
   const identityForm = useWorkspaceSave(routeId === "config.persona" ? routeId : undefined, identity.dirty, identity.discard,
     async () => {
-      if (!displayName.trim()) throw new Error("请输入角色名称");
+      if (!displayName.trim()) throw new Error("请输入实例名称");
       await ctx?.postStudio("config", {
-        soulStudio: {
+        agentStudio: {
           displayName: displayName.trim(),
           primaryRole: selectedRole,
           autoSwitchByVenue,
           ontologicalMode,
-          corePersonalityPrompt: corePrompt,
-          catchphrases: splitChips(catchphrases),
+          coreSystemPrompt: corePrompt,
+          signaturePhrases: splitChips(signaturePhrases),
           bannedCliches: splitChips(bannedCliches)
         }
       });
-    }, "角色设定与关系契约已保存", identity.accept);
+    }, "实例设定与关系契约已保存", identity.accept);
 
   const navClick = (path: string) => (event: MouseEvent<HTMLAnchorElement>) => {
     if (props.onNavigate || ctx) {
@@ -138,7 +138,7 @@ export function Domain3SoulPage(props: Domain3SoulPageProps): ReactElement {
   if (routeId === "config.lorebooks") {
     return (
       <MainRoundedCardOutlet domainId="config" activePath={props.pathname} onNavigate={props.onNavigate}>
-        <LorebookWorkspace key={ctx?.targetInstance} entries={soul?.lorebooks} />
+        <LorebookWorkspace key={ctx?.targetInstance} entries={agent?.referenceBooks} />
       </MainRoundedCardOutlet>
     );
   }
@@ -317,14 +317,14 @@ export function Domain3SoulPage(props: Domain3SoulPageProps): ReactElement {
               <WorkspaceField as="label">结束小时<CompactInput type="number" min={0} max={23} value={dndEndHour}
                 disabled={!bioForm.canWrite} onInput={(value) => setBio("dndEndHour", Math.max(0, Math.min(23, Number(value))))} /></WorkspaceField>
             </WorkspaceGrid>
-            <small>{typeof snap?.moodValence === "number" && typeof snap.circadianEnergy === "number" ? `心境 ${snap.moodValence.toFixed(2)} · 活力 ${Math.round(snap.circadianEnergy * 100)}%` : "暂无心境与节律数据。"}</small>
+            <small>{typeof snap?.stateValence === "number" && typeof snap.scheduleEnergy === "number" ? `状态 ${snap.stateValence.toFixed(2)} · 活力 ${Math.round(snap.scheduleEnergy * 100)}%` : "暂无连续状态与节律数据。"}</small>
           </WorkspaceSection>
         </WorkspacePage>
       </MainRoundedCardOutlet>
     );
   }
 
-  // Soul Card Distiller, Relationship Archetypes & Core DNA
+  // Blueprint / Card Distiller, Relationship Archetypes & Core DNA
   const handleDistill = async (apply: boolean) => {
     if (!ctx || distilling || (apply && ctx.mode !== "live")) return;
     setDistilling(true);
@@ -338,7 +338,7 @@ export function Domain3SoulPage(props: Domain3SoulPageProps): ReactElement {
           stripped_jailbreak_lines?: string[];
           stripped_pua_lines?: string[];
         };
-      }>("/api/studio/distill-apply", { card: parsed, apply, roleArchetype: distillRole || soul?.primaryRole || "best_friend" });
+      }>("/api/studio/distill-apply", { card: parsed, apply, roleArchetype: distillRole || agent?.primaryRole || "assistant" });
       const d = data.distilled;
       const scrubbed = [...(d.stripped_jailbreak_lines ?? []), ...(d.stripped_pua_lines ?? [])];
       setDistillSummary({
@@ -406,7 +406,7 @@ export function Domain3SoulPage(props: Domain3SoulPageProps): ReactElement {
           <WorkspaceSplit>
             <WorkspaceField>
               <span id="distill-role-label">导入关系契约</span>
-              <CompactSelect id="distill-role" labelId="distill-role-label" value={distillRole || soul?.primaryRole || "best_friend"}
+              <CompactSelect id="distill-role" labelId="distill-role-label" value={distillRole || agent?.primaryRole || "assistant"}
                 options={ARCHETYPE_CARDS.map((card) => ({ value: card.id, label: card.label }))}
                 onChange={(value) => { setDistillRole(value); setDistillSummary(null); }} />
               <label htmlFor="distill-card-json">角色卡 JSON</label>
@@ -498,14 +498,14 @@ export function Domain3SoulPage(props: Domain3SoulPageProps): ReactElement {
                     value={ontologicalMode}
                     onChange={(value) => setIdentity("ontologicalMode", value as typeof ontologicalMode)}
                     options={[
-                      { value: "poetic_honest", label: "诚实数字生命基线（推荐）" },
-                      { value: "pure_roleplay", label: "纯虚构世界观模式" }
+                      { value: "transparent_autonomous", label: "透明自主智能体基线（推荐）" },
+                      { value: "custom_persona", label: "沉浸角色设定模式" }
                     ]}
                   />
                 </WorkspaceField>
               </WorkspaceGrid>
               <WorkspaceField>
-                <label>核心性格提示词 (Tier 1 DNA)</label>
+                <label>核心系统提示词 (Tier 1 DNA)</label>
                 <CompactInput
                   id="soul-core-prompt"
                   multiline={true}
@@ -515,12 +515,12 @@ export function Domain3SoulPage(props: Domain3SoulPageProps): ReactElement {
                 />
               </WorkspaceField>
               <WorkspaceField>
-                <label>自然口癖词池（以 / 或逗号分隔）</label>
+                <label>标志性表达词池（以 / 或逗号分隔）</label>
                 <CompactInput
-                  id="soul-catchphrases"
+                  id="soul-signature-phrases"
                   type="text"
-                  value={catchphrases}
-                  onInput={(value) => setIdentity("catchphrases", value)}
+                  value={signaturePhrases}
+                  onInput={(value) => setIdentity("signaturePhrases", value)}
                 />
               </WorkspaceField>
               <WorkspaceField>
@@ -536,15 +536,15 @@ export function Domain3SoulPage(props: Domain3SoulPageProps): ReactElement {
 
             <WorkspaceSection>
               <WorkspaceRow>
-                <h2>黄金声线样本池</h2>
-                <WorkspaceStatus data-tone="accent">{(soul?.goldenVoiceExemplars ?? []).length} 组</WorkspaceStatus>
+                <h2>风格声线样本池</h2>
+                <WorkspaceStatus data-tone="accent">{(agent?.styleExemplars ?? []).length} 组</WorkspaceStatus>
               </WorkspaceRow>
-              {(soul?.goldenVoiceExemplars ?? []).map((ex) => (
+              {(agent?.styleExemplars ?? []).map((ex) => (
                 <WorkspaceItem
                   key={ex.id}
                   as="article"
                 >
-                  <WorkspaceStatus data-tone="info" className="ai0-workspace-fit">{ex.mood}</WorkspaceStatus>
+                  <WorkspaceStatus data-tone="info" className="ai0-workspace-fit">{ex.contextTag}</WorkspaceStatus>
                   <small>输入：{ex.user}</small>
                   <p>回复：{ex.assistant}</p>
                 </WorkspaceItem>

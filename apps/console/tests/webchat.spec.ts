@@ -293,12 +293,12 @@ test("distinguishes missing and zero usage counters", async ({ page }) => {
   }
 });
 
-test("rebinds turn history and usage when the host switches soul", async ({ page }) => {
+test("rebinds turn history and usage when the host switches instance", async ({ page }) => {
   let switched = false;
   await page.route("**/api/admin/v1/snapshot?*", async route => {
     const response = await route.fetch();
     const snapshot = await response.json();
-    await route.fulfill({ json: switched ? { ...snapshot, soulId: "second.soul", personaName: "第二个角色" } : snapshot });
+    await route.fulfill({ json: switched ? { ...snapshot, instanceId: "second.agent", personaName: "第二个角色" } : snapshot });
   });
   await page.route("**/protocol/v0/channel/history?*", route => route.fulfill({ json: { turns: switched ? [] : [{
     eventId: "first-soul", targetInstance: "live", assistantText: "旧角色回复", userText: "旧角色对话",

@@ -45,7 +45,7 @@ export function CapabilitiesMultimodalPage(props: CapabilitiesMultimodalPageProp
   const intent = snap?.latestTrace?.steps.step7_emitted_intent;
 
   const draft = useWorkspaceDraft<MultimodalCapabilityConfig>(
-    snap?.soulProfiles?.capabilities.multimodal ?? DEFAULT_MULTIMODAL
+    snap?.instanceProfiles?.capabilities.multimodal ?? DEFAULT_MULTIMODAL
   );
   const form = useWorkspaceSave(
     "capabilities.multimodal",

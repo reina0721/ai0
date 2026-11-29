@@ -2,24 +2,43 @@ import type { TaintLevel } from "../control-plane/index.js";
 import { TaintLevelSchema } from "../control-plane/index.js";
 import type { AudienceScope } from "../core-v0/primitives.js";
 import { CapabilityRiskSchema, type CapabilityRisk } from "../plugin-manifests/index.js";
-import type { AgentRound, AgentToolCall, AgentToolResult, AuthorityRole } from "./index.js";
+import type {
+  AgentMessageContent,
+  AgentPromptInput,
+  AgentRound,
+  AgentToolCall,
+  AgentToolResult,
+  AuthorityRole
+} from "./index.js";
 
 /** The serializable description and its executable boundary validator travel together. */
 export interface AgentValueSchema {
   readonly jsonSchema: Readonly<Record<string, unknown>>;
   parse(input: unknown): unknown;
 }
+
 export interface AgentOutputProfile {
   id: string;
   version: string;
   schema?: Readonly<Record<string, unknown>>;
   parse(text: string): unknown;
 }
+
+export interface AgentToolCompensationContext {
+  readonly call: AgentToolCall;
+  readonly value: unknown;
+  readonly audience: AudienceScope;
+}
+
 export interface AgentToolDefinition {
   name: string;
   description: string;
   capabilityRisk?: CapabilityRisk;
   resultTaint?: TaintLevel;
+  /** Safe to execute concurrently alongside other read-only / concurrencySafe calls in the same round. */
+  concurrencySafe?: boolean;
+  /** Explicitly suspend the turn for human approval unless pre-approved for this run. */
+  requiresApproval?: boolean;
   dynamicCapabilityContract?: {
     readonly namespace: string;
     readonly name: string;
@@ -27,13 +46,20 @@ export interface AgentToolDefinition {
   };
   inputSchema: AgentValueSchema;
   resultSchema: AgentValueSchema;
-  execute(call: AgentToolCall, signal: AbortSignal, context?: { audience: AudienceScope }): AgentToolResult | Promise<AgentToolResult>;
+  execute(
+    call: AgentToolCall,
+    signal: AbortSignal,
+    context?: { audience: AudienceScope }
+  ): AgentToolResult | Promise<AgentToolResult>;
   project(value: unknown): unknown;
+  /** Optional Saga compensation action invoked on explicit undo/abort rollback of external side effects. */
+  compensate?(context: AgentToolCompensationContext, signal: AbortSignal): void | Promise<void>;
 }
 
 export type AgentExecutionGuardDecision =
   | { readonly action: "allow" }
-  | { readonly action: "block"; readonly reason: string };
+  | { readonly action: "block"; readonly reason: string }
+  | { readonly action: "suspend_for_approval"; readonly reason: string };
 
 export interface AgentExecutionGuard {
   readonly priority?: number;
@@ -51,26 +77,36 @@ export interface AgentExecutionGuard {
     readonly audience: AudienceScope;
   }): AgentToolResult | void | Promise<AgentToolResult | void>;
 }
+
 export interface AgentToolAdvertisement {
   name: string;
   description: string;
   inputSchema: Readonly<Record<string, unknown>>;
 }
+
 export interface AgentContextFragment {
   id: string;
   version: string;
-  content: string;
+  content: AgentMessageContent;
   audience?: AudienceScope;
   maxChars?: number;
+  provenanceRefs?: {
+    readonly memoryIds?: readonly string[];
+    readonly eventIds?: readonly string[];
+    readonly toolCallIds?: readonly string[];
+  };
 }
+
 export interface AgentContextContributor {
   contribute(step: { step: number; audience: AudienceScope; signal: AbortSignal }):
     readonly AgentContextFragment[] | Promise<readonly AgentContextFragment[]>;
 }
+
 export type AgentRequestMessage =
-  | { role: AuthorityRole; content: string }
+  | { role: AuthorityRole; content: AgentMessageContent }
   | { role: "assistant"; content: string; calls: readonly AgentToolCall[] }
   | { role: "tool"; callId: string; name: string; result: AgentToolResult };
+
 export interface AgentFragmentTrace {
   id: string;
   source: string;
@@ -86,20 +122,40 @@ export interface AgentFragmentTrace {
   sentFingerprint?: string;
   messageIndex?: number;
 }
+
+export interface AgentContextProvenanceStamp {
+  readonly memoryIds: readonly string[];
+  readonly eventIds: readonly string[];
+  readonly toolCallIds: readonly string[];
+}
+
 export interface AgentStepManifest {
   /** Decisions made while projecting domain state into the request inputs. Body capture is separate. */
-  projections?: readonly { id: string; source?: string; version: string; role: string; reason: string; fingerprint?: string; budget?: number }[];
+  projections?: readonly {
+    id: string;
+    source?: string;
+    version: string;
+    role: string;
+    reason: string;
+    fingerprint?: string;
+    budget?: number;
+  }[];
   responseContract?: string;
   stepId: string;
   step: number;
   model: { id: string; generation?: number; requestedId?: string };
   contextBudgetChars?: number;
+  /** Deterministic prefix hash of invariant system/developer + tool schemas for KV-cache discipline auditing. */
+  prefixFingerprint?: string;
+  /** Automatically captured context lineage consumed by this inference step. */
+  contextProvenance?: AgentContextProvenanceStamp;
   fragments: readonly AgentFragmentTrace[];
   tools: readonly { name: string; packageId: string; generation: number; capabilityRisk?: CapabilityRisk }[];
   output?: { id: string; version: string; schema?: Readonly<Record<string, unknown>> };
   /** Hash of ordered input, history (including projected tool receipts), schemas and output contract. */
   fingerprint: string;
 }
+
 export interface PreparedAgentRequest {
   step: number;
   messages: readonly AgentRequestMessage[];
@@ -113,64 +169,420 @@ export interface PreparedAgentRequest {
   prompt: { system: string[]; developer: string[]; users: string[]; observations: { content: string }[] };
   rounds: readonly AgentRound[];
 }
+
 export type AgentModelEvent =
   | { kind: "delta"; text: string }
+  | { kind: "reasoning_delta"; text: string }
   | AgentToolCall
   | { kind: "finish" }
   | { kind: "error"; message: string; status?: number }
   | { kind: "cancelled"; reason?: string };
+
 export interface AgentModelAdapter {
-  capabilities?: { tools: boolean; structuredOutput: boolean };
+  capabilities?: {
+    tools: boolean;
+    structuredOutput: boolean;
+    vision?: boolean;
+    audio?: boolean;
+    reasoning?: boolean;
+  };
   model(request: PreparedAgentRequest): AsyncIterable<AgentModelEvent>;
 }
+
+// ---------------------------------------------------------------------------
+// Distilled `xsai` Atomic Modality Adapter Contracts (Embedding / ASR / TTS)
+// ---------------------------------------------------------------------------
+
+export interface AgentEmbeddingRequest {
+  readonly texts: readonly string[];
+  readonly dimensions?: number;
+  readonly signal: AbortSignal;
+}
+
+export interface AgentEmbeddingResult {
+  readonly vectors: readonly (readonly number[])[];
+  readonly modelId: string;
+  readonly dimensions: number;
+}
+
+export interface AgentEmbeddingAdapter {
+  readonly priority?: number;
+  readonly modelId?: string;
+  readonly dimensions?: number;
+  embed(request: AgentEmbeddingRequest): Promise<AgentEmbeddingResult>;
+}
+
+export interface AgentTranscriptionSegment {
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly text: string;
+}
+
+export interface AgentTranscriptionRequest {
+  readonly audio: Uint8Array | string;
+  readonly mimeType: string;
+  readonly language?: string;
+  readonly prompt?: string;
+  readonly signal: AbortSignal;
+}
+
+export interface AgentTranscriptionResult {
+  readonly text: string;
+  readonly language?: string;
+  readonly durationMs?: number;
+  readonly segments?: readonly AgentTranscriptionSegment[];
+  readonly modelId?: string;
+}
+
+export interface AgentTranscriptionAdapter {
+  readonly priority?: number;
+  readonly modelId?: string;
+  transcribe(request: AgentTranscriptionRequest): Promise<AgentTranscriptionResult>;
+}
+
+export interface AgentSpeechSynthesisRequest {
+  readonly text: string;
+  readonly voiceId?: string;
+  readonly format?: "mp3" | "wav" | "pcm" | "opus";
+  readonly speed?: number;
+  readonly styleTag?: string;
+  readonly signal: AbortSignal;
+}
+
+export interface AgentSpeechChunk {
+  readonly chunk: Uint8Array;
+  readonly mimeType: string;
+  readonly charOffsetEnd?: number;
+  readonly durationMs?: number;
+}
+
+export interface AgentSpeechAdapter {
+  readonly priority?: number;
+  readonly modelId?: string;
+  readonly supportedVoices?: readonly string[];
+  synthesize(request: AgentSpeechSynthesisRequest): AsyncIterable<AgentSpeechChunk>;
+}
+
+export interface AgentImageGenerationRequest {
+  readonly prompt: string;
+  readonly size?: string;
+  readonly n?: number;
+  readonly responseFormat?: "b64_json" | "url";
+  readonly signal: AbortSignal;
+}
+
+export interface AgentGeneratedImage {
+  readonly mimeType: string;
+  readonly dataOrUri: string;
+  readonly revisedPrompt?: string;
+}
+
+export interface AgentImageGenerationResult {
+  readonly images: readonly AgentGeneratedImage[];
+  readonly modelId: string;
+}
+
+export interface AgentImageGenerationAdapter {
+  readonly priority?: number;
+  readonly modelId?: string;
+  generateImage(request: AgentImageGenerationRequest): Promise<AgentImageGenerationResult>;
+}
+
+// ---------------------------------------------------------------------------
+// Context Compaction, Execution Sandboxing, HITL Checkpoints & Stream Events
+// ---------------------------------------------------------------------------
+
+export interface AgentContextCompactionInput {
+  readonly rounds: readonly AgentRound[];
+  readonly targetMaxChars: number;
+  readonly keepRecentRounds: number;
+  readonly signal: AbortSignal;
+}
+
+export interface AgentContextCompactionResult {
+  readonly summaryText: string;
+  readonly retainedRounds: readonly AgentRound[];
+  readonly compactedRoundCount: number;
+}
+
+export interface AgentContextCompactor {
+  readonly priority?: number;
+  compact(input: AgentContextCompactionInput): AgentContextCompactionResult | Promise<AgentContextCompactionResult>;
+}
+
+export interface AgentSandboxCommandSpec {
+  readonly command: string;
+  readonly args?: readonly string[];
+  readonly cwd: string;
+  readonly env?: Readonly<Record<string, string>>;
+  readonly timeoutMs?: number;
+  readonly allowNetwork?: boolean;
+}
+
+export interface AgentSandboxCommandOutcome {
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly timedOut?: boolean;
+}
+
+export interface AgentSandboxDriver {
+  readonly driverId: string;
+  readonly priority?: number;
+  executeCommand(spec: AgentSandboxCommandSpec, signal: AbortSignal): Promise<AgentSandboxCommandOutcome>;
+}
+
+export interface SuspendedStepReceiptEntry {
+  readonly call: AgentToolCall;
+  readonly canonical: AgentToolResult;
+  readonly projected: AgentToolResult;
+}
+
+export interface SuspendedTurnCheckpoint {
+  readonly checkpointId: string;
+  readonly runId: string;
+  readonly step: number;
+  readonly partialStepText: string;
+  readonly inputs: readonly AgentPromptInput[];
+  readonly rounds: readonly AgentRound[];
+  readonly projectedRounds: readonly AgentRound[];
+  readonly completedReceiptsInStep: readonly SuspendedStepReceiptEntry[];
+  readonly blockedCall: AgentToolCall;
+  readonly remainingCallsInStep: readonly AgentToolCall[];
+  readonly reason: string;
+}
+
+export type ApprovalResumeDecision =
+  | { readonly action: "approve"; readonly modifiedInput?: unknown }
+  | { readonly action: "reject"; readonly reason?: string };
+
+export type AgentStreamLifecycleEvent =
+  | { readonly kind: "turn_start"; readonly runId: string }
+  | { readonly kind: "step_start"; readonly runId: string; readonly step: number; readonly manifest: AgentStepManifest }
+  | { readonly kind: "reasoning_delta"; readonly runId: string; readonly step: number; readonly text: string }
+  | { readonly kind: "text_delta"; readonly runId: string; readonly step: number; readonly text: string }
+  | {
+      readonly kind: "tool_execution_start";
+      readonly runId: string;
+      readonly step: number;
+      readonly call: AgentToolCall;
+      readonly parallelBatchSize: number;
+    }
+  | {
+      readonly kind: "tool_execution_end";
+      readonly runId: string;
+      readonly step: number;
+      readonly call: AgentToolCall;
+      readonly status: AgentToolResult["status"];
+    }
+  | {
+      readonly kind: "artifact_offloaded";
+      readonly runId: string;
+      readonly step: number;
+      readonly callId: string;
+      readonly artifactId: string;
+      readonly byteLength: number;
+    }
+  | {
+      readonly kind: "context_compacted";
+      readonly runId: string;
+      readonly step: number;
+      readonly compactedRoundCount: number;
+    }
+  | {
+      readonly kind: "hitl_suspended";
+      readonly runId: string;
+      readonly step: number;
+      readonly checkpoint: SuspendedTurnCheckpoint;
+    }
+  | {
+      readonly kind: "turn_finish";
+      readonly runId: string;
+      readonly stopReason: "finished" | "step_limit" | "suspended_for_approval";
+    };
+
 export interface AgentToolProvider {
   tools: readonly AgentToolDefinition[];
 }
 export type AgentToolDefinitions = AgentToolProvider;
-export interface AgentSkillManual { id: string; instructions: string; allowedTools?: readonly string[] }
+export interface AgentSkillManual {
+  id: string;
+  instructions: string;
+  allowedTools?: readonly string[];
+}
 
-// Shared by the public author SDK and domain consumer without importing either implementation.
+// ---------------------------------------------------------------------------
+// 1:1 Shared Facet Contracts (Consumed by Core & Re-exported by @ai0/sdk)
+// ---------------------------------------------------------------------------
+
 export const agentModelAdapterContract = {
-  owner: "agent", name: "model_adapter", version: 1,
+  owner: "agent",
+  name: "model_adapter",
+  version: 1,
   parse(raw: unknown): AgentModelAdapter {
     const adapter = raw as AgentModelAdapter | null;
-    if (typeof adapter?.model !== "function" || (adapter.capabilities !== undefined &&
-      (typeof adapter.capabilities?.tools !== "boolean" || typeof adapter.capabilities?.structuredOutput !== "boolean"))) {
+    if (
+      typeof adapter?.model !== "function" ||
+      (adapter.capabilities !== undefined &&
+        (typeof adapter.capabilities?.tools !== "boolean" ||
+          typeof adapter.capabilities?.structuredOutput !== "boolean"))
+    ) {
       throw new TypeError("Invalid agent.model_adapter");
     }
     return adapter;
   }
 } as const;
-const isValueSchema = (value: AgentValueSchema) => value && typeof value.parse === "function" &&
-  value.jsonSchema !== null && typeof value.jsonSchema === "object" && !Array.isArray(value.jsonSchema);
+
+export const agentEmbeddingAdapterContract = {
+  owner: "agent",
+  name: "embedding_adapter",
+  version: 1,
+  parse(raw: unknown): AgentEmbeddingAdapter {
+    const adapter = raw as AgentEmbeddingAdapter | null;
+    if (!adapter || typeof adapter.embed !== "function") {
+      throw new TypeError("Invalid agent.embedding_adapter");
+    }
+    return adapter;
+  }
+} as const;
+
+export const agentTranscriptionAdapterContract = {
+  owner: "agent",
+  name: "transcription_adapter",
+  version: 1,
+  parse(raw: unknown): AgentTranscriptionAdapter {
+    const adapter = raw as AgentTranscriptionAdapter | null;
+    if (!adapter || typeof adapter.transcribe !== "function") {
+      throw new TypeError("Invalid agent.transcription_adapter");
+    }
+    return adapter;
+  }
+} as const;
+
+export const agentSpeechAdapterContract = {
+  owner: "agent",
+  name: "speech_adapter",
+  version: 1,
+  parse(raw: unknown): AgentSpeechAdapter {
+    const adapter = raw as AgentSpeechAdapter | null;
+    if (!adapter || typeof adapter.synthesize !== "function") {
+      throw new TypeError("Invalid agent.speech_adapter");
+    }
+    return adapter;
+  }
+} as const;
+
+export const agentImageGenerationAdapterContract = {
+  owner: "agent",
+  name: "image_generation_adapter",
+  version: 1,
+  parse(raw: unknown): AgentImageGenerationAdapter {
+    const adapter = raw as AgentImageGenerationAdapter | null;
+    if (!adapter || typeof adapter.generateImage !== "function") {
+      throw new TypeError("Invalid agent.image_generation_adapter");
+    }
+    return adapter;
+  }
+} as const;
+
+export const agentContextCompactorContract = {
+  owner: "agent",
+  name: "context_compactor",
+  version: 1,
+  parse(raw: unknown): AgentContextCompactor {
+    const compactor = raw as AgentContextCompactor | null;
+    if (
+      !compactor ||
+      typeof compactor.compact !== "function" ||
+      (compactor.priority !== undefined && !Number.isFinite(compactor.priority))
+    ) {
+      throw new TypeError("Invalid agent.context_compactor");
+    }
+    return compactor;
+  }
+} as const;
+
+export const agentSandboxDriverContract = {
+  owner: "agent",
+  name: "sandbox_driver",
+  version: 1,
+  parse(raw: unknown): AgentSandboxDriver {
+    const driver = raw as AgentSandboxDriver | null;
+    if (
+      !driver ||
+      typeof driver.driverId !== "string" ||
+      !driver.driverId.trim() ||
+      typeof driver.executeCommand !== "function" ||
+      (driver.priority !== undefined && !Number.isFinite(driver.priority))
+    ) {
+      throw new TypeError("Invalid agent.sandbox_driver");
+    }
+    return driver;
+  }
+} as const;
+
+const isValueSchema = (value: AgentValueSchema) =>
+  value &&
+  typeof value.parse === "function" &&
+  value.jsonSchema !== null &&
+  typeof value.jsonSchema === "object" &&
+  !Array.isArray(value.jsonSchema);
+
 export const agentToolProviderContract = {
-  owner: "agent", name: "tool_provider", version: 1,
+  owner: "agent",
+  name: "tool_provider",
+  version: 1,
   parse(raw: unknown): AgentToolProvider {
     const provider = raw as AgentToolProvider | null;
-    if (!Array.isArray(provider?.tools) || !provider.tools.every(tool => tool && typeof tool.name === "string" &&
-      tool.name.length > 0 && typeof tool.description === "string" && typeof tool.execute === "function" &&
-      (tool.capabilityRisk === undefined || CapabilityRiskSchema.safeParse(tool.capabilityRisk).success) &&
-      (tool.resultTaint === undefined || TaintLevelSchema.safeParse(tool.resultTaint).success) &&
-      isValueSchema(tool.inputSchema) && isValueSchema(tool.resultSchema) && typeof tool.project === "function")) {
+    if (
+      !Array.isArray(provider?.tools) ||
+      !provider.tools.every(
+        (tool) =>
+          tool &&
+          typeof tool.name === "string" &&
+          tool.name.length > 0 &&
+          typeof tool.description === "string" &&
+          typeof tool.execute === "function" &&
+          (tool.capabilityRisk === undefined || CapabilityRiskSchema.safeParse(tool.capabilityRisk).success) &&
+          (tool.resultTaint === undefined || TaintLevelSchema.safeParse(tool.resultTaint).success) &&
+          (tool.concurrencySafe === undefined || typeof tool.concurrencySafe === "boolean") &&
+          (tool.requiresApproval === undefined || typeof tool.requiresApproval === "boolean") &&
+          (tool.compensate === undefined || typeof tool.compensate === "function") &&
+          isValueSchema(tool.inputSchema) &&
+          isValueSchema(tool.resultSchema) &&
+          typeof tool.project === "function"
+      )
+    ) {
       throw new TypeError("Invalid agent.tool_provider");
     }
     return provider;
   }
 } as const;
+
 export const agentContextContributorContract = {
-  owner: "agent", name: "context_contributor", version: 1,
+  owner: "agent",
+  name: "context_contributor",
+  version: 1,
   parse(raw: unknown): AgentContextContributor {
     const contributor = raw as AgentContextContributor | null;
     if (typeof contributor?.contribute !== "function") throw new TypeError("Invalid agent.context_contributor");
     return contributor;
   }
 } as const;
+
 export const agentSkillManualContract = {
-  owner: "agent", name: "skill_manual", version: 1,
+  owner: "agent",
+  name: "skill_manual",
+  version: 1,
   parse(raw: unknown): AgentSkillManual {
     const skill = raw as AgentSkillManual | null;
-    if (typeof skill?.id !== "string" || !skill.id || typeof skill.instructions !== "string" ||
-      (skill.allowedTools !== undefined && (!Array.isArray(skill.allowedTools) || !skill.allowedTools.every(name => typeof name === "string")))) {
+    if (
+      typeof skill?.id !== "string" ||
+      !skill.id ||
+      typeof skill.instructions !== "string" ||
+      (skill.allowedTools !== undefined &&
+        (!Array.isArray(skill.allowedTools) || !skill.allowedTools.every((name) => typeof name === "string")))
+    ) {
       throw new TypeError("Invalid agent.skill_manual");
     }
     return skill;

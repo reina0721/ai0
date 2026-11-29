@@ -5,7 +5,7 @@ import type { ReadOnlyCognitiveSnapshot } from "./cognitive-coordinator.js";
 export type BlackboardSlotId =
   | "slot.tier0_safety_invariants"
   | "slot.tier1_working_turn"
-  | "slot.tier1_homeostasis_affect"
+  | "slot.tier1_continuous_states"
   | "slot.tier1_memory_projection"
   | "slot.tier1_commitments_tasks"
   | "slot.tier2_narrative_self"
@@ -69,7 +69,7 @@ export interface CompiledBlackboard {
   total_tokens: number;
   max_total_tokens: number;
   social_mask_active: boolean;
-  effective_mood_valence: number;
+  effective_continuous_states: Readonly<Record<string, number>>;
   slots: CompiledBlackboardSlot[];
   compiled_prompt_text: string;
 }
@@ -87,7 +87,7 @@ interface SnapshotShape {
 const SLOT_ORDER: readonly BlackboardSlotId[] = [
   "slot.tier0_safety_invariants",
   "slot.tier1_working_turn",
-  "slot.tier1_homeostasis_affect",
+  "slot.tier1_continuous_states",
   "slot.tier1_memory_projection",
   "slot.tier1_commitments_tasks",
   "slot.tier2_narrative_self",
@@ -97,7 +97,7 @@ const SLOT_ORDER: readonly BlackboardSlotId[] = [
 const DEFAULT_BUDGET: Record<BlackboardSlotId, number> = {
   "slot.tier0_safety_invariants": 420,
   "slot.tier1_working_turn": 520,
-  "slot.tier1_homeostasis_affect": 220,
+  "slot.tier1_continuous_states": 220,
   "slot.tier1_memory_projection": 360,
   "slot.tier1_commitments_tasks": 280,
   "slot.tier2_narrative_self": 300,
@@ -164,9 +164,8 @@ export class BlackboardCompiler {
     const root = snapshot as unknown as SnapshotShape;
     const state = root.domains ?? root.state ?? root;
     const continuous = state.D2_CONTINUOUS_STATES?.values ?? {};
-    const valence = continuous.instant_valence ?? 0;
     const socialMask = audienceScope !== "only_owner";
-    const effectiveValence = socialMask ? 0 : valence;
+    const effectiveContinuous: Readonly<Record<string, number>> = socialMask ? {} : { ...continuous };
     const events = await this.storage.listEvents({ from_ts_ms: rangeStart, to_ts_ms: now });
     const didBackgroundWork = events.some((event) => {
       const ts = event.virtual_ts_ms ?? event.created_virtual_ts ?? event.created_at_ts_ms;
@@ -180,7 +179,7 @@ export class BlackboardCompiler {
     const content: Record<BlackboardSlotId, string> = {
       "slot.tier0_safety_invariants": policy.tier0_safety_invariants,
       "slot.tier1_working_turn": socialMask ? "" : textOf(state.D1_WORKING_TURN),
-      "slot.tier1_homeostasis_affect": socialMask || !Object.keys(continuous).length ? "" : textOf(continuous),
+      "slot.tier1_continuous_states": socialMask || !Object.keys(continuous).length ? "" : textOf(continuous),
       "slot.tier1_memory_projection": policy.memory_projection_text ?? (socialMask ? "" : textOf(state.D3_MEMORY_PROJECTION)),
       "slot.tier1_commitments_tasks": socialMask ? "" : textOf(state.D4_COMMITMENTS_TASKS),
       "slot.tier2_narrative_self": policy.narrative_self_text ?? (socialMask ? "" : textOf(state.D5_IDENTITY_NARRATIVE)),
@@ -250,7 +249,7 @@ export class BlackboardCompiler {
       total_tokens: slots.reduce((sum, slot) => sum + slot.tokens, 0),
       max_total_tokens: effectiveMax,
       social_mask_active: socialMask,
-      effective_mood_valence: effectiveValence,
+      effective_continuous_states: effectiveContinuous,
       slots,
       compiled_prompt_text: slots
         .filter((slot) => slot.content.length > 0)

@@ -15,7 +15,7 @@ if (buildDir && !existsSync(join(buildDir, "index.html"))) {
   throw new Error(`Console production build is missing index.html: ${buildDir}`);
 }
 const scratch = mkdtempSync(join(tmpdir(), "ai0-playwright-"));
-const soulDir = process.env.AI0_TEST_SOUL_DIR ? resolve(process.env.AI0_TEST_SOUL_DIR) : join(scratch, "test.soul");
+const instanceDir = process.env.AI0_TEST_INSTANCE_DIR ? resolve(process.env.AI0_TEST_INSTANCE_DIR) : join(scratch, "test.agent");
 const processes = [
   spawn(process.execPath, ["--conditions=development", "--import", "tsx", "apps/daemon/src/cli.ts",
     "--port", buildDir ? consolePort : daemonPort], {
@@ -24,8 +24,8 @@ const processes = [
       ...process.env,
       AI0_PLUGINS_DIR: [createCompositionFixtures(scratch), process.env.AI0_PLUGINS_DIR].filter(Boolean).join(delimiter),
       AI0_USER_PLUGINS_DIR: join(scratch, "user-plugins"),
-      AI0_SOUL_DIR: soulDir,
-      AI0_SOULS_ROOT: dirname(soulDir),
+      AI0_INSTANCE_DIR: instanceDir,
+      AI0_AGENTS_ROOT: dirname(instanceDir),
       AI0_TEST_DETERMINISTIC_MODEL: "1",
       AI0_OWNER_TOKEN: randomUUID(),
       AI0_HOST: "127.0.0.1",

@@ -6,7 +6,7 @@ import {
   CONSOLE_PRIMARY_DOMAINS,
   CONSOLE_ROUTES_30,
   DirtyRouteGuard,
-  CONSOLE_SOUL_THEMES,
+  CONSOLE_ACCENT_THEMES,
   SOUVEREIGNTY_LOCKED_COLORS,
   RippleButton,
   loadConsoleThemeCss,
@@ -30,7 +30,7 @@ describe("ai0 compact Material console", () => {
 
   it("verifies tonal surfaces, soul themes, locked sovereignty colors, compact controls and accessible button states", () => {
     const css = loadConsoleThemeCss();
-    expect(CONSOLE_SOUL_THEMES).toEqual(["sakura-pink", "astral-blue", "cyber-emerald"]);
+    expect(CONSOLE_ACCENT_THEMES).toEqual(["sakura-pink", "astral-blue", "cyber-emerald"]);
     expect(SOUVEREIGNTY_LOCKED_COLORS.liveEmerald).toBe("#10B981");
     expect(SOUVEREIGNTY_LOCKED_COLORS.sandboxAmber).toBe("#F59E0B");
     expect(SOUVEREIGNTY_LOCKED_COLORS.sandboxViolet).toBe("#8B5CF6");
@@ -81,7 +81,7 @@ describe("ai0 compact Material console", () => {
     // Without a plugin snapshot even old bookmarks must resolve to the unavailable page.
     const webchatDoc = renderConsoleDocumentHtml({
       pathname: "/channels/stage/builtin.webchat",
-      soulTheme: "sakura-pink",
+      accentTheme: "sakura-pink",
       mode: "live",
       inspectorMode: "trace"
     });
@@ -90,11 +90,11 @@ describe("ai0 compact Material console", () => {
 
     const sandboxDoc = renderConsoleDocumentHtml({
       pathname: "/sandbox/lab",
-      soulTheme: "astral-blue",
+      accentTheme: "astral-blue",
       mode: "sandbox",
       inspectorMode: "sandbox-diff"
     });
     expect(sandboxDoc).toContain("data-sovereignty-mode=\"sandbox\"");
-    expect(sandboxDoc).toContain("data-soul-theme=\"astral-blue\"");
+    expect(sandboxDoc).toContain("data-accent-theme=\"astral-blue\"");
   });
 });

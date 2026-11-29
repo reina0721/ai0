@@ -7,7 +7,7 @@ import {
   prepareKnowledgeLibrary,
   PROVIDER_VENDOR_TEMPLATES,
   readHostInfrastructureConfig,
-  readSoulProfileConfig,
+  readInstanceProfileConfig,
   resolveEffectiveSourceApiKeys,
   saveIndexedDocument,
   type CoordinatorStorageMutator,
@@ -15,7 +15,7 @@ import {
 } from "@ai0/storage";
 
 export interface KnowledgeRuntime {
-  soulDir: string;
+  instanceDir: string;
   hostDir: string;
 }
 export const presetCollections: Record<string, string> = {
@@ -242,7 +242,7 @@ export async function importKnowledge(
     return { id: String(same.id), chunksCreated: 0, reused: true };
   if (same && same.id !== match?.id) throw Error("库内已有相同内容的文档");
   const pages = await readKnowledgePages(original, format);
-  const config = readSoulProfileConfig(runtime.soulDir).capabilities.knowledge;
+  const config = readInstanceProfileConfig(runtime.instanceDir).capabilities.knowledge;
   const slices = splitPages(pages, format === "pdf", config.chunkSize, config.chunkOverlap);
   if (!slices.length)
     throw Error(format === "pdf" ? "未提取到文字，请选择带文字层的 PDF" : "文档没有可索引文字");
@@ -303,7 +303,7 @@ export async function searchKnowledge(
   signal?: AbortSignal,
   currentAllowed?: () => string[]
 ): Promise<KnowledgeSearch> {
-  const config = readSoulProfileConfig(runtime.soulDir).capabilities.knowledge;
+  const config = readInstanceProfileConfig(runtime.instanceDir).capabilities.knowledge;
   const stages: string[] = [],
     warnings: string[] = [];
   const empty = { results: [], stages, warnings, honestForgetTriggered: true };

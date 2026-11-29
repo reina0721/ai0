@@ -11,8 +11,8 @@ import {
   type ExtensionsStateJson
 } from "@ai0/protocol";
 
-export function getExtensionsStateFilePath(soulDirPath: string): string {
-  return join(resolve(soulDirPath), "config", "extensions_state.json");
+export function getExtensionsStateFilePath(instanceDirPath: string): string {
+  return join(resolve(instanceDirPath), "config", "extensions_state.json");
 }
 
 function atomicWriteJson(filePath: string, payload: unknown): void {
@@ -26,8 +26,8 @@ function atomicWriteJson(filePath: string, payload: unknown): void {
   }
 }
 
-export function readExtensionsState(soulDirPath: string): ExtensionsStateJson {
-  const filePath = getExtensionsStateFilePath(soulDirPath);
+export function readExtensionsState(instanceDirPath: string): ExtensionsStateJson {
+  const filePath = getExtensionsStateFilePath(instanceDirPath);
   if (!existsSync(filePath)) {
     return { schema_version: "1.0.0", extensions: {} };
   }
@@ -56,12 +56,12 @@ const DEFAULT_EXTENSION_PERMISSIONS: ExtensionPermissions = {
 };
 
 export function writeExtensionRuntimeConfig(
-  soulDirPath: string,
+  instanceDirPath: string,
   extensionId: string,
   configValues: Record<string, unknown>,
   enabledOrMeta?: boolean | WriteExtensionRuntimeConfigMeta
 ): ExtensionsStateJson {
-  const state = readExtensionsState(soulDirPath);
+  const state = readExtensionsState(instanceDirPath);
   const existing = state.extensions[extensionId];
   const meta: WriteExtensionRuntimeConfigMeta =
     typeof enabledOrMeta === "boolean" ? { enabled: enabledOrMeta } : (enabledOrMeta ?? {});
@@ -88,15 +88,15 @@ export function writeExtensionRuntimeConfig(
       [extensionId]: entry
     }
   });
-  atomicWriteJson(getExtensionsStateFilePath(soulDirPath), next);
+  atomicWriteJson(getExtensionsStateFilePath(instanceDirPath), next);
   return next;
 }
 
 export function deleteExtensionRuntimeState(
-  soulDirPath: string,
+  instanceDirPath: string,
   extensionId: string
 ): ExtensionsStateJson {
-  const state = readExtensionsState(soulDirPath);
+  const state = readExtensionsState(instanceDirPath);
   if (!(extensionId in state.extensions)) return state;
   const nextExtensions = { ...state.extensions };
   delete nextExtensions[extensionId];
@@ -104,6 +104,6 @@ export function deleteExtensionRuntimeState(
     schema_version: "1.0.0",
     extensions: nextExtensions
   });
-  atomicWriteJson(getExtensionsStateFilePath(soulDirPath), next);
+  atomicWriteJson(getExtensionsStateFilePath(instanceDirPath), next);
   return next;
 }

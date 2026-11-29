@@ -1,13 +1,15 @@
 import { allowedCollections, mountedCollectionIds, profileMounts, searchKnowledge } from "./knowledge-service.js";
 import { countDeliveredSources, listKnowledgeCollections, turnKnowledgeSources } from "@ai0/storage";
 import {
-  agentSkillManualFacet,
   cognitionAttentionArbitratorFacet,
+  cognitionContextContributorFacet,
   cognitionStateDynamicsFacet,
   ExtensionComposition,
-  ExtensionCoreHost
+  ExtensionCoreHost,
+  perceptionFilterFacet,
+  sortFacetsByPriority
 } from "@ai0/sdk";
-import { createIntrinsicAgentTools, IntrinsicToolsHostOverlay } from "@ai0/agent-runtime";
+import { createUniversalAgent, type ComposedAgentRuntime } from "@ai0/agent-runtime";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,40 +18,60 @@ import { fileURLToPath } from "node:url";
 
 import type { ConsoleLiveSnapshot } from "@ai0/console-webui";
 import {
-  PrivilegedAdminServer,
   ChannelProtocolGateway,
+  DuplexPeerBus,
+  PrivilegedAdminServer,
   type AdminTelemetryFrame,
   type AdminTelemetryTrack
 } from "@ai0/gateway";
-import {
-  InteractionOpportunityPool
-} from "@ai0/expression-core";
-import {
-  SensoryCoverageBucketManager,
-  type HypothesisRevisionPolicy
-} from "@ai0/perception-core";
+import { InteractionOpportunityPool, PendingExpressionDelivery } from "@ai0/expression-core";
 import {
   AuthoritativeStateCoordinator,
-  BlackboardCompiler,
   buildRegionBindingsFromProfile,
-  ContinuousStateMetaEngine,
-  evaluateCrisisGuard,
-  MetabolicRegionRouter as BrainRegionRouter,
+  ComputeQoSRouter,
   resolveSessionProfile,
-  ThreeDimensionalPolicyEngine,
-  toBrainRouterConfig,
+  selectReadableSnapshot,
+  SleepConsolidationWorker,
+  toComputeRouterConfig,
   VirtualClock,
-  W2AgencyTaskWorker,
-  W3SleepReflectionWorker,
   type CoordinatorDecisionTrace as KernelTurnTrace,
   type CoordinatorStorageMutator as KernelCoordinatorStorageMutator,
+  type DynamicBlackboardSlotInput,
   type KernelReadOnlyStorageView,
   type ReadOnlyCognitiveSnapshot,
+  type SessionBranchRecord,
+  type SessionCheckpointNode,
+  type SessionGraphStoragePort,
   type TargetInstance
 } from "@ai0/cognition-core";
-import { AgentCoreRuntime, ModelRequestJournal, UpstreamModelClient, getEffectiveModelContextWindow, registeredModelTransport, tracePreparedRequest,
-  ProviderNotConfiguredError, type AgentBindings, type AgentOptions, type LlmProviderConfig } from "@ai0/agent-core";
-import type { AudienceScope, DeploymentReadinessReport, HostInfrastructureConfig, ModelSlotBinding, SensorModality, VenueType } from "@ai0/protocol";
+import {
+  getEffectiveModelContextWindow,
+  ModelRequestJournal,
+  ProviderNotConfiguredError,
+  tracePreparedRequest,
+  UpstreamModelClient,
+  type AgentBindings,
+  type AgentOptions,
+  type ExecutionIdempotencyStorePort,
+  type LlmProviderConfig,
+  type StepJournalEntry,
+  type StepJournalPort
+} from "@ai0/agent-core";
+import {
+  ExpressionEnvelopeSchema,
+  type AgentToolResult,
+  type ApprovalResumeDecision,
+  type AudienceScope,
+  type ChannelRunStage,
+  type CommunicativeIntentEnvelope,
+  type DeploymentReadinessReport,
+  type HostInfrastructureConfig,
+  type ModelSlotBinding,
+  type PolicyGateVerdict,
+  type SensorModality,
+  type SuspendedTurnCheckpoint,
+  type VenueType
+} from "@ai0/protocol";
 import {
   compileStudioPrompt,
   CoordinatorStorageMutator,
@@ -59,37 +81,33 @@ import {
   getModelCatalogEntry,
   HardForgetEngine,
   HybridMemoryRetriever,
+  initializeInstanceDirectory,
+  InstanceArchiveManager,
+  isTaskExecutionApproved,
   listAgentSkills,
+  listHostBlueprints,
   listHostCharacterCards,
+  readConsoleStudioConfig,
   readExtensionsState,
   readHostInfrastructureConfig,
   readHostOwnerClaim,
-  readSoulProfileConfig,
-  writeSoulProfileConfig,
+  readInstanceArchiveConfig,
+  readInstanceProfileConfig,
   resolveEffectiveSourceApiKeys,
-  resolveHostInfrastructureDir,
   resolveHostDefaultChatBinding,
+  resolveHostInfrastructureDir,
+  resolveInstanceTurnModelBinding,
   resolveRolePreset,
-  resolveSoulTurnModelBinding,
-  SoulArchiveManager,
-  initializeSoulDirectory,
-  readConsoleStudioConfig,
-  isTaskExecutionApproved,
-  readSoulArchiveConfig,
-  writeExtensionRuntimeConfig
+  writeExtensionRuntimeConfig,
+  writeInstanceProfileConfig,
+  type InstanceConsoleStudioConfig
 } from "@ai0/storage";
+import type { ArchivedDynamicContractRecord, ContractArchiveLedgerPort } from "@ai0/extension-core";
 import { renderEmbodiedPresentation } from "./embodied-presentation.js";
+import { decodeLorebookSimulation } from "./asset-bundler.js";
+import { projectTurnTrace } from "./trace-projector.js";
 import {
-  createW1DialogueProfile,
-  UniversalLlmProviderClient,
-  W1FastDialogueWorker,
-  W4MultimodalAnalyzerWorker,
-  type KernelMemoryRetriever,
-  type W1AsyncTurnOptions
-} from "./turn-coordinator.js";
-
-import {
-  buildHomeostasisSamples,
+  buildContinuousStateSamples,
   createRealAdminHandlers,
   readRedactionLedgerCount,
   type DaemonHandlerContext,
@@ -97,20 +115,26 @@ import {
 } from "./admin-handlers.js";
 import {
   buildConversationsList,
-  discoverSoulDirectories,
-  listAvailableSoulInstances,
+  discoverInstanceDirectories,
+  listAvailableAgentInstances,
   readVaultProviderKey
 } from "./studio-service.js";
-import { mountKnowledgeTaskExecutor, mountSoulMemoryProvider } from "./task-executors.js";
-import { channelInference, selectResponseContract, ChannelRequestPreview } from "./channel-inference.js";
-import type { SoulConsoleStudioConfig } from "@ai0/storage";
+import { mountInstanceMemoryProvider, mountKnowledgeTaskExecutor } from "./task-executors.js";
+import {
+  channelInference,
+  ChannelRequestPreview,
+  planDialogueWindow,
+  selectResponseContract,
+  type DialogueSynthesisInput,
+  type PromptSourcePart
+} from "./channel-inference.js";
 import { RuntimePluginLoader, type InstallExternalPluginInput } from "./plugin-loader.js";
 
 export { ProviderNotConfiguredError };
 
 export interface DefaultDaemonOptions {
-  soulDir?: string;
-  soulsRoot?: string;
+  instanceDir?: string;
+  instancesRoot?: string;
   ownerMasterToken?: string;
   targetInstance?: string;
   allowDeterministicSandbox?: boolean;
@@ -122,19 +146,21 @@ export interface DefaultDaemonOptions {
   userPluginsDir?: string;
 }
 
-export class SoulNotAwakenedError extends Error {
-  readonly code = "SOUL_NOT_AWAKENED";
+export class InstanceNotAwakenedError extends Error {
+  readonly code = "INSTANCE_NOT_AWAKENED";
   constructor() {
-    super("No .soul archive has been awakened yet.");
-    this.name = "SoulNotAwakenedError";
+    super("No .agent instance has been instantiated or selected yet.");
+    this.name = "InstanceNotAwakenedError";
   }
 }
 
-export interface DaemonWorkers {
-  w1: W1FastDialogueWorker;
-  w2: W2AgencyTaskWorker;
-  w3: W3SleepReflectionWorker;
-  w4: W4MultimodalAnalyzerWorker;
+export interface ChannelTurnExecutionOptions {
+  eventId?: string;
+  signal?: AbortSignal;
+  onStage?: (stage: ChannelRunStage) => void;
+  onReasoning?: (delta: string | null) => void;
+  deferDeliveryReceipt?: boolean;
+  preview?: InstanceConsoleStudioConfig;
 }
 
 function targetInstanceOf(value = "live"): TargetInstance {
@@ -155,7 +181,13 @@ function createCoordinatorStorage(
     },
     latestStateRevision() {
       const db = getStorage().sqlite;
-      return Number(db.prepare("SELECT MAX(rev) AS n FROM (SELECT MAX(state_rev_after) AS rev FROM event_log UNION ALL SELECT MAX(state_rev) FROM cognitive_state_checkpoints)").get()?.n ?? 0);
+      return Number(
+        db
+          .prepare(
+            "SELECT MAX(rev) AS n FROM (SELECT MAX(state_rev_after) AS rev FROM event_log UNION ALL SELECT MAX(state_rev) FROM cognitive_state_checkpoints)"
+          )
+          .get()?.n ?? 0
+      );
     },
     loadCoordinatorState() {
       const cp = getStorage().getLatestCheckpoint();
@@ -185,24 +217,39 @@ function createCoordinatorStorage(
       const firsthand = proposal.epistemic_type === "observed_firsthand";
       const id = (firsthand ? "mem_consolidated_" : "mem_reported_") + event.event_id;
       if (getStorage().sqlite.prepare("SELECT 1 FROM memories WHERE memory_id=?").get(id)) return;
-      getStorage().insertMemoryWithLineage({
-        memory_id: id, memory_tier: "episodic_experience", epistemic_type: firsthand ? "observed_firsthand" : "reported_hearsay",
-        attributed_principal: event.principal_id, visibility_scope: event.audience_scope,
-        taint_level: firsthand && event.principal_trust === "owner_verified" ? "trusted_owner" : "untrusted_external",
-        content_text: proposal.content_text, created_virtual_ts: event.virtual_ts_ms,
-        last_recalled_ts: event.virtual_ts_ms, valid_from_virtual_ts: event.virtual_ts_ms, created_at_rev: event.state_rev_after
-      }, proposal.source_event_ids.map(parent_id => ({ parent_type: "event", parent_id, relation_type: "derived_from" })));
+      getStorage().insertMemoryWithLineage(
+        {
+          memory_id: id,
+          memory_tier: "episodic_experience",
+          epistemic_type: firsthand ? "observed_firsthand" : "reported_hearsay",
+          attributed_principal: event.principal_id,
+          visibility_scope: event.audience_scope,
+          taint_level: firsthand && event.principal_trust === "owner_verified" ? "trusted_owner" : "untrusted_external",
+          content_text: proposal.content_text,
+          created_virtual_ts: event.virtual_ts_ms,
+          last_recalled_ts: event.virtual_ts_ms,
+          valid_from_virtual_ts: event.virtual_ts_ms,
+          created_at_rev: event.state_rev_after
+        },
+        proposal.source_event_ids.map((parent_id) => ({
+          parent_type: "event",
+          parent_id,
+          relation_type: "derived_from"
+        }))
+      );
     },
     getEventById(eventId) {
       const event = getStorage().getEventById(eventId);
-      return event && {
-        event_id: event.event_id,
-        redacted_at_ts_ms: event.redacted_at_ts_ms,
-        principal_trust: event.principal_trust,
-        event_type: event.event_category,
-        virtual_ts_ms: event.virtual_ts_ms,
-        payload: { summary_text: event.summary_text }
-      };
+      return (
+        event && {
+          event_id: event.event_id,
+          redacted_at_ts_ms: event.redacted_at_ts_ms,
+          principal_trust: event.principal_trust,
+          event_type: event.event_category,
+          virtual_ts_ms: event.virtual_ts_ms,
+          payload: { summary_text: event.summary_text }
+        }
+      );
     },
     saveTurnDecisionTrace(trace) {
       traces.push(trace);
@@ -211,12 +258,19 @@ function createCoordinatorStorage(
 }
 
 function createReadOnlyView(getStorage: () => CoordinatorStorageMutator): KernelReadOnlyStorageView {
-  const record = (value: object): Readonly<Record<string, unknown>> =>
-    Object.fromEntries(Object.entries(value));
+  const record = (value: object): Readonly<Record<string, unknown>> => Object.fromEntries(Object.entries(value));
   return {
-    listEvents: query => query?.archived === false
-      ? getStorage().sqlite.prepare("SELECT e.* FROM event_log e WHERE event_category='perception_committed' AND redacted_at_ts_ms IS NULL AND NOT EXISTS (SELECT 1 FROM memories WHERE memory_id='mem_consolidated_' || e.event_id) ORDER BY event_seq").all()
-      : getStorage().listEvents().filter(event => event.redacted_at_ts_ms === null).map(record),
+    listEvents: (query) =>
+      query?.archived === false
+        ? getStorage()
+            .sqlite.prepare(
+              "SELECT e.* FROM event_log e WHERE event_category='perception_committed' AND redacted_at_ts_ms IS NULL AND NOT EXISTS (SELECT 1 FROM memories WHERE memory_id='mem_consolidated_' || e.event_id) ORDER BY event_seq"
+            )
+            .all()
+        : getStorage()
+            .listEvents()
+            .filter((event) => event.redacted_at_ts_ms === null)
+            .map(record),
     getEventById: (eventId) => {
       const event = getStorage().getEventById(eventId);
       return event ? record(event) : undefined;
@@ -224,146 +278,351 @@ function createReadOnlyView(getStorage: () => CoordinatorStorageMutator): Kernel
   };
 }
 
-function createKernelRetriever(
-  getRetriever: () => HybridMemoryRetriever,
-  storage: () => CoordinatorStorageMutator,
+function createContractArchiveLedger(
+  getStorage: () => CoordinatorStorageMutator,
   clock: VirtualClock
-): KernelMemoryRetriever {
+): ContractArchiveLedgerPort {
+  const rowToRecord = (
+    row: NonNullable<ReturnType<CoordinatorStorageMutator["getArchivedDynamicContractRecord"]>>
+  ): ArchivedDynamicContractRecord => {
+    const dotIdx = row.contract_id.lastIndexOf(".");
+    const namespace = dotIdx > 0 ? row.contract_id.slice(0, dotIdx) : "default";
+    const name = dotIdx > 0 ? row.contract_id.slice(dotIdx + 1) : row.contract_id;
+    const jsonSchema = JSON.parse(row.json_schema) as Record<string, unknown>;
+    return {
+      id: row.contract_key,
+      kind: row.plane as ArchivedDynamicContractRecord["kind"],
+      namespace,
+      name,
+      version: row.version,
+      tier: "emergent_custom",
+      ...(row.description ? { description: row.description } : {}),
+      jsonSchema,
+      schemaFingerprint: createHash("sha256").update(row.json_schema).digest("hex").slice(0, 16),
+      originPackageId: row.origin_package_id
+    };
+  };
   return {
-    retrieve(query, _snapshot, _storage, context) {
-      const result = getRetriever().retrieve({
-        query_text: query,
-        audience_scope: context?.audience_scope ?? "only_owner",
-        principal_trust: context?.principal ?? "owner_verified",
-        current_virtual_ts: clock.nowMs()
+    saveContract(record: ArchivedDynamicContractRecord) {
+      getStorage().archiveDynamicContractRecord({
+        contract_key: record.id,
+        plane: record.kind,
+        contract_id: `${record.namespace}.${record.name}`,
+        version: record.version,
+        origin_package_id: record.originPackageId,
+        description: record.description ?? null,
+        json_schema: JSON.stringify(record.jsonSchema),
+        archived_at_ms: clock.nowMs()
       });
-      return {
-        sql_audience_filter_enforced: result.sql_audience_filter_enforced,
-        recalled_memories: result.recalled_memories.map((memory) => ({
-          memory_id: memory.memory_id,
-          memory_tier: memory.memory_tier,
-          epistemic_type: memory.epistemic_type,
-          visibility_scope: memory.visibility_scope,
-          taint_level: memory.taint_level,
-          score: memory.score,
-          content_text: memory.content_text,
-          source_event_ids: storage().getMemoryLineage(memory.memory_id).filter(edge => edge.child_memory_id === memory.memory_id && edge.parent_type === "event").map(edge => edge.parent_id)
-        }))
-      };
+    },
+    getArchivedContract(id) {
+      const row = getStorage().getArchivedDynamicContractRecord(id);
+      return row ? rowToRecord(row) : undefined;
+    },
+    listArchivedContracts(kind) {
+      const all = getStorage().listArchivedDynamicContractRecords().map(rowToRecord);
+      return kind ? all.filter((item) => item.kind === kind) : all;
     }
   };
 }
 
-function resolveProviderConfig(infrastructure: HostInfrastructureConfig, routedBinding: ModelSlotBinding | undefined,
-  hostDir: string, soulDir?: string, sessionId?: string): LlmProviderConfig | undefined {
-  const matchedModel = routedBinding && (
-    (routedBinding.modelInstanceId
+function createSessionGraphStorage(getStorage: () => CoordinatorStorageMutator): SessionGraphStoragePort {
+  return {
+    saveSession(session: SessionBranchRecord) {
+      getStorage().saveSessionRecord({
+        session_id: session.sessionId,
+        title: session.title,
+        channel_id: session.channelId,
+        audience_scope: session.audienceScope,
+        parent_session_id: session.parentSessionId,
+        forked_from_checkpoint: session.forkedFromCheckpointId,
+        head_checkpoint_id: session.headCheckpointId,
+        created_at_ms: session.createdAtMs,
+        updated_at_ms: session.updatedAtMs,
+        status: session.status,
+        preempted_goals_json: JSON.stringify(session.preemptedGoalStack)
+      });
+    },
+    getSession(sessionId: string) {
+      const row = getStorage().getSessionRecord(sessionId);
+      if (!row) return undefined;
+      return {
+        sessionId: row.session_id,
+        title: row.title,
+        channelId: row.channel_id,
+        audienceScope: row.audience_scope,
+        parentSessionId: row.parent_session_id ?? null,
+        forkedFromCheckpointId: row.forked_from_checkpoint ?? null,
+        headCheckpointId: row.head_checkpoint_id ?? null,
+        createdAtMs: row.created_at_ms,
+        updatedAtMs: row.updated_at_ms,
+        status: row.status,
+        preemptedGoalStack: JSON.parse(row.preempted_goals_json)
+      };
+    },
+    listSessions() {
+      return getStorage()
+        .listSessionRecords()
+        .map((row) => ({
+          sessionId: row.session_id,
+          title: row.title,
+          channelId: row.channel_id,
+          audienceScope: row.audience_scope,
+          parentSessionId: row.parent_session_id ?? null,
+          forkedFromCheckpointId: row.forked_from_checkpoint ?? null,
+          headCheckpointId: row.head_checkpoint_id ?? null,
+          createdAtMs: row.created_at_ms,
+          updatedAtMs: row.updated_at_ms,
+          status: row.status,
+          preemptedGoalStack: JSON.parse(row.preempted_goals_json)
+        }));
+    },
+    saveCheckpoint(node: SessionCheckpointNode) {
+      getStorage().saveSessionCheckpointRecord({
+        checkpoint_id: node.checkpointId,
+        session_id: node.sessionId,
+        parent_checkpoint_id: node.parentCheckpointId,
+        turn_index: node.turnIndex,
+        state_rev: node.stateRev,
+        created_at_ms: node.createdAtMs,
+        user_text: node.userText ?? null,
+        assistant_text: node.assistantText ?? null,
+        rounds_json: JSON.stringify(node.rounds),
+        provenance_json: JSON.stringify(node.contextProvenance ?? null),
+        taint_watermark: node.taintWatermark,
+        metadata_json: JSON.stringify(node.metadata ?? {})
+      });
+    },
+    getCheckpoint(checkpointId: string) {
+      const row = getStorage().getSessionCheckpointRecord(checkpointId);
+      if (!row) return undefined;
+      return {
+        checkpointId: row.checkpoint_id,
+        sessionId: row.session_id,
+        parentCheckpointId: row.parent_checkpoint_id ?? null,
+        turnIndex: row.turn_index,
+        stateRev: row.state_rev,
+        createdAtMs: row.created_at_ms,
+        ...(row.user_text !== null ? { userText: row.user_text } : {}),
+        ...(row.assistant_text !== null ? { assistantText: row.assistant_text } : {}),
+        rounds: JSON.parse(row.rounds_json),
+        ...(row.provenance_json ? { contextProvenance: JSON.parse(row.provenance_json) ?? undefined } : {}),
+        taintWatermark: row.taint_watermark,
+        ...(row.metadata_json ? { metadata: JSON.parse(row.metadata_json) } : {})
+      };
+    },
+    listCheckpointsForSession(sessionId: string) {
+      return getStorage()
+        .listSessionCheckpointRecords(sessionId)
+        .map((row) => ({
+          checkpointId: row.checkpoint_id,
+          sessionId: row.session_id,
+          parentCheckpointId: row.parent_checkpoint_id ?? null,
+          turnIndex: row.turn_index,
+          stateRev: row.state_rev,
+          createdAtMs: row.created_at_ms,
+          ...(row.user_text !== null ? { userText: row.user_text } : {}),
+          ...(row.assistant_text !== null ? { assistantText: row.assistant_text } : {}),
+          rounds: JSON.parse(row.rounds_json),
+          ...(row.provenance_json ? { contextProvenance: JSON.parse(row.provenance_json) ?? undefined } : {}),
+          taintWatermark: row.taint_watermark,
+          ...(row.metadata_json ? { metadata: JSON.parse(row.metadata_json) } : {})
+        }));
+    }
+  };
+}
+
+function createStepJournalStorage(
+  getStorage: () => CoordinatorStorageMutator,
+  clock: VirtualClock
+): StepJournalPort {
+  return {
+    appendStep(entry: StepJournalEntry) {
+      getStorage().appendStepJournalRecord({
+        run_id: entry.runId,
+        step_index: entry.step,
+        canonical_round_json: JSON.stringify(entry.canonicalRound),
+        projected_round_json: JSON.stringify(entry.projectedRound),
+        manifest_json: JSON.stringify(entry.manifest),
+        created_virtual_ts: clock.nowMs()
+      });
+    },
+    loadSteps(runId: string) {
+      return getStorage()
+        .listStepJournalRecords(runId)
+        .map((row) => ({
+          runId: row.run_id,
+          step: row.step_index,
+          canonicalRound: JSON.parse(row.canonical_round_json),
+          projectedRound: JSON.parse(row.projected_round_json),
+          manifest: JSON.parse(row.manifest_json)
+        }));
+    },
+    saveSuspendedCheckpoint(checkpoint) {
+      getStorage().saveSuspendedTurnCheckpointJson(
+        checkpoint.checkpointId,
+        checkpoint.runId,
+        JSON.stringify(checkpoint),
+        clock.nowMs()
+      );
+    },
+    loadSuspendedCheckpoint(checkpointId: string) {
+      const json = getStorage().getSuspendedTurnCheckpointJson(checkpointId);
+      return json ? (JSON.parse(json) as SuspendedTurnCheckpoint) : undefined;
+    },
+    deleteSuspendedCheckpoint(checkpointId: string) {
+      getStorage().deleteSuspendedTurnCheckpointJson(checkpointId);
+    }
+  };
+}
+
+function createIdempotencyStore(
+  getStorage: () => CoordinatorStorageMutator,
+  clock: VirtualClock
+): ExecutionIdempotencyStorePort {
+  return {
+    get(key) {
+      const row = getStorage().getToolExecutionIdempotency(key);
+      if (!row) return undefined;
+      return {
+        idempotencyKey: row.idempotency_key,
+        scopeId: row.scope_id,
+        stepIndex: row.recorded_at_step,
+        callOrdinal: 0,
+        toolName: row.tool_name,
+        inputHash: row.input_hash,
+        result: JSON.parse(row.result_json) as AgentToolResult,
+        recordedAtStep: row.recorded_at_step
+      };
+    },
+    set(entry) {
+      getStorage().saveToolExecutionIdempotency({
+        idempotency_key: entry.idempotencyKey,
+        scope_id: entry.scopeId,
+        tool_name: entry.toolName,
+        input_hash: entry.inputHash,
+        result_json: JSON.stringify(entry.result),
+        recorded_at_step: entry.recordedAtStep,
+        created_virtual_ts: clock.nowMs()
+      });
+    },
+    listByScope(scopeId) {
+      return getStorage()
+        .listToolExecutionIdempotencyByScope(scopeId)
+        .map((row) => ({
+          idempotencyKey: row.idempotency_key,
+          scopeId: row.scope_id,
+          stepIndex: row.recorded_at_step,
+          callOrdinal: 0,
+          toolName: row.tool_name,
+          inputHash: row.input_hash,
+          result: JSON.parse(row.result_json) as AgentToolResult,
+          recordedAtStep: row.recorded_at_step
+        }));
+    }
+  };
+}
+
+function resolveProviderConfig(
+  infrastructure: HostInfrastructureConfig,
+  routedBinding: ModelSlotBinding | undefined,
+  hostDir: string,
+  instanceDir?: string,
+  sessionId?: string
+): LlmProviderConfig | undefined {
+  const matchedModel =
+    routedBinding &&
+    ((routedBinding.modelInstanceId
       ? infrastructure.modelInstances.find((m) => m.id === routedBinding.modelInstanceId)
       : undefined) ??
-    infrastructure.modelInstances.find(
-      (m) => m.sourceId === routedBinding.providerId && m.modelId === routedBinding.modelId
-    ));
-  const routedSource = routedBinding && (
-    infrastructure.providerSources.find((s) => s.id === (matchedModel?.sourceId ?? routedBinding.providerId)) ??
-    infrastructure.providerSources.find((s) => routedBinding.providerId.startsWith(`${s.id}__`)));
+      infrastructure.modelInstances.find(
+        (m) => m.sourceId === routedBinding.providerId && m.modelId === routedBinding.modelId
+      ));
+  const routedSource =
+    routedBinding &&
+    (infrastructure.providerSources.find((s) => s.id === (matchedModel?.sourceId ?? routedBinding.providerId)) ??
+      infrastructure.providerSources.find((s) => routedBinding.providerId.startsWith(`${s.id}__`)));
   const resolvedKeys = routedSource ? resolveEffectiveSourceApiKeys(hostDir, routedSource) : [];
-  const fallbackLegacyKey = soulDir && routedSource && routedSource.apiKeys.length === 0 && resolvedKeys.length === 0
-    ? readVaultProviderKey(soulDir, routedSource.id) : undefined;
-  const effectiveApiKeys = resolvedKeys.length > 0 ? resolvedKeys : (fallbackLegacyKey ? [fallbackLegacyKey] : []);
+  const fallbackLegacyKey =
+    instanceDir && routedSource && routedSource.apiKeys.length === 0 && resolvedKeys.length === 0
+      ? readVaultProviderKey(instanceDir, routedSource.id)
+      : undefined;
+  const effectiveApiKeys = resolvedKeys.length > 0 ? resolvedKeys : fallbackLegacyKey ? [fallbackLegacyKey] : [];
   const isOllama = routedSource?.adapterType === "ollama";
   const modelId = routedBinding?.modelId || matchedModel?.modelId;
-  const settingsModel = matchedModel?.modelId === modelId ? matchedModel : infrastructure.modelInstances.find(
-    (model) => model.sourceId === routedSource?.id && model.modelId === modelId
-  );
-  const keylessEndpoint = isOllama || (routedSource?.adapterType === "custom_http" &&
-    settingsModel?.health.status === "ready" && Boolean(routedSource.baseUrl.trim()));
+  const settingsModel =
+    matchedModel?.modelId === modelId
+      ? matchedModel
+      : infrastructure.modelInstances.find((model) => model.sourceId === routedSource?.id && model.modelId === modelId);
+  const keylessEndpoint =
+    isOllama ||
+    (routedSource?.adapterType === "custom_http" &&
+      settingsModel?.health.status === "ready" &&
+      Boolean(routedSource.baseUrl.trim()));
   const discoveredModel = routedSource && modelId ? getModelCatalogEntry(routedSource, modelId, settingsModel) : undefined;
   return routedSource?.enabled && (settingsModel?.enabled ?? true) && (effectiveApiKeys.length > 0 || keylessEndpoint)
-      ? {
-          provider: routedSource.adapterType === "anthropic"
+    ? {
+        provider:
+          routedSource.adapterType === "anthropic"
             ? "anthropic"
             : isOllama
               ? "ollama"
               : "openai-compatible",
-          adapterType: routedSource.adapterType,
-          sourceId: routedSource.id,
-          baseUrl: routedSource.baseUrl,
-          apiKey: effectiveApiKeys[0],
-          apiKeys: effectiveApiKeys,
-          keyRotationStrategy: routedSource.keyRotationStrategy,
-          customHeaders: routedSource.customHeaders,
-          timeoutMs: routedSource.timeoutMs,
-          temperature: settingsModel?.defaultTemperature,
-          maxTokens: settingsModel?.defaultMaxTokens,
-          contextWindow: discoveredModel?.contextWindow ?? settingsModel?.contextWindow,
-          contextWindowOverride: settingsModel?.contextWindowOverride,
-          useCatalogContextWindow: settingsModel?.useCatalogContextWindow,
-          useCatalogMaxOutputTokens: settingsModel?.useCatalogMaxOutputTokens,
-          reasoningEffort: settingsModel?.reasoningEffort,
-          model: modelId,
-          discoveredModel,
-          sessionId: routedSource.adapterType === "opencode_go"
-            ? sessionId
-            : undefined
-        }
-      : undefined;
+        adapterType: routedSource.adapterType,
+        sourceId: routedSource.id,
+        baseUrl: routedSource.baseUrl,
+        apiKey: effectiveApiKeys[0],
+        apiKeys: effectiveApiKeys,
+        keyRotationStrategy: routedSource.keyRotationStrategy,
+        customHeaders: routedSource.customHeaders,
+        timeoutMs: routedSource.timeoutMs,
+        temperature: settingsModel?.defaultTemperature,
+        maxTokens: settingsModel?.defaultMaxTokens,
+        contextWindow: discoveredModel?.contextWindow ?? settingsModel?.contextWindow,
+        contextWindowOverride: settingsModel?.contextWindowOverride,
+        useCatalogContextWindow: settingsModel?.useCatalogContextWindow,
+        useCatalogMaxOutputTokens: settingsModel?.useCatalogMaxOutputTokens,
+        reasoningEffort: settingsModel?.reasoningEffort,
+        model: modelId,
+        discoveredModel,
+        sessionId: routedSource.adapterType === "opencode_go" ? sessionId : undefined
+      }
+    : undefined;
 }
 
 export class Ai0DaemonRuntime {
   readonly channelUpstream: UpstreamModelClient;
   private readonly attention = new Map<string, { channelId: string | null; switchedAt: number }>();
-
-  getContinuousStates(mode: "live" | "sandbox" = "live"): Record<string, number> {
-    return (mode === "live" ? this.coordinator : this.sandboxCoordinator).getSnapshot().D2_CONTINUOUS_STATES.values;
-  }
-
   private readonly revoked = new Map<string, AbortController>();
   private readonly capabilityTimer: ReturnType<typeof setInterval>;
-  generation(id: string, mode: "live" | "sandbox" = "live") {
-    return this.pluginLoader.generation(mode === "live" ? this.extensionHost : this.sandboxExtensionHost, id);
-  }
-  private revoke(id: string, mode: "live" | "sandbox") {
-    const key = JSON.stringify([id, mode]);
-    this.revoked.get(key)?.abort();
-    this.revoked.delete(key);
-    this.channelGateway.disconnectPlugin(id, mode);
-  }
-  pluginSignal(pluginId: string, mode: "live" | "sandbox"): AbortSignal {
-    const id = JSON.stringify([pluginId, mode]);
-    let controller = this.revoked.get(id);
-    if (!controller) { controller = new AbortController(); this.revoked.set(id, controller); }
-    return controller.signal;
-  }
-
   private lastIntentEventId = new Map<string, string>();
   private archiveLifetime = new AbortController();
 
   constructor(
-    private activeSoulDir: string,
-    readonly soulsRoot: string,
+    private activeInstanceDir: string,
+    readonly instancesRoot: string,
     readonly hostDir: string,
-    private awakened: boolean,
+    private activeInstanceReady: boolean,
     private readonly hasExplicitLlmConfig: boolean,
     private readonly allowDeterministicSandbox: boolean,
     readonly ownerMasterToken: string,
     private liveStorage: CoordinatorStorageMutator,
     readonly sandboxStorage: CoordinatorStorageMutator,
     readonly sandboxDir: string,
-    private archiveManager: SoulArchiveManager,
+    private archiveManager: InstanceArchiveManager,
     private liveRetriever: HybridMemoryRetriever,
+    private readonly sandboxRetriever: HybridMemoryRetriever,
     private liveHardForget: HardForgetEngine,
     readonly virtualClock: VirtualClock,
     readonly sandboxClock: VirtualClock,
-    readonly coordinator: AuthoritativeStateCoordinator,
-    readonly sandboxCoordinator: AuthoritativeStateCoordinator,
-    readonly blackboardCompiler: BlackboardCompiler,
-    readonly sandboxBlackboardCompiler: BlackboardCompiler,
+    readonly liveAgent: ComposedAgentRuntime,
+    readonly sandboxAgent: ComposedAgentRuntime,
+    readonly consolidationWorker: SleepConsolidationWorker,
+    readonly computeRouter: ComputeQoSRouter,
     readonly extensionHost: ExtensionCoreHost,
     readonly sandboxExtensionHost: ExtensionCoreHost,
-    readonly brainRegionRouter: BrainRegionRouter,
-    readonly workers: DaemonWorkers,
-    readonly sandboxW1: W1FastDialogueWorker,
     readonly channelGateway: ChannelProtocolGateway,
+    readonly duplexPeerBus: DuplexPeerBus,
     readonly adminServer: PrivilegedAdminServer,
     readonly coordinatorTraces: KernelTurnTrace[],
     readonly mutableState: DaemonMutableState,
@@ -376,31 +635,89 @@ export class Ai0DaemonRuntime {
   ) {
     this.channelUpstream = new UpstreamModelClient(hostModelConfig);
     this.capabilityTimer = setInterval(() => {
-      void this.refreshCapabilities().catch(error => this.adminServer.broadcastTelemetry("[SYS]",
-        { action: "capability_refresh_failed", error: String(error) }, "live", Date.now()));
+      void this.refreshCapabilities().catch((error) =>
+        this.adminServer.broadcastTelemetry(
+          "[SYS]",
+          { action: "capability_refresh_failed", error: String(error) },
+          "live",
+          Date.now()
+        )
+      );
     }, 2000);
     this.capabilityTimer.unref();
   }
 
-  get soulDir(): string { return this.activeSoulDir; }
-  get archiveSignal(): AbortSignal { return this.archiveLifetime.signal; }
-  get hasAwakenedSoul(): boolean { return this.awakened; }
-  get soulArchiveManager(): SoulArchiveManager { return this.archiveManager; }
-
-  listSoulInstances() {
-    return listAvailableSoulInstances(this.soulsRoot, false)
-      .map(instance => ({ ...instance, active: this.awakened && instance.path === this.activeSoulDir }));
+  get instanceDir(): string {
+    return this.activeInstanceDir;
+  }
+  get archiveSignal(): AbortSignal {
+    return this.archiveLifetime.signal;
+  }
+  get hasActiveInstance(): boolean {
+    return this.activeInstanceReady;
+  }
+  get instanceArchiveManager(): InstanceArchiveManager {
+    return this.archiveManager;
+  }
+  get coordinator(): AuthoritativeStateCoordinator {
+    return this.liveAgent.coordinator;
+  }
+  get sandboxCoordinator(): AuthoritativeStateCoordinator {
+    return this.sandboxAgent.coordinator;
+  }
+  get storage(): CoordinatorStorageMutator {
+    return this.liveStorage;
+  }
+  get hybridMemoryRetriever(): HybridMemoryRetriever {
+    return this.liveRetriever;
+  }
+  get hardForgetEngine(): HardForgetEngine {
+    return this.liveHardForget;
   }
 
-  activateSoulDirectory(nextSoulDir: string): void {
+  getContinuousStates(mode: "live" | "sandbox" = "live"): Record<string, number> {
+    return (mode === "live" ? this.coordinator : this.sandboxCoordinator).getSnapshot().D2_CONTINUOUS_STATES.values;
+  }
+
+  generation(id: string, mode: "live" | "sandbox" = "live") {
+    return this.pluginLoader.generation(mode === "live" ? this.extensionHost : this.sandboxExtensionHost, id);
+  }
+
+  private revoke(id: string, mode: "live" | "sandbox") {
+    const key = JSON.stringify([id, mode]);
+    this.revoked.get(key)?.abort();
+    this.revoked.delete(key);
+    this.channelGateway.disconnectPlugin(id, mode);
+  }
+
+  pluginSignal(pluginId: string, mode: "live" | "sandbox"): AbortSignal {
+    const id = JSON.stringify([pluginId, mode]);
+    let controller = this.revoked.get(id);
+    if (!controller) {
+      controller = new AbortController();
+      this.revoked.set(id, controller);
+    }
+    return controller.signal;
+  }
+
+  listAgentInstances() {
+    return listAvailableAgentInstances(this.instancesRoot, false).map((instance) => ({
+      ...instance,
+      active: this.activeInstanceReady && instance.path === this.activeInstanceDir
+    }));
+  }
+
+  activateInstanceDirectory(nextInstanceDir: string): void {
     if (this.mutableState.rollbackInProgress) throw new Error("SNAPSHOT_ROLLBACK_IN_PROGRESS");
-    if (this.awakened && resolve(nextSoulDir) === this.activeSoulDir) return;
-    const layout = initializeSoulDirectory(nextSoulDir);
+    if (this.activeInstanceReady && resolve(nextInstanceDir) === this.activeInstanceDir) return;
+    const layout = initializeInstanceDirectory(nextInstanceDir);
     const studio = readConsoleStudioConfig(layout.rootPath);
-    const { soulProfiles } = ensureOrthogonalStoresMigrated(layout.rootPath, this.hostDir);
-    const profile = soulProfiles.profiles.find(item => item.id === soulProfiles.defaultProfileId) ?? soulProfiles.profiles[0]!;
-    const nextManager = new SoulArchiveManager(layout.rootPath);
-    const nextStorage = new CoordinatorStorageMutator(layout.soulCoreDatabasePath);
+    const { instanceProfiles } = ensureOrthogonalStoresMigrated(layout.rootPath, this.hostDir);
+    const profile =
+      instanceProfiles.profiles.find((item) => item.id === instanceProfiles.defaultProfileId) ??
+      instanceProfiles.profiles[0]!;
+    const nextManager = new InstanceArchiveManager(layout.rootPath);
+    const nextStorage = new CoordinatorStorageMutator(layout.instanceCoreDatabasePath);
     const previousStorage = this.liveStorage;
     try {
       this.replaceLiveStorage(nextStorage);
@@ -415,18 +732,23 @@ export class Ai0DaemonRuntime {
     for (const controller of this.revoked.values()) controller.abort();
     this.revoked.clear();
     previousStorage.close();
-    this.activeSoulDir = layout.rootPath;
-    this.awakened = true;
+    this.activeInstanceDir = layout.rootPath;
+    this.activeInstanceReady = true;
     this.archiveManager = nextManager;
     this.lastIntentEventId.clear();
     this.coordinatorTraces.length = 0;
     this.mutableState.telemetryFrames.length = 0;
     this.mutableState.debounceWindowMs = profile.conversationGate.debounceMs;
-    this.mutableState.circadianAnchors = studio.soulStudio.circadianAnchors;
-    this.brainRegionRouter.updateRegions(toBrainRouterConfig(buildRegionBindingsFromProfile(profile)));
-    this.pluginLoader.setSoulDirectory(layout.rootPath);
-    void this.refreshCapabilities().catch(error => this.adminServer.broadcastTelemetry("[SYS]",
-      { action: "capability_refresh_failed", error: String(error) }, "live"));
+    this.mutableState.scheduleAnchors = studio.agentStudio.scheduleAnchors;
+    this.computeRouter.updateRegions(toComputeRouterConfig(buildRegionBindingsFromProfile(profile)));
+    this.pluginLoader.setInstanceDirectory(layout.rootPath);
+    void this.refreshCapabilities().catch((error) =>
+      this.adminServer.broadcastTelemetry(
+        "[SYS]",
+        { action: "capability_refresh_failed", error: String(error) },
+        "live"
+      )
+    );
   }
 
   computeReadiness(): DeploymentReadinessReport {
@@ -434,54 +756,59 @@ export class Ai0DaemonRuntime {
     const infrastructure = readHostInfrastructureConfig(this.hostDir);
     const hostDefaultChat = resolveHostDefaultChatBinding(infrastructure);
     const providerReady = Boolean(hostDefaultChat || this.hasExplicitLlmConfig || this.allowDeterministicSandbox);
-    const soulAwakened = this.hasAwakenedSoul;
-    const manifest = soulAwakened ? readSoulArchiveConfig(this.soulDir).manifest : undefined;
-    const bindingValid = manifest ? Boolean(
-      resolveSoulTurnModelBinding(manifest, readSoulProfileConfig(this.soulDir), infrastructure).consciousness ||
-      this.hasExplicitLlmConfig || this.allowDeterministicSandbox
-    ) : false;
+    const instanceReady = this.hasActiveInstance;
+    const manifest = instanceReady ? readInstanceArchiveConfig(this.instanceDir).manifest : undefined;
+    const bindingValid = manifest
+      ? Boolean(
+          resolveInstanceTurnModelBinding(manifest, readInstanceProfileConfig(this.instanceDir), infrastructure)
+            .consciousness ||
+            this.hasExplicitLlmConfig ||
+            this.allowDeterministicSandbox
+        )
+      : false;
     const liveConnections = this.channelGateway.listConnections("live");
     const prerequisites = [
       { met: claim.claimed, name: "host_owner_claim", stage: "L0_UNCLAIMED" },
       { met: providerReady, name: "verified_chat_provider", stage: "L1_CLAIMED_NO_PROVIDER" },
-      { met: soulAwakened, name: "awakened_soul_archive", stage: "L2_PROVIDER_READY_NO_SOUL" },
-      { met: bindingValid, name: "soul_consciousness_model_binding", stage: "L3_SOUL_AWAKENED_CONFIG_NEEDED" },
-      { met: liveConnections.length > 0, name: "connected_compliant_channel", stage: "L4_SOUL_AWAKENED_NO_CHANNEL" }
+      { met: instanceReady, name: "active_agent_instance", stage: "L2_PROVIDER_READY_NO_INSTANCE" },
+      { met: bindingValid, name: "instance_model_binding", stage: "L3_INSTANCE_CONFIG_NEEDED" },
+      { met: liveConnections.length > 0, name: "connected_compliant_channel", stage: "L4_INSTANCE_NO_CHANNEL" }
     ] as const;
-    const missing = prerequisites.filter(item => !item.met);
+    const missing = prerequisites.filter((item) => !item.met);
     const stage = missing[0]?.stage ?? "L5_LIVE_READY";
     return {
       ready: stage === "L5_LIVE_READY",
       stage,
-      missing_prerequisites: missing.map(item => item.name),
+      missing_prerequisites: missing.map((item) => item.name),
       checks: {
         hostClaimed: claim.claimed,
         deploymentMode: claim.deploymentMode,
         providerReady,
         defaultChatModel: hostDefaultChat?.modelId ?? null,
-        soulAwakened,
-        activeSoulId: manifest?.soul_id ?? null,
+        instanceReady,
+        activeInstanceId: manifest?.instance_id ?? null,
         bindingValid,
         activeChannelConnections: liveConnections.length,
+        hostBlueprintsCount: listHostBlueprints(this.hostDir).length,
         hostCardsCount: listHostCharacterCards(this.hostDir).length
       }
     };
   }
 
   private pendingRefresh?: Promise<void>;
-  private refreshingSoulDir?: string;
+  private refreshingInstanceDir?: string;
   async refreshCapabilities(changed = false): Promise<void> {
     if (this.pendingRefresh) {
-      if (!changed && this.refreshingSoulDir === this.soulDir) return this.pendingRefresh;
+      if (!changed && this.refreshingInstanceDir === this.instanceDir) return this.pendingRefresh;
       await this.pendingRefresh;
       return this.refreshCapabilities(true);
     }
-    this.refreshingSoulDir = this.soulDir;
+    this.refreshingInstanceDir = this.instanceDir;
     const before = this.pluginLoader.listPlugins();
     const revision = this.pluginLoader.revision;
-    const config = readConsoleStudioConfig(this.soulDir);
-    const persistedExtState = readExtensionsState(this.soulDir);
-    const overrides = new Map<string, boolean>(config.ecosystem.plugins.map(item => [item.id, item.enabled]));
+    const config = readConsoleStudioConfig(this.instanceDir);
+    const persistedExtState = readExtensionsState(this.instanceDir);
+    const overrides = new Map<string, boolean>(config.ecosystem.plugins.map((item) => [item.id, item.enabled]));
     for (const [extId, entry] of Object.entries(persistedExtState.extensions)) {
       if (typeof entry.enabled === "boolean") overrides.set(extId, entry.enabled);
       if (entry.config_values && Object.keys(entry.config_values).length > 0) {
@@ -489,9 +816,12 @@ export class Ai0DaemonRuntime {
         this.pluginLoader.seedPersistedConfig(this.sandboxExtensionHost, extId, entry.config_values);
       }
     }
-    this.pluginLoader.reload(overrides, { servers: readHostInfrastructureConfig(this.hostDir).mcpServers,
-      skills: listAgentSkills(this.soulDir, this.bundledSkillsDir),
-      grants: Object.fromEntries(Object.entries(persistedExtState.extensions).map(([id, item]) => [id, item.permission_overrides]))
+    this.pluginLoader.reload(overrides, {
+      servers: readHostInfrastructureConfig(this.hostDir).mcpServers,
+      skills: listAgentSkills(this.instanceDir, this.bundledSkillsDir),
+      grants: Object.fromEntries(
+        Object.entries(persistedExtState.extensions).map(([id, item]) => [id, item.permission_overrides])
+      )
     });
     for (const prior of before) {
       if (prior.generation !== this.pluginLoader.getPlugin(prior.manifest.extension_id)?.generation) {
@@ -501,23 +831,52 @@ export class Ai0DaemonRuntime {
     }
     this.pendingRefresh = Promise.all([
       this.pluginLoader.mountIntoHost(this.extensionHost, this.compositions[0]!, {
-        admitObservation: evidence => this.workers.w4.admitCarrierObservation(evidence)
+        admitObservation: (evidence) => {
+          this.liveAgent.sensoryCoverage.upsert({
+            channel_id: "mcp",
+            modality: "text",
+            source_key: `${evidence.source}:${evidence.sourceKey}`,
+            coverage: "ambient_peripheral",
+            summary_text: evidence.content,
+            frame_span_ms: 0,
+            freshness_ttl_ms: 120_000,
+            audience_scope: evidence.audience,
+            updated_at_virtual_ts: this.virtualClock.nowMs(),
+            competing_hypotheses: [],
+            authorized: true
+          });
+        }
       }),
       this.pluginLoader.mountIntoHost(this.sandboxExtensionHost, this.compositions[1]!, { allowMcp: false })
-    ]).then(() => {
-      if (revision !== this.pluginLoader.revision) this.adminServer.broadcastTelemetry("[SYS]",
-        { action: "capabilities_changed", revision: this.pluginLoader.revision }, "live", Date.now());
-    }).finally(() => { this.pendingRefresh = undefined; });
+    ])
+      .then(() => {
+        if (revision !== this.pluginLoader.revision) {
+          this.adminServer.broadcastTelemetry(
+            "[SYS]",
+            { action: "capabilities_changed", revision: this.pluginLoader.revision },
+            "live",
+            Date.now()
+          );
+        }
+      })
+      .finally(() => {
+        this.pendingRefresh = undefined;
+      });
     return this.pendingRefresh;
   }
 
-  async reloadExtension(id: string, mode: "live" | "sandbox", config: Readonly<Record<string, unknown>>, expected?: number) {
+  async reloadExtension(
+    id: string,
+    mode: "live" | "sandbox",
+    config: Readonly<Record<string, unknown>>,
+    expected?: number
+  ) {
     await this.refreshCapabilities();
     const host = mode === "live" ? this.extensionHost : this.sandboxExtensionHost;
     const rev = this.pluginLoader.configure(host, id, config, expected);
     if (mode === "live") {
       const plugin = this.pluginLoader.getPlugin(id);
-      writeExtensionRuntimeConfig(this.soulDir, id, { ...config }, {
+      writeExtensionRuntimeConfig(this.instanceDir, id, { ...config }, {
         carrier_kind: plugin?.manifest.carrier_kind,
         facets: plugin?.manifest.facets,
         enabled: plugin?.enabled ?? true,
@@ -528,7 +887,11 @@ export class Ai0DaemonRuntime {
     await this.refreshCapabilities();
     const error = this.pluginLoader.activationError(host, id);
     if (error) throw new Error(error);
-    this.adminServer.broadcastTelemetry("[SYS]", { action: "capabilities_changed", revision: this.pluginLoader.revision }, mode === "live" ? "live" : "sandbox:console");
+    this.adminServer.broadcastTelemetry(
+      "[SYS]",
+      { action: "capabilities_changed", revision: this.pluginLoader.revision },
+      mode === "live" ? "live" : "sandbox:console"
+    );
     return rev;
   }
 
@@ -554,7 +917,11 @@ export class Ai0DaemonRuntime {
   async installExternalExtension(input: InstallExternalPluginInput) {
     const installed = await this.pluginLoader.installExternalPlugin(input);
     await this.refreshCapabilities();
-    this.adminServer.broadcastTelemetry("[SYS]", { action: "extension_installed", extensionId: installed.manifest.extension_id }, "live");
+    this.adminServer.broadcastTelemetry(
+      "[SYS]",
+      { action: "extension_installed", extensionId: installed.manifest.extension_id },
+      "live"
+    );
     return installed;
   }
 
@@ -563,25 +930,13 @@ export class Ai0DaemonRuntime {
     this.revoke(id, "sandbox");
     this.pluginLoader.uninstallExternalPlugin(id);
     if (!keepConfig) {
-      deleteExtensionRuntimeState(this.soulDir, id);
+      deleteExtensionRuntimeState(this.instanceDir, id);
     }
     await this.refreshCapabilities();
   }
 
   fallbackChannelId(): string {
     return "channel.default";
-  }
-
-  get storage(): CoordinatorStorageMutator {
-    return this.liveStorage;
-  }
-
-  get hybridMemoryRetriever(): HybridMemoryRetriever {
-    return this.liveRetriever;
-  }
-
-  get hardForgetEngine(): HardForgetEngine {
-    return this.liveHardForget;
   }
 
   replaceLiveStorage(nextStorage: CoordinatorStorageMutator): void {
@@ -592,69 +947,127 @@ export class Ai0DaemonRuntime {
     this.liveHardForget = new HardForgetEngine(nextStorage.sqlite);
     this.coordinator.restoreCheckpoint();
     this.coordinator.reconcileInterruptedWorkOnRestore();
-    this.workers.w2.hydrateFromCoordinator();
+    this.liveAgent.taskWorker.hydrateFromCoordinator();
   }
 
-  async runAgent(input: Omit<AgentOptions, "bindings" | "adapter" | "model" | "executeTool"> & {
-    bindings?: Omit<AgentBindings, "host">; mode?: "live" | "sandbox"
-  }) {
+  async runAgent(
+    input: Omit<AgentOptions, "bindings" | "adapter" | "model" | "executeTool"> & {
+      bindings?: Omit<AgentBindings, "host">;
+      mode?: "live" | "sandbox";
+    }
+  ) {
     const { mode = "live", bindings, onStep, ...options } = input;
-    const host = mode === "live" ? this.extensionHost : this.sandboxExtensionHost;
+    const agent = mode === "live" ? this.liveAgent : this.sandboxAgent;
     const trace = this.modelRequests[mode].lease();
     const signal = AbortSignal.any([options.signal, this.archiveLifetime.signal]);
     let adapter;
     if (!bindings?.modelPackageId) {
       const infrastructure = readHostInfrastructureConfig(this.hostDir);
-      const config = resolveProviderConfig(infrastructure, resolveHostDefaultChatBinding(infrastructure), this.hostDir) ?? this.hostModelConfig;
+      const config =
+        resolveProviderConfig(infrastructure, resolveHostDefaultChatBinding(infrastructure), this.hostDir) ??
+        this.hostModelConfig;
       if (!config?.model) throw new ProviderNotConfiguredError();
       adapter = new UpstreamModelClient(config).asModelAdapter(config.model, trace);
     }
-    return new AgentCoreRuntime().runTurn({ ...options, adapter, signal, bindings: { ...bindings, host },
+    const scoped = await agent.runScopedTurn({
+      runId: options.runId,
+      inputs: options.inputs,
+      projections: options.projections,
+      signal,
+      adapter,
+      modelId: options.modelId,
+      modelPackageId: bindings?.modelPackageId,
+      manualPackageIds: bindings?.manualPackageIds,
+      audienceScope: bindings?.audience,
+      taintLevel: bindings?.initialTaint,
+      allowsTool: bindings?.allowsTool,
+      checkToolApproval: bindings?.checkToolApproval,
+      profile: options.profile,
+      maxSteps: options.maxSteps,
+      onDelta: options.onDelta,
+      onReasoningDelta: options.onReasoningDelta,
+      onLifecycleEvent: options.onLifecycleEvent,
       wrapFetch: (request, provider, send) => tracePreparedRequest(trace, request, provider, send),
       onStep(manifest) {
         trace({ stepId: manifest.stepId, assembly: manifest, attempts: [], model: manifest.model.id }, [], manifest.model.id);
         onStep?.(manifest);
       }
     });
+    return scoped.action!;
   }
 
-  async previewChannelRequest(input: Parameters<Ai0DaemonRuntime["handleChannelTurn"]>[0], config: SoulConsoleStudioConfig) {
+  async resumeChannelApproval(
+    checkpointId: string,
+    decision: ApprovalResumeDecision,
+    mode: "live" | "sandbox" = "live",
+    signal?: AbortSignal
+  ) {
+    const agent = mode === "live" ? this.liveAgent : this.sandboxAgent;
+    const combinedSignal = signal
+      ? AbortSignal.any([signal, this.archiveLifetime.signal])
+      : this.archiveLifetime.signal;
+    return agent.resumeSuspendedTurn(checkpointId, decision, combinedSignal);
+  }
+
+  async previewChannelRequest(
+    input: Parameters<Ai0DaemonRuntime["handleChannelTurn"]>[0],
+    config: InstanceConsoleStudioConfig
+  ) {
     try {
       await this.handleChannelTurn(input, { preview: config, eventId: "preview" });
     } catch (error) {
       if (error instanceof ChannelRequestPreview) {
-        const promptText = error.request.messages.map(message => JSON.stringify(message)).join("\n");
-        return { ...error.request, promptText, totalTokens: Math.ceil(promptText.length / 2.5), maxTokens: config.soulStudio.maxBlackboardTokens,
-          bricks: error.request.manifest.fragments.map(part => ({ id: part.id, title: part.source, icon: "",
-            tokens: Math.ceil(part.chars / 2.5), maxTokens: config.soulStudio.maxBlackboardTokens, included: part.messageIndex !== undefined,
-            reason: part.reason, rendered: part.messageIndex === undefined ? "" : JSON.stringify(error.request.messages[part.messageIndex]) })) };
+        const promptText = error.request.messages.map((message) => JSON.stringify(message)).join("\n");
+        return {
+          ...error.request,
+          promptText,
+          totalTokens: Math.ceil(promptText.length / 2.5),
+          maxTokens: config.agentStudio.maxBlackboardTokens,
+          bricks: error.request.manifest.fragments.map((part) => ({
+            id: part.id,
+            title: part.source,
+            icon: "",
+            tokens: Math.ceil(part.chars / 2.5),
+            maxTokens: config.agentStudio.maxBlackboardTokens,
+            included: part.messageIndex !== undefined,
+            reason: part.reason,
+            rendered: part.messageIndex === undefined ? "" : JSON.stringify(error.request.messages[part.messageIndex])
+          }))
+        };
       }
       throw error;
     }
     throw new Error("No model request for this input");
   }
 
-  async handleChannelTurn(input: {
-    principalId?: string;
-    thread?: string;
-    channel_id?: string;
-    text: string;
-    venue_type?: VenueType;
-    audience_scope?: AudienceScope;
-    modality?: SensorModality;
-    mode?: "live" | "sandbox";
-  }, options: W1AsyncTurnOptions & { eventId?: string; preview?: SoulConsoleStudioConfig } = {}) {
+  async handleChannelTurn(
+    input: {
+      principalId?: string;
+      thread?: string;
+      channel_id?: string;
+      text: string;
+      venue_type?: VenueType;
+      audience_scope?: AudienceScope;
+      modality?: SensorModality;
+      mode?: "live" | "sandbox";
+    },
+    options: ChannelTurnExecutionOptions = {}
+  ) {
     const isSandbox = input.mode === "sandbox";
-    const traceLease = this.modelRequests[isSandbox ? "sandbox" : "live"].lease();
-    if (!options.preview && !isSandbox && !this.hasAwakenedSoul) throw new SoulNotAwakenedError();
+    const modeKey = isSandbox ? "sandbox" : "live";
+    const traceLease = this.modelRequests[modeKey].lease();
+    if (!options.preview && !isSandbox && !this.hasActiveInstance) throw new InstanceNotAwakenedError();
     const signal = options.signal
       ? AbortSignal.any([options.signal, this.archiveLifetime.signal])
       : this.archiveLifetime.signal;
     signal.throwIfAborted();
+
     const storage = isSandbox ? this.sandboxStorage : this.liveStorage;
+    const retriever = isSandbox ? this.sandboxRetriever : this.liveRetriever;
     const clock = isSandbox ? this.sandboxClock : this.virtualClock;
-    const coordinator = isSandbox ? this.sandboxCoordinator : this.coordinator;
-    const w1 = isSandbox ? this.sandboxW1 : this.workers.w1;
+    const agent = isSandbox ? this.sandboxAgent : this.liveAgent;
+    const coordinator = agent.coordinator;
+    const host = isSandbox ? this.sandboxExtensionHost : this.extensionHost;
     const target: "live" | `sandbox:${string}` = isSandbox ? "sandbox:console" : "live";
 
     const channelId = input.channel_id?.trim() || this.fallbackChannelId();
@@ -666,178 +1079,566 @@ export class Ai0DaemonRuntime {
     const nowMs = clock.nowMs();
     const eventId = options.eventId ?? "evt_channel_" + randomUUID();
 
-    // Orthogonal UMO -> Profile -> Provider resolution (AstrBot-style routing + fail-closed ceiling)
-    const { infrastructure, soulProfiles } = ensureOrthogonalStoresMigrated(this.soulDir, this.hostDir);
+    // Orthogonal UMO -> Profile -> Provider resolution
+    const { infrastructure, instanceProfiles } = ensureOrthogonalStoresMigrated(this.instanceDir, this.hostDir);
     const sessionKey = input.thread ?? input.principalId ?? "owner:local";
     const resolved = resolveSessionProfile({
       channelId,
       venueType: venue,
       sessionKey,
       maxAudienceCeiling: requestedCeiling,
-      config: soulProfiles
+      config: instanceProfiles
     });
     const audience: AudienceScope = resolved.route.effectiveAudienceScope;
-    const { manifest } = readSoulArchiveConfig(this.soulDir);
-    const useArchiveBinding = manifest.module_overrides?.consciousness?.mode === "Override" ||
-      resolved.route.primaryChat.providerId === "unconfigured";
-    const routedBinding = useArchiveBinding
-      ? resolveSoulTurnModelBinding(manifest, soulProfiles, infrastructure).consciousness
-      : resolved.route.primaryChat;
-
-    if (!options.preview) storage.appendEvent({
-      event_id: eventId,
-      wall_ts_ms: Date.now(),
-      virtual_ts_ms: nowMs,
-      source_channel_id: channelId,
-      principal_id: input.principalId ?? "unknown",
-      principal_trust: principal,
-      venue_type: venue,
-      audience_scope: audience,
-      event_category: "perception_committed",
-      modality,
-      summary_text: input.text,
-      payload_json: JSON.stringify({
-        venue,
-        audience,
-        modality,
-        thread: input.thread,
-        profile_id: resolved.route.profileId,
-        matched_rule_id: resolved.route.matchedRuleId
-      }),
-      state_rev_after: coordinator.getSnapshot().state_rev,
-      active_modules_mask: 31
-    });
-
-    if (!options.preview) this.adminServer.broadcastTelemetry("[EVENT]", {
-      event_id: eventId,
-      channel_id: channelId,
-      venue_type: venue,
-      audience_scope: audience,
-      profile_id: resolved.route.profileId,
-      routed_model: routedBinding?.modelId ?? null,
-      ...(options.eventId ? {} : { summary_text: input.text })
-    }, target, nowMs);
-
-    const studioConfig = options.preview ?? readConsoleStudioConfig(this.soulDir);
-    const snapBefore = coordinator.getSnapshot();
-    const primaryRoleMeta = resolveRolePreset(
-      resolved.profile.roleArchetype || studioConfig.soulStudio.primaryRole
+    const archiveConfig = readInstanceArchiveConfig(this.instanceDir);
+    const { manifest } = archiveConfig;
+    const archiveBinding = resolveInstanceTurnModelBinding(manifest, instanceProfiles, infrastructure).consciousness;
+    const explicitArchiveOverride =
+      manifest.module_overrides?.consciousness?.mode === "Override" ||
+      manifest.capability_slot_overrides?.reasoning?.mode === "Override";
+    const profilePrimaryReady = Boolean(
+      resolveProviderConfig(infrastructure, resolved.route.primaryChat, this.hostDir, this.instanceDir)
     );
-    const effectivePublicMask = resolved.route.socialMaskActive || audience !== "only_owner" || principal !== "owner_verified";
-    const host = isSandbox ? this.sandboxExtensionHost : this.extensionHost;
-    const response = selectResponseContract(host, studioConfig.soulStudio.responseContract, audience);
-    const continuous = this.getContinuousStates(isSandbox ? "sandbox" : "live");
-    const lorebook = effectivePublicMask ? undefined : { book_id: "studio", title: "Lorebook",
-      entries: studioConfig.soulStudio.lorebooks.map(item => ({
-        entry_id: item.id, keys: item.keys, secondary_keys: item.secondaryKeys, content: item.content, enabled: item.enabled,
-        priority: item.priority, recursive_depth: 3, max_token_budget: item.tokenBudget
-      })) };
+    const routedBinding = explicitArchiveOverride
+      ? archiveBinding
+      : profilePrimaryReady
+        ? resolved.route.primaryChat
+        : (archiveBinding ?? resolved.route.primaryChat);
+
+    if (!options.preview) {
+      storage.appendEvent({
+        event_id: eventId,
+        wall_ts_ms: Date.now(),
+        virtual_ts_ms: nowMs,
+        source_channel_id: channelId,
+        principal_id: input.principalId ?? "unknown",
+        principal_trust: principal,
+        venue_type: venue,
+        audience_scope: audience,
+        event_category: "perception_committed",
+        modality,
+        summary_text: input.text,
+        payload_json: JSON.stringify({
+          venue,
+          audience,
+          modality,
+          thread: input.thread,
+          profile_id: resolved.route.profileId,
+          matched_rule_id: resolved.route.matchedRuleId
+        }),
+        state_rev_after: coordinator.getSnapshot().state_rev,
+        active_modules_mask: 31
+      });
+
+      this.adminServer.broadcastTelemetry(
+        "[EVENT]",
+        {
+          event_id: eventId,
+          channel_id: channelId,
+          venue_type: venue,
+          audience_scope: audience,
+          profile_id: resolved.route.profileId,
+          routed_model: routedBinding?.modelId ?? null,
+          ...(options.eventId ? {} : { summary_text: input.text })
+        },
+        target,
+        nowMs
+      );
+    }
+
+    // Stage 1: Gate & Perception Policy Filters
+    options.onStage?.("gate");
+    const policyVerdicts: PolicyGateVerdict[] = [];
+    let policyGateStatus: "PASS" | "INTERCEPTED_POLICY" = "PASS";
+    let suppressedReplyText: string | undefined;
+    let filteredText = input.text;
+
+    for (const filterEntry of sortFacetsByPriority(host.listFacets(perceptionFilterFacet))) {
+      if (!host.allowsAudienceScope(filterEntry.packageId, audience, filterEntry.facetId)) continue;
+      const filterResult = await host.invokeFacetAsync(filterEntry, (facet) =>
+        facet.onEvent(
+          {
+            lifecycle: "commit",
+            text: filteredText,
+            virtual_ts_ms: nowMs
+          },
+          channelId,
+          nowMs
+        )
+      );
+      if (filterResult?.kind === "suppress") {
+        policyGateStatus = "INTERCEPTED_POLICY";
+        policyVerdicts.push({
+          gate_id: filterEntry.packageId,
+          status: "INTERCEPTED_POLICY",
+          reason: "PERCEPTION_FILTER_SUPPRESSED"
+        });
+        suppressedReplyText = "Input handled by local policy guard.";
+        break;
+      }
+      if (filterResult?.kind === "pass" && typeof filterResult.event?.text === "string") {
+        filteredText = filterResult.event.text;
+        policyVerdicts.push({ gate_id: filterEntry.packageId, status: "PASS" });
+      }
+    }
+
+    if (options.preview && policyGateStatus === "INTERCEPTED_POLICY") {
+      throw new Error("Local intervention handles this input without model inference");
+    }
+
+    const studioConfig = options.preview ?? readConsoleStudioConfig(this.instanceDir);
+    const snapBefore = coordinator.getSnapshot();
+    const stateRevBefore = snapBefore.state_rev;
+    const preState = { ...snapBefore.D2_CONTINUOUS_STATES.values };
+    const primaryRoleMeta = resolveRolePreset(
+      resolved.profile.roleArchetype || studioConfig.agentStudio.primaryRole
+    );
+    const effectivePublicMask =
+      resolved.route.socialMaskActive || audience !== "only_owner" || principal !== "owner_verified";
+    const response = selectResponseContract(host, studioConfig.agentStudio.responseContract, audience);
+    const continuous = this.getContinuousStates(modeKey);
+
     const previousFocus = this.attention.get(target);
-    const policy = !options.preview && host.listFacets(cognitionAttentionArbitratorFacet)[0];
-    const focus = policy && host.invokeFacet(policy, facet => facet.arbitrate({
-      candidates: [...new Set([channelId, ...this.channelGateway.listConnections(isSandbox ? "sandbox" : "live").map(connection => connection.channel_id)])]
-        .map(id => ({ channel_id: id, salience: Number(id === channelId),
-          l0_crisis: id === channelId && evaluateCrisisGuard(input.text, clock).status === "INTERCEPTED_CRISIS" })),
-      current_channel_id: previousFocus?.channelId ?? null,
-      last_switch_ts_ms: previousFocus?.switchedAt ?? nowMs,
-      now_ts_ms: nowMs,
-      events: [{ channel_id: channelId, event_type: "perception_committed" }]
-    }));
+    const attentionFacet = !options.preview && host.listFacets(cognitionAttentionArbitratorFacet)[0];
+    const focus =
+      attentionFacet &&
+      host.invokeFacet(attentionFacet, (facet) =>
+        facet.arbitrate({
+          candidates: [
+            ...new Set([
+              channelId,
+              ...this.channelGateway.listConnections(modeKey).map((connection) => connection.channel_id)
+            ])
+          ].map((id) => ({
+            channel_id: id,
+            salience: Number(id === channelId),
+            urgent_priority: id === channelId && policyGateStatus === "INTERCEPTED_POLICY"
+          })),
+          current_channel_id: previousFocus?.channelId ?? null,
+          last_switch_ts_ms: previousFocus?.switchedAt ?? nowMs,
+          now_ts_ms: nowMs,
+          events: [{ channel_id: channelId, event_type: "perception_committed" }]
+        })
+      );
     if (focus && focus.switched) {
       this.attention.set(target, { channelId: focus.selected_channel_id, switchedAt: nowMs });
       this.adminServer.broadcastTelemetry("[SYS]", { action: "attention_focus", ...focus }, target, nowMs);
     }
+
+    // Stage 2: Memory & Knowledge Recall
+    options.onStage?.("recall");
+    const retrieval = retriever.retrieve({
+      query_text: filteredText,
+      audience_scope: audience,
+      principal_trust: principal,
+      current_virtual_ts: nowMs
+    });
+    const recalledMemories = retrieval.recalled_memories.map((memory) => ({
+      memory_id: memory.memory_id,
+      memory_tier: memory.memory_tier,
+      epistemic_type: memory.epistemic_type,
+      visibility_scope: memory.visibility_scope,
+      taint_level: memory.taint_level,
+      score: memory.score,
+      content_text: memory.content_text,
+      source_event_ids: storage
+        .getMemoryLineage(memory.memory_id)
+        .filter((edge) => edge.child_memory_id === memory.memory_id && edge.parent_type === "event")
+        .map((edge) => edge.parent_id)
+    }));
+
+    const collections = allowedCollections(
+      storage,
+      profileMounts(storage, resolved.profile),
+      audience,
+      principal === "owner_verified"
+    );
+    const allowedFn = () => (options.preview ? collections : this.eventKnowledgeCollections(storage, eventId));
+    const rawKbHits = filteredText
+      ? await searchKnowledge(this, storage, filteredText, collections, signal, allowedFn)
+      : { results: [] };
+    const currentAllowed = allowedFn();
+    const knowledgeHits = rawKbHits.results.filter(
+      (h) =>
+        currentAllowed.includes(h.collectionId) &&
+        h.score >= instanceProfiles.capabilities.knowledge.honestForgetThreshold
+    );
+    const knowledgeEvidence = knowledgeHits.map((hit, index) => ({
+      markerNum: index + 1,
+      marker: `K${index + 1}`,
+      chunkId: hit.chunkId,
+      title: hit.title,
+      excerpt: hit.excerpt
+    }));
+
+    // Stage 3: Blackboard & Context Compilation
+    options.onStage?.("blackboard");
+    const computeEnergy =
+      continuous.compute_energy ?? continuous["companion.metabolic_energy"] ?? 1;
+    const stateValence =
+      continuous.state_valence ?? continuous["companion.mood_valence"] ?? 0;
+
     const compiledStudioPrompt = compileStudioPrompt(studioConfig, {
       audienceScope: effectivePublicMask ? "public_all" : "only_owner",
       venueType: venue,
       platform: channelId,
-      moodValence: effectivePublicMask ? undefined : continuous.instant_valence,
-      circadianEnergy: effectivePublicMask ? undefined : continuous.circadian_energy,
-      metabolicEnergy: effectivePublicMask ? undefined : continuous.metabolic_energy
+      continuousStates: effectivePublicMask ? undefined : continuous
     });
 
-    const sessionId = createHash("sha256").update(JSON.stringify([manifest.soul_id, target, channelId, sessionKey])).digest("hex");
-    const dynamicLlmConfig = resolveProviderConfig(infrastructure, routedBinding, this.hostDir, this.soulDir, sessionId);
-    // D1 is shared across channels. Only replay this session's turns; knowledge is recalled
-    // afresh under the current mounts and audience instead of replaying an old quotation.
+    const sessionId = createHash("sha256")
+      .update(JSON.stringify([manifest.instance_id, target, channelId, sessionKey]))
+      .digest("hex");
+    const dynamicLlmConfig = resolveProviderConfig(
+      infrastructure,
+      routedBinding,
+      this.hostDir,
+      this.instanceDir,
+      sessionId
+    );
     const history = snapBefore.D1_WORKING_TURN.recent_turns;
     const modelWindow = getEffectiveModelContextWindow(dynamicLlmConfig);
-    const canReplay = (turn: typeof history[number]) => {
+    const canReplay = (turn: (typeof history)[number]) => {
       const event = storage.getEventById(turn.event_id.replace(/:w1$/, ""));
-      if (!event || event.redacted_at_ts_ms !== null || event.source_channel_id !== channelId ||
-          event.principal_id !== input.principalId || event.audience_scope !== audience) return false;
+      if (
+        !event ||
+        event.redacted_at_ts_ms !== null ||
+        event.source_channel_id !== channelId ||
+        event.principal_id !== input.principalId ||
+        event.audience_scope !== audience
+      ) {
+        return false;
+      }
       try {
         const meta = JSON.parse(event.payload_json);
-        return !meta?.channel_process_redacted && meta?.thread === input.thread && meta?.profile_id === resolved.profile.id &&
-          !(turn.role === "assistant" && meta.knowledge_consulted);
+        return (
+          !meta?.channel_process_redacted &&
+          meta?.thread === input.thread &&
+          meta?.profile_id === resolved.profile.id &&
+          !(turn.role === "assistant" && meta.knowledge_consulted)
+        );
       } catch {
         return false;
       }
     };
-    function* recentSessionHistory(): Iterable<string> {
-      if (effectivePublicMask) return;
-      for (let index = history.length - 1; index >= 0; index--) {
-        const turn = history[index]!;
-        if (canReplay(turn)) yield `${turn.role}: ${turn.text}`;
+
+    const windowPlan = planDialogueWindow(
+      dynamicLlmConfig,
+      { userText: filteredText, compiledBlackboardText: "" },
+      resolved.route.maxContextTokens
+    );
+    const effectiveBlackboardBudget = windowPlan?.useModelWindow
+      ? windowPlan.maxInputTokens
+      : resolved.route.maxContextTokens || studioConfig.agentStudio.maxBlackboardTokens || 2_200;
+
+    const replayableTurns = effectivePublicMask ? [] : history.filter(canReplay);
+    let workingTurnText = "";
+    if (!effectivePublicMask) {
+      if (modelWindow === undefined) {
+        workingTurnText = replayableTurns
+          .slice(-24)
+          .map((turn) => `${turn.role}: ${turn.text}`)
+          .join("\n");
+      } else {
+        const charCap = Math.max(0, Math.floor((windowPlan?.maxInputTokens ?? 4096) * 2.2));
+        const picked: string[] = [];
+        let usedChars = 0;
+        for (let i = replayableTurns.length - 1; i >= 0; i--) {
+          const line = `${replayableTurns[i]!.role}: ${replayableTurns[i]!.text}`;
+          if (usedChars + line.length > charCap) break;
+          picked.unshift(line);
+          usedChars += line.length + 1;
+        }
+        workingTurnText = picked.join("\n");
       }
     }
-    const visibleTurns = !effectivePublicMask && modelWindow === undefined ? history.slice(-24).filter(canReplay) : [];
-    const latestTurn = history.at(-1);
-    if (options.preview && evaluateCrisisGuard(input.text, clock).status === "INTERCEPTED_CRISIS")
-      throw new Error("Local intervention handles this input without model inference");
-    const turn = await w1.runTurnAsync({
-      event_id: eventId,
-      target_channel_id: this.channelGateway.listConnections(isSandbox ? "sandbox" : "live")
-        .some(connection => connection.channel_id === channelId) ? channelId : undefined,
-      principal,
-      venue_type: venue,
-      audience_scope: audience,
-      modality,
-      summary_text: input.text,
-      knowledgeRecall: async signal => {
-        const collections=allowedCollections(storage,profileMounts(storage,resolved.profile),audience,principal==="owner_verified");
-        const allowed = () => options.preview ? collections : this.eventKnowledgeCollections(storage,eventId);
-        const hits = input.text ? await searchKnowledge(this,storage,input.text,collections,signal,allowed) : { results: [] };
-        const currentAllowed = allowed();
-        return hits.results.filter(h=>currentAllowed.includes(h.collectionId) && h.score>=soulProfiles.capabilities.knowledge.honestForgetThreshold);
-      },
-      liveStudioContext: {
-        dialogueProfile: response?.implementation.inputFormat === "bounded_observation" ? createW1DialogueProfile(response.implementation) : undefined,
-        publicMask: effectivePublicMask,
-        workingTurnText: visibleTurns.map((turn) => `${turn.role}: ${turn.text}`).join("\n"),
-        workingTurnHistory: modelWindow === undefined ? undefined : recentSessionHistory(),
-        allowUnsaidRemainder: Boolean(!effectivePublicMask && latestTurn &&
-          (modelWindow === undefined ? visibleTurns.at(-1) === latestTurn : canReplay(latestTurn))),
-        personaName: studioConfig.soulStudio.displayName,
-        corePersonalityPrompt: studioConfig.soulStudio.corePersonalityPrompt,
-        roleLabel: primaryRoleMeta?.label,
-        catchphrases: studioConfig.soulStudio.catchphrases,
-        bannedCliches: studioConfig.soulStudio.bannedCliches,
-        lorebook,
-        promptSources: compiledStudioPrompt.bricks.map(brick => ({ id: "studio/" + brick.id,
-          version: createHash("sha256").update(studioConfig.soulStudio.promptBricks.find(item => item.id === brick.id)!.template).digest("hex"),
-          field: "system", authority: "host_profile", source: brick.source, text: brick.rendered, budget: brick.maxTokens,
-          disposition: brick.reason ?? "included" })),
-        configuredInstructions: compiledStudioPrompt.bricks.filter(brick => brick.included)
-          .map(brick => "### " + brick.title + "\n" + brick.rendered).join("\n\n"),
-        dynamicLlmConfig: { ...dynamicLlmConfig, traceLease },
-        maxTotalTokens: resolved.route.maxContextTokens
+
+    const extraSlots: DynamicBlackboardSlotInput[] = [];
+    const promptSources: PromptSourcePart[] = compiledStudioPrompt.bricks.map((brick) => ({
+      id: "studio/" + brick.id,
+      version: createHash("sha256")
+        .update(studioConfig.agentStudio.promptBricks.find((item) => item.id === brick.id)?.template ?? "")
+        .digest("hex"),
+      field: "system",
+      authority: "host_profile",
+      source: brick.source,
+      text: brick.rendered,
+      budget: brick.maxTokens,
+      disposition: brick.reason ?? "included"
+    }));
+
+    if (!effectivePublicMask && studioConfig.agentStudio.referenceBooks.length > 0) {
+      const refEntries = studioConfig.agentStudio.referenceBooks.map((item) => ({
+        entry_id: item.id,
+        keys: item.keys,
+        secondary_keys: item.secondaryKeys,
+        content: item.content,
+        enabled: item.enabled,
+        priority: item.priority,
+        recursive_depth: 3,
+        max_token_budget: item.tokenBudget
+      }));
+      const activated = await decodeLorebookSimulation(host, refEntries, filteredText).catch(() => []);
+      if (activated.length > 0) {
+        const refText = activated
+          .map((entry) =>
+            typeof entry === "object" && entry !== null && "content" in entry
+              ? String((entry as { content: unknown }).content)
+              : JSON.stringify(entry)
+          )
+          .filter(Boolean)
+          .join("\n");
+        if (refText) {
+          extraSlots.push({ slot_id: "slot.reference_books", content: refText, max_tokens: 400, priority: 75 });
+          promptSources.push({
+            id: "studio/reference_books",
+            version: "1",
+            field: "system",
+            authority: "host_profile",
+            source: "reference_books",
+            text: refText,
+            budget: 400,
+            disposition: "included"
+          });
+        }
       }
-    }, { ...options, signal, deferDeliveryReceipt: true, infer: channelInference({ studio: studioConfig,
-      host, response, currentStudio: options.preview ? undefined : () => readConsoleStudioConfig(this.soulDir), upstream: this.channelUpstream, modelPackageId: this.dialogueModelPackageId, sandboxFallback: this.allowDeterministicSandbox,
-      preview: Boolean(options.preview), trace: options.preview ? undefined : traceLease }) });
-    signal.throwIfAborted();
+    }
+
+    for (const contrib of sortFacetsByPriority(host.listFacets(cognitionContextContributorFacet))) {
+      if (!host.allowsAudienceScope(contrib.packageId, audience, contrib.facetId)) continue;
+      const readable = selectReadableSnapshot(host, contrib.packageId, snapBefore);
+      const contributed = await host.invokeFacetAsync(contrib, (facet) =>
+        facet.contributeToBlackboard(readable, 240, { text: filteredText })
+      );
+      if (contributed?.text) {
+        extraSlots.push({ slot_id: contributed.slot_id, content: contributed.text, max_tokens: 240, priority: 85 });
+        if (contrib.packageId === "ai0.perception.crisis-safety-guard" && contributed.text.includes("安全守卫")) {
+          policyGateStatus = "INTERCEPTED_POLICY";
+          policyVerdicts.push({
+            gate_id: contrib.packageId,
+            status: "INTERCEPTED_POLICY",
+            reason: "CRISIS_SUPPORT_GUIDANCE"
+          });
+        }
+      }
+    }
+
+    if (!options.preview && policyGateStatus === "INTERCEPTED_POLICY") {
+      const ym = new Date(nowMs).toISOString().slice(0, 7);
+      storage.incrementPolicyInterventionCount(ym);
+    }
+
+    const compiledBlackboard = await agent.blackboardCompiler.compile(
+      snapBefore,
+      {
+        max_total_tokens: effectiveBlackboardBudget,
+        tier0_safety_invariants: "",
+        narrative_self_text: archiveConfig.narrative,
+        memory_projection_text: recalledMemories.slice(0, 6).map((m) => m.content_text).join("\n"),
+        ...(windowPlan?.useModelWindow
+          ? { slot_token_budgets: { "slot.tier1_working_turn": Math.max(520, effectiveBlackboardBudget - 1_200) } }
+          : {}),
+        ...(workingTurnText
+          ? { slot_content: { "slot.tier1_working_turn": workingTurnText } }
+          : {}),
+        ...(extraSlots.length > 0 ? { extra_slots: extraSlots } : {})
+      },
+      audience
+    );
+
+    const routeDecision = this.computeRouter.routeForRegion("W1_fast_dialogue", computeEnergy, 1.0);
+    const routedModelId =
+      dynamicLlmConfig?.model ??
+      routedBinding?.modelId ??
+      routeDecision.selected_model_id ??
+      routeDecision.primary_model_id;
+
+    const contextData: Record<string, string> = {};
+    for (const slot of compiledBlackboard.slots) {
+      if (!slot.locked && slot.content) contextData[slot.slot_id] = slot.content;
+    }
+
+    // Stage 4: Generating via ComposedAgentRuntime.runScopedTurn
+    options.onStage?.("generating");
+    let surfaceUtterance = suppressedReplyText ?? "";
+    let chosenStrategy = "policy_guard_interception";
+    let rationaleText = chosenStrategy;
+    let providerUsed = "local";
+    let modelUsed = "policy-guard";
+    let usage: import("@ai0/protocol").ChannelTokenUsage | undefined;
+    let proposedImpulse: Record<string, string> = {};
+
+    if (suppressedReplyText === undefined) {
+      const infer = channelInference({
+        studio: studioConfig,
+        host,
+        agent,
+        response,
+        currentStudio: options.preview ? undefined : () => readConsoleStudioConfig(this.instanceDir),
+        upstream: this.channelUpstream,
+        modelPackageId: this.dialogueModelPackageId,
+        sandboxFallback: this.allowDeterministicSandbox,
+        preview: Boolean(options.preview),
+        trace: options.preview ? undefined : traceLease,
+        channelId,
+        sessionId,
+        principalId: input.principalId ?? "owner:local"
+      });
+
+      const synthesisInput: DialogueSynthesisInput = {
+        stepId: eventId,
+        userText: filteredText,
+        compiledBlackboardText: compiledBlackboard.compiled_prompt_text,
+        personaName: studioConfig.agentStudio.displayName,
+        coreSystemPrompt: studioConfig.agentStudio.coreSystemPrompt
+          ? [
+              primaryRoleMeta?.label ? `[Role: ${primaryRoleMeta.label}]` : "",
+              studioConfig.agentStudio.coreSystemPrompt
+            ]
+              .filter(Boolean)
+              .join("\n")
+          : undefined,
+        signaturePhrases: studioConfig.agentStudio.signaturePhrases,
+        bannedCliches: studioConfig.agentStudio.bannedCliches,
+        venueType: venue,
+        audienceScope: audience,
+        socialMaskActive: effectivePublicMask,
+        stateValence,
+        computeEnergy,
+        throttledDowngraded: routeDecision.throttled_fallback,
+        recalledMemorySnippets: recalledMemories.slice(0, 6).map((m) => m.content_text),
+        knowledgeEvidence: knowledgeEvidence.map(({ marker, title, excerpt }) => ({ marker, title, excerpt })),
+        contextData,
+        promptSources,
+        routedModelId,
+        dynamicLlmConfig
+      };
+
+      const generated = await infer(synthesisInput, signal, options.onReasoning);
+      signal.throwIfAborted();
+      surfaceUtterance = generated.surface_utterance;
+      chosenStrategy = typeof generated.chosen_strategy === "string" ? generated.chosen_strategy : "universal_agent_turn";
+      rationaleText = typeof generated.rationale === "string" ? generated.rationale : chosenStrategy;
+      providerUsed = generated.provider_used;
+      modelUsed = generated.model_used;
+      usage = generated.usage;
+
+      const impulses = generated.projectStateImpulses?.(preState) ?? {};
+      if (Object.keys(impulses).length > 0) {
+        const nextValues: Record<string, number> = { ...preState };
+        for (const [k, delta] of Object.entries(impulses)) {
+          if (typeof delta === "number" && Number.isFinite(delta)) {
+            proposedImpulse[k] = delta >= 0 ? `+${delta.toFixed(3)}` : delta.toFixed(3);
+            nextValues[k] = Math.max(-1, Math.min(1, (nextValues[k] ?? 0) + delta));
+          }
+        }
+        coordinator.submitProposal({
+          proposal_id: `impulse:${eventId}`,
+          domain: "D2_CONTINUOUS_STATES",
+          base_rev: coordinator.getSnapshot().domain_revs.D2_CONTINUOUS_STATES,
+          source_event_ids: [eventId],
+          payload: { values: nextValues }
+        });
+      }
+    }
+
+    // Record user turn into D1_WORKING_TURN; assistant turn is committed upon delivery receipt confirmation
+    coordinator.submitProposal({
+      proposal_id: `turn_u:${eventId}`,
+      domain: "D1_WORKING_TURN",
+      base_rev: coordinator.getSnapshot().domain_revs.D1_WORKING_TURN,
+      source_event_ids: [eventId],
+      payload: { append_turn: { event_id: eventId, role: "user", text: input.text } }
+    });
+
+    const intentId = `int_${eventId}`;
+    const communicativeIntent: CommunicativeIntentEnvelope = {
+      intentId,
+      correlationEventId: eventId,
+      intent: "communicate",
+      utterance: surfaceUtterance,
+      deliveryConstraints: {
+        audienceScope: audience
+      }
+    };
+
+    const hasTargetChannel =
+      this.channelGateway.listConnections(modeKey).some((connection) => connection.channel_id === channelId) ||
+      this.channelGateway.negotiator.hasChannel(channelId);
+
+    let expression;
+    if (hasTargetChannel) {
+      const dispatch = this.channelGateway.negotiator.negotiate(communicativeIntent, channelId);
+      if (dispatch.status === "held_pending_compliant_channel") {
+        throw new PendingExpressionDelivery(communicativeIntent, channelId);
+      }
+      expression = dispatch.envelope;
+    } else {
+      expression = ExpressionEnvelopeSchema.parse({
+        intent_id: intentId,
+        correlation_event_id: eventId,
+        chunk_seq: 0,
+        is_final: true,
+        action_type: "speak",
+        fallback_text: surfaceUtterance,
+        delivery_constraints: communicativeIntent.deliveryConstraints,
+        extensions: {}
+      });
+    }
+
+    const snapAfter = coordinator.getSnapshot();
+    const trace = projectTurnTrace({
+      traceId: `trace_${eventId}`,
+      targetInstance: target,
+      turnEventId: eventId,
+      virtualTsMs: nowMs,
+      stateRevBefore,
+      stateRevAfter: snapAfter.state_rev,
+      principal,
+      venueType: venue,
+      audienceScope: audience,
+      modality,
+      summaryText: input.text,
+      policyGateStatus,
+      policyGateVerdicts: policyVerdicts,
+      sqlAudienceFilterEnforced: retrieval.sql_audience_filter_enforced,
+      recalledMemories,
+      preState,
+      proposedImpulse,
+      clampedPostState: snapAfter.D2_CONTINUOUS_STATES.values,
+      chosenStrategy,
+      rationaleText,
+      expression,
+      deliveryReceipt: null
+    });
+
+    const usedMemoryIds = recalledMemories.map((m) => m.memory_id);
+    const usedKnowledge = knowledgeEvidence.length > 0;
 
     storage.runInTransaction(() => {
-      storage.saveTurnDecisionTrace(turn.trace);
-      if (turn.usedMemoryIds) storage.sqlite.prepare(
-        "UPDATE event_log SET payload_json=json_set(payload_json,'$.used_memory_ids',json(?)) WHERE event_id=?"
-      ).run(JSON.stringify(turn.usedMemoryIds), eventId);
-      if(turn.usedKnowledge) storage.sqlite.prepare("UPDATE event_log SET payload_json=json_set(payload_json,'$.knowledge_consulted',1) WHERE event_id=?").run(eventId);
-      for (const s of turn.knowledgeSources ?? []) storage.sqlite.prepare(
-        "INSERT OR IGNORE INTO knowledge_turn_sources(event_id,chunk_id,marker) SELECT ?,chunk_id,? FROM knowledge_chunks WHERE chunk_id=?"
-      ).run(eventId,s.marker,s.chunkId);
-      if (principal === "owner_verified" && audience === "only_owner" && input.text.trim().length >= 8 && !/(忘掉|遗忘|forget)/iu.test(input.text)) {
+      storage.saveTurnDecisionTrace(trace);
+      if (usedMemoryIds.length > 0) {
+        storage.sqlite
+          .prepare("UPDATE event_log SET payload_json=json_set(payload_json,'$.used_memory_ids',json(?)) WHERE event_id=?")
+          .run(JSON.stringify(usedMemoryIds), eventId);
+      }
+      if (usedKnowledge) {
+        storage.sqlite
+          .prepare("UPDATE event_log SET payload_json=json_set(payload_json,'$.knowledge_consulted',1) WHERE event_id=?")
+          .run(eventId);
+      }
+      for (const s of knowledgeEvidence) {
+        storage.sqlite
+          .prepare(
+            "INSERT OR IGNORE INTO knowledge_turn_sources(event_id,chunk_id,marker) SELECT ?,chunk_id,? FROM knowledge_chunks WHERE chunk_id=?"
+          )
+          .run(eventId, s.markerNum, s.chunkId);
+      }
+      if (
+        principal === "owner_verified" &&
+        audience === "only_owner" &&
+        input.text.trim().length >= 8 &&
+        !/(忘掉|遗忘|forget)/iu.test(input.text)
+      ) {
         storage.insertMemoryWithLineage(
           {
             memory_id: `mem_${eventId}`,
@@ -850,39 +1651,51 @@ export class Ai0DaemonRuntime {
             created_virtual_ts: nowMs,
             last_recalled_ts: nowMs,
             valid_from_virtual_ts: nowMs,
-            created_at_rev: coordinator.getSnapshot().state_rev
+            created_at_rev: snapAfter.state_rev
           },
           [{ parent_type: "event", parent_id: eventId, relation_type: "derived_from" }]
         );
       }
     });
-    if (!options.eventId) this.lastIntentEventId.set(turn.expression.intent_id, eventId);
+
+    this.adminServer.broadcastTelemetry(
+      "[TRACE]",
+      { trace_id: trace.trace_id, rev: trace.state_rev_after },
+      target,
+      nowMs
+    );
+    if (!options.eventId) this.lastIntentEventId.set(expression.intent_id, eventId);
 
     return {
       event_id: eventId,
-      expression: turn.expression,
-      modelRequestId: [eventId, eventId + "/0"].find(id => this.modelRequests[isSandbox ? "sandbox" : "live"].has(id)),
-      sources: this.knowledgeSources(isSandbox ? "sandbox" : "live",eventId),
-      trace: turn.trace,
-      compiledBlackboard: turn.compiledBlackboard,
-      route: turn.route,
-      provider: turn.provider,
-      usage: turn.usage,
+      expression,
+      modelRequestId: [eventId, eventId + "/0"].find((id) => this.modelRequests[modeKey].has(id)),
+      sources: this.knowledgeSources(modeKey, eventId),
+      trace,
+      compiledBlackboard,
+      route: routeDecision,
+      provider: { name: providerUsed, model: modelUsed },
+      usage,
       resolvedRoute: { ...resolved.route, primaryChat: routedBinding ?? resolved.route.primaryChat }
     };
   }
 
-  private eventKnowledgeCollections(storage: CoordinatorStorageMutator, eventId:string) {
-    const event=storage.getEventById(eventId);
-    if(!event || event.redacted_at_ts_ms!==null) return [];
-    const config=readSoulProfileConfig(this.soulDir);
-    const profile=config.profiles.find(p=>p.id===JSON.parse(event.payload_json).profile_id);
-    return allowedCollections(storage,profile ? profileMounts(storage,profile) : [],event.audience_scope,event.principal_trust==="owner_verified");
+  private eventKnowledgeCollections(storage: CoordinatorStorageMutator, eventId: string) {
+    const event = storage.getEventById(eventId);
+    if (!event || event.redacted_at_ts_ms !== null) return [];
+    const config = readInstanceProfileConfig(this.instanceDir);
+    const profile = config.profiles.find((p) => p.id === JSON.parse(event.payload_json).profile_id);
+    return allowedCollections(
+      storage,
+      profile ? profileMounts(storage, profile) : [],
+      event.audience_scope,
+      event.principal_trust === "owner_verified"
+    );
   }
 
-  knowledgeSources(mode:"live"|"sandbox",eventId:string) {
-    const storage=mode==="live"?this.storage:this.sandboxStorage;
-    return turnKnowledgeSources(storage,eventId,this.eventKnowledgeCollections(storage,eventId));
+  knowledgeSources(mode: "live" | "sandbox", eventId: string) {
+    const storage = mode === "live" ? this.storage : this.sandboxStorage;
+    return turnKnowledgeSources(storage, eventId, this.eventKnowledgeCollections(storage, eventId));
   }
 
   commitDelivery(mode: "live" | "sandbox", eventId: string, status: "completed" | "interrupted", offset: number) {
@@ -894,35 +1707,59 @@ export class Ai0DaemonRuntime {
     const existing = trace.steps.step8_delivery_receipt;
     if (existing) return existing;
     const text = Array.from(trace.steps.step7_emitted_intent.fallback_text);
-    const receipt = { status, spoken_char_offset: Math.min(text.length, Math.max(0, offset)), degraded_extensions: [] };
+    const receipt = {
+      status,
+      spoken_char_offset: Math.min(text.length, Math.max(0, offset)),
+      degraded_extensions: [] as string[]
+    };
     storage.runInTransaction(() => {
       storage.updateTurnTraceDeliveryReceipt(eventId, receipt);
-      if(status==="completed") countDeliveredSources(storage,eventId,text.slice(0,receipt.spoken_char_offset).join(""),Date.now());
-      if (receipt.spoken_char_offset) coordinator.submitProposal({
-        proposal_id: "delivery:" + eventId, domain: "D1_WORKING_TURN",
-        base_rev: coordinator.getSnapshot().domain_revs.D1_WORKING_TURN, source_event_ids: [eventId],
-        payload: { append_turn: { event_id: eventId + ":w1", role: "assistant",
-          text: text.slice(0, receipt.spoken_char_offset).join("") } }
-      });
+      if (status === "completed") {
+        countDeliveredSources(storage, eventId, text.slice(0, receipt.spoken_char_offset).join(""), Date.now());
+      }
+      if (receipt.spoken_char_offset) {
+        coordinator.submitProposal({
+          proposal_id: "delivery:" + eventId,
+          domain: "D1_WORKING_TURN",
+          base_rev: coordinator.getSnapshot().domain_revs.D1_WORKING_TURN,
+          source_event_ids: [eventId],
+          payload: {
+            append_turn: {
+              event_id: eventId + ":w1",
+              role: "assistant",
+              text: text.slice(0, receipt.spoken_char_offset).join("")
+            }
+          }
+        });
+      }
     });
     return receipt;
   }
 
-  handleChannelInterrupt(input: {
-    channel_id?: string;
-    intent_id: string;
-    spoken_char_offset: number;
-    full_text: string;
-    mode?: "live" | "sandbox";
-  }, eventId?: string) {
+  handleChannelInterrupt(
+    input: {
+      channel_id?: string;
+      intent_id: string;
+      spoken_char_offset: number;
+      full_text: string;
+      mode?: "live" | "sandbox";
+    },
+    eventId?: string
+  ) {
     const isSandbox = input.mode === "sandbox";
     const storage = isSandbox ? this.sandboxStorage : this.liveStorage;
     const turnEventId = eventId ?? this.lastIntentEventId.get(input.intent_id);
     const trace = turnEventId ? storage.getDecisionTraceByEvent(turnEventId) : undefined;
-    if (!turnEventId || !trace || trace.steps.step7_emitted_intent.intent_id !== input.intent_id) throw new Error("UNKNOWN_TURN");
-    const length=Array.from(trace.steps.step7_emitted_intent.fallback_text).length;
-    const receipt = this.commitDelivery(isSandbox ? "sandbox" : "live", turnEventId,
-      input.spoken_char_offset >= length ? "completed" : "interrupted", input.spoken_char_offset);
+    if (!turnEventId || !trace || trace.steps.step7_emitted_intent.intent_id !== input.intent_id) {
+      throw new Error("UNKNOWN_TURN");
+    }
+    const length = Array.from(trace.steps.step7_emitted_intent.fallback_text).length;
+    const receipt = this.commitDelivery(
+      isSandbox ? "sandbox" : "live",
+      turnEventId,
+      input.spoken_char_offset >= length ? "completed" : "interrupted",
+      input.spoken_char_offset
+    );
     const offset = receipt.spoken_char_offset;
     const unsaidRemainder = Array.from(trace.steps.step7_emitted_intent.fallback_text).slice(offset).join("");
 
@@ -954,11 +1791,12 @@ export class Ai0DaemonRuntime {
     const isSandbox = mode === "sandbox";
     const storage = isSandbox ? this.sandboxStorage : this.liveStorage;
     const clock = isSandbox ? this.sandboxClock : this.virtualClock;
-    const coordinator = isSandbox ? this.sandboxCoordinator : this.coordinator;
-    const compiler = isSandbox ? this.sandboxBlackboardCompiler : this.blackboardCompiler;
+    const agent = isSandbox ? this.sandboxAgent : this.liveAgent;
+    const coordinator = agent.coordinator;
+    const compiler = agent.blackboardCompiler;
     const extHost = isSandbox ? this.sandboxExtensionHost : this.extensionHost;
     const snapshot = coordinator.getSnapshot();
-    const archiveConfig = readSoulArchiveConfig(this.soulDir);
+    const archiveConfig = readInstanceArchiveConfig(this.instanceDir);
 
     const events = storage.listEvents({ limit: 50 });
     const memories = storage.queryMemoriesWithAudienceGuard({
@@ -978,22 +1816,21 @@ export class Ai0DaemonRuntime {
     }
 
     const kbRows = listKnowledgeCollections(storage);
-    const collectionIds = kbRows.map(c=>c.id);
+    const collectionIds = kbRows.map((c) => c.id);
 
     const traces = storage.listDecisionTraces(20);
     const compiled = await compiler.compile(
       snapshot,
       {
         max_total_tokens: 2_200,
-        tier0_safety_invariants:
-          "",
+        tier0_safety_invariants: "",
         narrative_self_text: archiveConfig.narrative,
         memory_projection_text: memories.slice(0, 4).map((m) => m.content_text).join("\n")
       },
       "only_owner"
     );
 
-    const redactionCount = await readRedactionLedgerCount(this.soulDir);
+    const redactionCount = await readRedactionLedgerCount(this.instanceDir);
     if (!isSandbox && storage !== this.liveStorage) return this.buildConsoleLiveSnapshot(mode);
     const milestones = storage.listMilestones(20).map((item) => ({
       id: item.milestone_id,
@@ -1014,7 +1851,9 @@ export class Ai0DaemonRuntime {
         text: trace.steps.step1_perception.summary_text,
         timestamp: new Date(trace.virtual_ts_ms).toISOString().slice(11, 19)
       });
-      if (!delivered || !["completed", "interrupted"].includes(delivered.status) || !delivered.spoken_char_offset) continue;
+      if (!delivered || !["completed", "interrupted"].includes(delivered.status) || !delivered.spoken_char_offset) {
+        continue;
+      }
       recentTranscript.push({
         id: `${trace.turn_event_id}:a`,
         role: "assistant",
@@ -1024,7 +1863,7 @@ export class Ai0DaemonRuntime {
     }
 
     const telemetryEntries: ConsoleLiveSnapshot["telemetryEntries"] = this.mutableState.telemetryFrames
-      .filter(frame => frame.target_instance === (isSandbox ? "sandbox:console" : "live"))
+      .filter((frame) => frame.target_instance === (isSandbox ? "sandbox:console" : "live"))
       .slice(-40)
       .map((frame) => ({
         id: `tel_${frame.sequence}`,
@@ -1043,32 +1882,44 @@ export class Ai0DaemonRuntime {
       }
     }
 
-    const { infrastructure, soulProfiles } = ensureOrthogonalStoresMigrated(this.soulDir, this.hostDir);
-    const profiles = soulProfiles.profiles.map(p => ({...p, knowledgeCollectionIds:profileMounts(storage,p,collectionIds)}));
-    const mountedCollections = new Set(profiles.flatMap(p=>p.knowledgeCollectionIds));
+    const { infrastructure, instanceProfiles } = ensureOrthogonalStoresMigrated(this.instanceDir, this.hostDir);
+    const profiles = instanceProfiles.profiles.map((p) => ({
+      ...p,
+      knowledgeCollectionIds: profileMounts(storage, p, collectionIds)
+    }));
+    const mountedCollections = new Set(profiles.flatMap((p) => p.knowledgeCollectionIds));
     const providerUsages = Object.fromEntries(
-      infrastructure.providerSources.map((src) => [src.id, findProviderReferences(src.id, soulProfiles)])
+      infrastructure.providerSources.map((src) => [src.id, findProviderReferences(src.id, instanceProfiles)])
     );
     const modelUsages = Object.fromEntries(
-      infrastructure.modelInstances.map((mdl) => [mdl.id, findProviderReferences(mdl.sourceId, soulProfiles, mdl.modelId, mdl.id)])
+      infrastructure.modelInstances.map((mdl) => [
+        mdl.id,
+        findProviderReferences(mdl.sourceId, instanceProfiles, mdl.modelId, mdl.id)
+      ])
     );
-    const skills = listAgentSkills(this.soulDir, this.bundledSkillsDir);
-    const studioConfig = readConsoleStudioConfig(this.soulDir, archiveConfig.identity.display_name);
-    const unawakened = !isSandbox && !this.hasAwakenedSoul;
-    // Keep legacy studio projection synchronized with orthogonal SSOT stores
+    const skills = listAgentSkills(this.instanceDir, this.bundledSkillsDir);
+    const studioConfig = readConsoleStudioConfig(this.instanceDir, archiveConfig.identity.display_name);
+    const inactive = !isSandbox && !this.hasActiveInstance;
+
     studioConfig.systemSettings = { ...infrastructure.systemSettings };
     studioConfig.ragSettings = {
-      chunkSize: soulProfiles.capabilities.knowledge.chunkSize,
-      chunkOverlap: soulProfiles.capabilities.knowledge.chunkOverlap,
-      topK: soulProfiles.capabilities.knowledge.topK,
-      denseWeight: soulProfiles.capabilities.knowledge.denseWeight,
-      bm25Weight: soulProfiles.capabilities.knowledge.bm25Weight,
-      honestForgetThreshold: soulProfiles.capabilities.knowledge.honestForgetThreshold
+      chunkSize: instanceProfiles.capabilities.knowledge.chunkSize,
+      chunkOverlap: instanceProfiles.capabilities.knowledge.chunkOverlap,
+      topK: instanceProfiles.capabilities.knowledge.topK,
+      denseWeight: instanceProfiles.capabilities.knowledge.denseWeight,
+      bm25Weight: instanceProfiles.capabilities.knowledge.bm25Weight,
+      uncertaintyThreshold: instanceProfiles.capabilities.knowledge.honestForgetThreshold
     };
     const activeDefaultProfile =
-      soulProfiles.profiles.find((p) => p.id === soulProfiles.defaultProfileId) ?? soulProfiles.profiles[0];
+      instanceProfiles.profiles.find((p) => p.id === instanceProfiles.defaultProfileId) ?? instanceProfiles.profiles[0];
     if (activeDefaultProfile) {
-      studioConfig.metabolicPolicy = { ...activeDefaultProfile.metabolicPolicy };
+      studioConfig.computeBudgetPolicy = {
+        dailyTokenBudget: activeDefaultProfile.computeBudgetPolicy.dailyTokenBudget,
+        usedTokensToday: activeDefaultProfile.computeBudgetPolicy.usedTokensToday,
+        fallbackThresholdPct: activeDefaultProfile.computeBudgetPolicy.throttleThresholdPct,
+        emergencyReservePct: activeDefaultProfile.computeBudgetPolicy.emergencyReservePct,
+        autoDowngradeEnabled: activeDefaultProfile.computeBudgetPolicy.autoDowngradeEnabled
+      };
       studioConfig.attentionPolicy = {
         focusHysteresisMs: activeDefaultProfile.conversationGate.focusHysteresisMs,
         neverBroadcastAll: activeDefaultProfile.conversationGate.neverBroadcastAll,
@@ -1078,54 +1929,85 @@ export class Ai0DaemonRuntime {
     }
     for (const plugin of this.pluginLoader.listPlugins()) {
       const manifest = plugin.manifest;
-      if (!studioConfig.ecosystem.plugins.some(item => item.id === manifest.extension_id)) {
-        studioConfig.ecosystem.plugins.push({ id: manifest.extension_id, name: manifest.display_name,
-          version: manifest.version, bus: manifest.facets[0] ?? "extension.service", carrier: manifest.carrier_kind,
-          enabled: plugin.enabled, description: "", configFields: [] });
+      if (!studioConfig.ecosystem.plugins.some((item) => item.id === manifest.extension_id)) {
+        studioConfig.ecosystem.plugins.push({
+          id: manifest.extension_id,
+          name: manifest.display_name,
+          version: manifest.version,
+          bus: manifest.facets[0] ?? "extension.service",
+          carrier: manifest.carrier_kind,
+          enabled: plugin.enabled,
+          description: "",
+          configFields: []
+        });
       }
     }
     const connections = this.channelGateway.listConnections(mode);
-    const conversations = buildConversationsList(storage, studioConfig, soulProfiles);
-    const availableSouls = unawakened ? [] : this.listSoulInstances();
+    const conversations = buildConversationsList(storage, studioConfig, instanceProfiles);
+    const availableInstances = inactive ? [] : this.listAgentInstances();
+    const d2Values = snapshot.D2_CONTINUOUS_STATES.values;
 
     return {
-      hasAwakenedSoul: this.hasAwakenedSoul,
+      hasActiveInstance: this.hasActiveInstance,
       readiness: this.computeReadiness(),
-      hostCards: listHostCharacterCards(this.hostDir).map(({ cardId, card }) => ({
-        cardId, name: card.data.name, description: card.data.description, creator: card.data.creator || undefined, tags: card.data.tags
+      hostBlueprints: listHostBlueprints(this.hostDir).map(({ blueprintId, blueprint }) => ({
+        blueprintId,
+        name: blueprint.display_name,
+        description: blueprint.description,
+        creator: blueprint.author || undefined,
+        tags: blueprint.tags
       })),
-      soulId: unawakened ? "" : archiveConfig.manifest.soul_id,
-      personaName: unawakened ? "未唤醒" : studioConfig.soulStudio.displayName || archiveConfig.identity.display_name,
-      soulDir: unawakened ? "" : this.soulDir,
+      hostCards: listHostCharacterCards(this.hostDir).map(({ cardId, card }) => ({
+        cardId,
+        name: card.data.name,
+        description: card.data.description,
+        creator: card.data.creator || undefined,
+        tags: card.data.tags
+      })),
+      instanceId: inactive ? "" : archiveConfig.manifest.instance_id,
+      personaName: inactive
+        ? "未实例化"
+        : studioConfig.agentStudio.displayName || archiveConfig.identity.display_name,
+      instanceDir: inactive ? "" : this.instanceDir,
       targetInstance: isSandbox ? "sandbox:console" : "live",
       stateRev: snapshot.state_rev,
       virtualTsMs: clock.nowMs(),
       virtualOffsetHours: isSandbox ? this.mutableState.virtualOffsetHours : 0,
       capabilityRevision: this.pluginLoader.revision,
       activeConnections: connections.length,
-      connectedChannelIds: [...new Set(connections.map(session => session.channel_id))],
-      eventsCount: unawakened ? 0 : Number(storage.sqlite.prepare("SELECT COUNT(*) AS n FROM event_log WHERE redacted_at_ts_ms IS NULL").get()?.n),
-      memoriesCount: unawakened ? 0 : Number(storage.sqlite.prepare("SELECT COUNT(*) AS n FROM memories WHERE invalidated_at_ts IS NULL").get()?.n),
-      tracesCount: unawakened ? 0 : Number(storage.sqlite.prepare("SELECT COUNT(*) AS n FROM turn_decision_traces").get()?.n),
+      connectedChannelIds: [...new Set(connections.map((session) => session.channel_id))],
+      eventsCount: inactive
+        ? 0
+        : Number(storage.sqlite.prepare("SELECT COUNT(*) AS n FROM event_log WHERE redacted_at_ts_ms IS NULL").get()?.n),
+      memoriesCount: inactive
+        ? 0
+        : Number(storage.sqlite.prepare("SELECT COUNT(*) AS n FROM memories WHERE invalidated_at_ts IS NULL").get()?.n),
+      tracesCount: inactive
+        ? 0
+        : Number(storage.sqlite.prepare("SELECT COUNT(*) AS n FROM turn_decision_traces").get()?.n),
       redactionLedgerCount: redactionCount,
-      metabolicEnergy: snapshot.D2_CONTINUOUS_STATES.values.metabolic_energy,
-      circadianEnergy: snapshot.D2_CONTINUOUS_STATES.values.circadian_energy,
-      moodValence: snapshot.D2_CONTINUOUS_STATES.values.instant_valence,
-      socialLonging: snapshot.D2_CONTINUOUS_STATES.values.drive_social_longing,
+      computeEnergy: d2Values.compute_energy ?? d2Values["companion.metabolic_energy"],
+      scheduleEnergy: d2Values.schedule_energy ?? d2Values["companion.circadian_energy"],
+      stateValence: d2Values.state_valence ?? d2Values["companion.mood_valence"],
+      socialLonging: d2Values.proactive_drive ?? d2Values["companion.social_longing"],
       frictionTension: snapshot.D5_IDENTITY_NARRATIVE.active_tensions.filter((t) => !t.resolved).length,
 
-      blackboardSlots: unawakened ? [] : compiled.slots.map((slot, idx) => ({
-        id: slot.slot_id,
-        label: slot.slot_id.replace(/^slot\./, "").replaceAll("_", " "),
-        tokenCount: slot.tokens,
-        quotaTokens: Math.max(slot.tokens + 80, 260),
-        priority: idx + 1,
-        summary: slot.content.slice(0, 96) || "Empty slot",
-        locked: slot.locked
-      })),
-      compiledBlackboardPrompt: unawakened ? "" : compiled.compiled_prompt_text,
-      totalBlackboardTokens: unawakened ? 0 : compiled.total_tokens,
-      maxBlackboardTokens: unawakened ? 0 : studioConfig.soulStudio.maxBlackboardTokens || compiled.max_total_tokens,
+      blackboardSlots: inactive
+        ? []
+        : compiled.slots.map((slot, idx) => ({
+            id: slot.slot_id,
+            label: slot.slot_id.replace(/^slot\./, "").replaceAll("_", " "),
+            tokenCount: slot.tokens,
+            quotaTokens: Math.max(slot.tokens + 80, 260),
+            priority: idx + 1,
+            summary: slot.content.slice(0, 96) || "Empty slot",
+            locked: slot.locked
+          })),
+      compiledBlackboardPrompt: inactive ? "" : compiled.compiled_prompt_text,
+      totalBlackboardTokens: inactive ? 0 : compiled.total_tokens,
+      maxBlackboardTokens: inactive
+        ? 0
+        : studioConfig.agentStudio.maxBlackboardTokens || compiled.max_total_tokens,
       lineageNodes: memories.map((memory) => ({
         id: memory.memory_id,
         label: memory.content_text.slice(0, 22),
@@ -1134,13 +2016,18 @@ export class Ai0DaemonRuntime {
         taintLevel: memory.taint_level,
         contentText: memory.content_text,
         parentIds: edgesByChild.get(memory.memory_id) ?? [],
-        sealed: memory.memory_tier === "topic_taboo_seal"
+        sealed: memory.memory_tier === "restricted_policy_guard"
       })),
-      knowledgePacks: kbRows.map(row => ({id:row.id,name:row.name,documents:row.documents,citations:row.citations,
-        mounted:mountedCollections.has(row.id),
-        sampleText:""})),
+      knowledgePacks: kbRows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        documents: row.documents,
+        citations: row.citations,
+        mounted: mountedCollections.has(row.id),
+        sampleText: ""
+      })),
       milestones,
-      extensions: this.pluginLoader.listPlugins().map(plugin => {
+      extensions: this.pluginLoader.listPlugins().map((plugin) => {
         const id = plugin.manifest.extension_id;
         const mounted = extHost.getPackage(id);
         const cfgState = this.pluginLoader.getPluginConfig(extHost, id);
@@ -1170,29 +2057,51 @@ export class Ai0DaemonRuntime {
           currentConfig: cfgState.config
         };
       }),
-      sleepJournal: unawakened ? [] : isSandbox
-        ? events.filter(event => event.event_category === "sleep_consolidation_run").map(event => ({
-            title: "睡眠整理", date: new Date(event.wall_ts_ms).toISOString(), content: event.summary_text }))
-        : studioConfig.evolution.dreamJournal.map(({ title, date, content }) => ({ title, date, content })),
+      consolidationJournal: inactive
+        ? []
+        : isSandbox
+          ? events
+              .filter((event) => event.event_category === "sleep_consolidation_run")
+              .map((event) => ({
+                title: "后台记忆固结",
+                date: new Date(event.wall_ts_ms).toISOString(),
+                content: event.summary_text
+              }))
+          : studioConfig.evolution.consolidationJournal.map(({ title, date, content }) => ({
+              title,
+              date,
+              content
+            })),
       recentTraces: traces,
       latestTrace: traces[0],
       telemetryEntries,
-      homeostasisSamples: buildHomeostasisSamples(snapshot, studioConfig.soulStudio.circadianAnchors),
-      sb243Metrics: storage.getSb243Metrics(),
+      homeostasisSamples: buildContinuousStateSamples(snapshot, studioConfig.agentStudio.scheduleAnchors),
+      policyAuditMetrics: storage.getPolicyAuditMetrics(),
       pragmaStatus: storage.getTablePragmaStatus(),
       recentTranscript,
-      studioConfig: unawakened ? undefined : { ...studioConfig, agency: { ...studioConfig.agency,
-        activeTasks: studioConfig.agency.activeTasks.map(task => ({ ...task,
-          approvalCurrent: isTaskExecutionApproved(task, studioConfig.agency.subAgents.find(agent => agent.id === task.subAgentId))
-        })) } },
+      studioConfig: inactive
+        ? undefined
+        : {
+            ...studioConfig,
+            agency: {
+              ...studioConfig.agency,
+              activeTasks: studioConfig.agency.activeTasks.map((task) => ({
+                ...task,
+                approvalCurrent: isTaskExecutionApproved(
+                  task,
+                  studioConfig.agency.subAgents.find((sub) => sub.id === task.subAgentId)
+                )
+              }))
+            }
+          },
       infrastructure,
-      soulProfiles: {...soulProfiles,profiles},
+      instanceProfiles: { ...instanceProfiles, profiles },
       providerUsages,
       modelUsages,
       skills,
       conversations,
-      availableSouls,
-      narrativeText: unawakened ? undefined : archiveConfig.narrative
+      availableInstances,
+      narrativeText: inactive ? undefined : archiveConfig.narrative
     };
   }
 
@@ -1203,6 +2112,8 @@ export class Ai0DaemonRuntime {
     this.archiveLifetime.abort();
     for (const controller of this.revoked.values()) controller.abort();
     for (const composition of this.compositions) void composition.dispose();
+    this.liveAgent.stop();
+    this.sandboxAgent.stop();
     this.liveStorage.close();
     this.sandboxStorage.close();
     for (const forkStorage of this.mutableState.sandboxForks.values()) {
@@ -1212,13 +2123,11 @@ export class Ai0DaemonRuntime {
   }
 }
 
-export function createDefaultDaemonRuntime(
-  options: DefaultDaemonOptions = {}
-): Ai0DaemonRuntime {
+export function createDefaultDaemonRuntime(options: DefaultDaemonOptions = {}): Ai0DaemonRuntime {
   const sandboxDir = mkdtempSync(join(tmpdir(), "ai0-sandbox-console-"));
   const openedStores: CoordinatorStorageMutator[] = [];
   try {
-    return composeDaemonRuntime(options, sandboxDir, path => {
+    return composeDaemonRuntime(options, sandboxDir, (path) => {
       const storage = new CoordinatorStorageMutator(path);
       openedStores.push(storage);
       return storage;
@@ -1235,35 +2144,48 @@ function composeDaemonRuntime(
   sandboxDir: string,
   openStorage: (path: string) => CoordinatorStorageMutator
 ): Ai0DaemonRuntime {
-  const explicitSoul = options.soulDir === undefined ? undefined : resolve(options.soulDir);
-  const soulsRoot = resolve(options.soulsRoot ?? (explicitSoul ? dirname(explicitSoul) : "souls"));
-  const hostDir = explicitSoul ? resolveHostInfrastructureDir(explicitSoul) : join(soulsRoot, "host");
-  const discovered = explicitSoul ? undefined : discoverSoulDirectories(soulsRoot)[0];
-  const soulDir = explicitSoul ?? (discovered ? join(soulsRoot, discovered) : join(sandboxDir, "unawakened-placeholder.soul"));
+  const explicitInstance = options.instanceDir === undefined ? undefined : resolve(options.instanceDir);
+  const instancesRoot = resolve(
+    options.instancesRoot ?? (explicitInstance ? dirname(explicitInstance) : "agents")
+  );
+  const hostDir = explicitInstance ? resolveHostInfrastructureDir(explicitInstance) : join(instancesRoot, "host");
+  const discovered = explicitInstance ? undefined : discoverInstanceDirectories(instancesRoot)[0];
+  const instanceDir =
+    explicitInstance ?? (discovered ? join(instancesRoot, discovered) : join(sandboxDir, "unawakened-placeholder.agent"));
   const allowDeterministicSandbox = options.allowDeterministicSandbox === true;
-  const hasAwakenedSoul = Boolean(explicitSoul || discovered);
-  const layout = initializeSoulDirectory(soulDir, hasAwakenedSoul ? {} : { displayName: "未唤醒" });
-  if (!hasAwakenedSoul) readConsoleStudioConfig(soulDir, "未唤醒");
-  const initialOrthogonal = ensureOrthogonalStoresMigrated(soulDir, hostDir);
+  const hasActiveInstance = Boolean(explicitInstance || discovered);
+  const layout = initializeInstanceDirectory(instanceDir, hasActiveInstance ? {} : { displayName: "未实例化" });
+  if (!hasActiveInstance) readConsoleStudioConfig(instanceDir, "未实例化");
+  const initialOrthogonal = ensureOrthogonalStoresMigrated(instanceDir, hostDir);
   const initialDefaultProfile =
-    initialOrthogonal.soulProfiles.profiles.find((p) => p.id === initialOrthogonal.soulProfiles.defaultProfileId) ??
-    initialOrthogonal.soulProfiles.profiles[0]!;
-  const liveStorage = openStorage(layout.soulCoreDatabasePath);
+    initialOrthogonal.instanceProfiles.profiles.find(
+      (p) => p.id === initialOrthogonal.instanceProfiles.defaultProfileId
+    ) ?? initialOrthogonal.instanceProfiles.profiles[0]!;
+  const liveStorage = openStorage(layout.instanceCoreDatabasePath);
   const virtualClock = new VirtualClock({ targetInstance: targetInstanceOf(options.targetInstance) });
 
-  const libraryIds=listKnowledgeCollections(liveStorage).map(c=>c.id);
-  const config=initialOrthogonal.soulProfiles;
-  const profiles=config.profiles.map(p=>({...p,knowledgeCollectionIds:p.knowledgeCollectionIds.map(id=>{
-    const [resolved]=mountedCollectionIds([id],libraryIds);
-    return resolved && libraryIds.includes(resolved) ? resolved : id;
-  })}));
-  if(profiles.some((p,i)=>p.knowledgeCollectionIds.some((id,j)=>id!==config.profiles[i]?.knowledgeCollectionIds[j])))
-    writeSoulProfileConfig(soulDir,{...config,profiles});
-  const sandboxSoulDir = join(sandboxDir, "sandbox.soul");
-  const sandboxLayout = initializeSoulDirectory(sandboxSoulDir);
-  const sandboxStorage = openStorage(sandboxLayout.soulCoreDatabasePath);
+  const libraryIds = listKnowledgeCollections(liveStorage).map((c) => c.id);
+  const config = initialOrthogonal.instanceProfiles;
+  const profiles = config.profiles.map((p) => ({
+    ...p,
+    knowledgeCollectionIds: p.knowledgeCollectionIds.map((id) => {
+      const [resolved] = mountedCollectionIds([id], libraryIds);
+      return resolved && libraryIds.includes(resolved) ? resolved : id;
+    })
+  }));
+  if (
+    profiles.some((p, i) =>
+      p.knowledgeCollectionIds.some((id, j) => id !== config.profiles[i]?.knowledgeCollectionIds[j])
+    )
+  ) {
+    writeInstanceProfileConfig(instanceDir, { ...config, profiles });
+  }
 
-  const soulArchiveManager = new SoulArchiveManager(soulDir);
+  const sandboxInstanceDir = join(sandboxDir, "sandbox.agent");
+  const sandboxLayout = initializeInstanceDirectory(sandboxInstanceDir);
+  const sandboxStorage = openStorage(sandboxLayout.instanceCoreDatabasePath);
+
+  const instanceArchiveManager = new InstanceArchiveManager(instanceDir);
   const liveRetriever = new HybridMemoryRetriever(liveStorage);
   const liveHardForget = new HardForgetEngine(liveStorage.sqlite);
   const sandboxRetriever = new HybridMemoryRetriever(sandboxStorage);
@@ -1273,51 +2195,61 @@ function composeDaemonRuntime(
     initialVirtualTsMs: virtualClock.nowMs()
   });
 
-  const extensionHost = new ExtensionCoreHost();
-  const sandboxExtensionHost = new ExtensionCoreHost();
-  const coordinatorTraces: KernelTurnTrace[] = [];
   let runtimeRef: Ai0DaemonRuntime | undefined;
   const getLiveStorage = () => runtimeRef?.storage ?? liveStorage;
-  const coordinator = new AuthoritativeStateCoordinator(
-    virtualClock,
-    createCoordinatorStorage(getLiveStorage, coordinatorTraces), extensionHost
-  );
-  const sandboxCoordinator = new AuthoritativeStateCoordinator(
-    sandboxClock,
-    createCoordinatorStorage(() => sandboxStorage, coordinatorTraces), sandboxExtensionHost
-  );
+  const coordinatorTraces: KernelTurnTrace[] = [];
+
+  const extensionHost = new ExtensionCoreHost({
+    contractArchiveLedger: createContractArchiveLedger(getLiveStorage, virtualClock)
+  });
+  const sandboxExtensionHost = new ExtensionCoreHost({
+    contractArchiveLedger: createContractArchiveLedger(() => sandboxStorage, sandboxClock)
+  });
+
+  const liveAgent = createUniversalAgent({
+    host: extensionHost,
+    clock: virtualClock,
+    coordinatorStorage: createCoordinatorStorage(getLiveStorage, coordinatorTraces),
+    sessionStorage: createSessionGraphStorage(getLiveStorage),
+    stepJournal: createStepJournalStorage(getLiveStorage, virtualClock),
+    idempotencyStore: createIdempotencyStore(getLiveStorage, virtualClock)
+  });
+
+  const sandboxAgent = createUniversalAgent({
+    host: sandboxExtensionHost,
+    clock: sandboxClock,
+    coordinatorStorage: createCoordinatorStorage(() => sandboxStorage, coordinatorTraces),
+    sessionStorage: createSessionGraphStorage(() => sandboxStorage),
+    stepJournal: createStepJournalStorage(() => sandboxStorage, sandboxClock),
+    idempotencyStore: createIdempotencyStore(() => sandboxStorage, sandboxClock)
+  });
 
   const readOnlyView = createReadOnlyView(getLiveStorage);
-  const sandboxReadOnlyView = createReadOnlyView(() => sandboxStorage);
-  const blackboardCompiler = new BlackboardCompiler(virtualClock, {
-    listEvents: () => getLiveStorage().listEvents().map((e) => ({ ...e }))
-  });
-  const sandboxBlackboardCompiler = new BlackboardCompiler(sandboxClock, {
-    listEvents: () => sandboxStorage.listEvents().map((e) => ({ ...e }))
-  });
+  const consolidationWorker = new SleepConsolidationWorker(
+    liveAgent.coordinator,
+    readOnlyView,
+    virtualClock,
+    extensionHost
+  );
+  if (liveAgent.coordinator.reconcileInterruptedWorkOnRestore().length > 0) {
+    liveAgent.taskWorker.hydrateFromCoordinator();
+  }
 
   const repoPluginsRoot = resolve(
     options.builtinPluginsDir ?? fileURLToPath(new URL("../../../plugins", import.meta.url))
   );
   const bundledSkillsDir = join(repoPluginsRoot, "skills-and-mcp");
   const pluginLoader = new RuntimePluginLoader({
-    soulDir,
+    instanceDir,
     ...(options.builtinPluginsDir ? { builtinPluginsDir: options.builtinPluginsDir } : {}),
     ...(options.userPluginsDir ? { userPluginsDir: options.userPluginsDir } : {}),
     ...(options.extraPluginDirs ? { extraPluginDirs: options.extraPluginDirs } : {})
   });
   const compositions = [new ExtensionComposition(), new ExtensionComposition()];
 
-
-  const brainRegionRouter = new BrainRegionRouter(toBrainRouterConfig(buildRegionBindingsFromProfile(initialDefaultProfile)));
-
-  const dialogueClient = (host: ExtensionCoreHost) => new UniversalLlmProviderClient(options.llmConfig, allowDeterministicSandbox,
-    undefined, options.dialogueModelPackageId ? registeredModelTransport(host, options.dialogueModelPackageId) : undefined);
-  const defaultHypothesisRevision: HypothesisRevisionPolicy = (update, hypotheses) =>
-    update.perception_confidence !== undefined && update.perception_confidence >= 0.8
-      ? hypotheses.find(hypothesis => hypothesis.confidence < 0.5 && hypothesis.text.trim() !== update.summary_text.trim())
-      : undefined;
-  const sensoryCoverage = new SensoryCoverageBucketManager(virtualClock, defaultHypothesisRevision);
+  const computeRouter = new ComputeQoSRouter(
+    toComputeRouterConfig(buildRegionBindingsFromProfile(initialDefaultProfile))
+  );
   const opportunityPool = new InteractionOpportunityPool(virtualClock);
   const ownerMasterToken = options.ownerMasterToken ?? randomBytes(32).toString("base64url");
   if (!ownerMasterToken) throw new TypeError("ownerMasterToken must not be empty.");
@@ -1325,7 +2257,7 @@ function composeDaemonRuntime(
   const mutableState: DaemonMutableState = {
     virtualOffsetHours: 0,
     debounceWindowMs: initialDefaultProfile.conversationGate.debounceMs,
-    circadianAnchors: [
+    scheduleAnchors: [
       { hour: 8, energy: 0.8 },
       { hour: 14, energy: 1.0 },
       { hour: 23, energy: 0.32 }
@@ -1355,163 +2287,57 @@ function composeDaemonRuntime(
     extensionHost,
     clock: virtualClock,
     w1: {
-      recordInterruption(record) { workers.w1.recordInterruption(record); }
+      recordInterruption(record) {
+        if (!runtimeRef) return;
+        try {
+          runtimeRef.handleChannelInterrupt({
+            intent_id: record.intent_id,
+            spoken_char_offset: record.spoken_char_offset,
+            full_text: ""
+          });
+        } catch {
+          // ignore unrecorded external intents
+        }
+      }
     }
   });
-  const w2ActiveSkills = new Set<string>();
-  const w2IntrinsicHost = new IntrinsicToolsHostOverlay(
+
+  const duplexPeerBus = new DuplexPeerBus({
+    gateway: channelGateway,
+    secretKey: ownerMasterToken,
     extensionHost,
-    () => true,
-    createIntrinsicAgentTools({
-      updatePlan(goal, steps) {
-        const planId = "plan_w2_active";
-        const resolvedGoal = goal ?? steps[0]?.title ?? "W2 Plan";
-        return { planId, goal: resolvedGoal, steps, updatedAtMs: virtualClock.nowMs() };
-      },
-      async delegateSubagent() {
-        throw new Error("Nested subagent delegation inside Daemon W2 task loop is disabled by policy");
-      },
-      listSkills(query) {
-        const q = query?.trim().toLowerCase();
-        return extensionHost
-          .listFacets(agentSkillManualFacet)
-          .filter((entry) => extensionHost.allowsAudienceScope(entry.packageId, "only_owner", entry.facetId))
-          .map((entry) => {
-            const pkg = extensionHost.getPackage(entry.packageId);
-            const summary = (pkg?.manifest.description ?? entry.implementation.instructions.slice(0, 160)).trim();
-            return {
-              packageId: entry.packageId,
-              skillId: entry.implementation.id,
-              ...(pkg?.manifest.display_name ? { displayName: pkg.manifest.display_name } : {}),
-              summary,
-              ...(entry.implementation.allowedTools ? { allowedTools: entry.implementation.allowedTools } : {}),
-              active: w2ActiveSkills.has(entry.packageId)
-            };
-          })
-          .filter((s) => !q || `${s.packageId} ${s.skillId} ${s.displayName ?? ""} ${s.summary}`.toLowerCase().includes(q));
-      },
-      activateSkill(packageOrSkillId) {
-        const matched = extensionHost
-          .listFacets(agentSkillManualFacet)
-          .find(
-            (e) =>
-              extensionHost.allowsAudienceScope(e.packageId, "only_owner", e.facetId) &&
-              (e.packageId === packageOrSkillId || e.implementation.id === packageOrSkillId)
-          );
-        if (!matched) throw new Error(`Skill manual unavailable: ${packageOrSkillId}`);
-        w2ActiveSkills.add(matched.packageId);
-        return {
-          packageId: matched.packageId,
-          skillId: matched.implementation.id,
-          instructions: matched.implementation.instructions,
-          ...(matched.implementation.allowedTools ? { allowedTools: matched.implementation.allowedTools } : {})
-        };
-      },
-      dispatchBackgroundGoal(params) {
-        return workers.w2.startTask({
-          task_id: `task_${randomUUID()}`,
-          goal: params.goal,
-          source_event_id: "w2_self_dispatch",
-          principal: "owner_verified",
-          audience_scope: "only_owner",
-          capability_risk: params.capabilityRisk ?? "low_read_and_scoped_write",
-          ...(params.basedOnMemoryIds ? { based_on_memory_ids: [...params.basedOnMemoryIds] } : {}),
-          steps: params.steps ?? [{ step_title: params.goal }]
+    clock: virtualClock,
+    onCommittedPerception: async (peer, batch, envelope) => {
+      if (!runtimeRef) return;
+      await runtimeRef.handleChannelTurn({
+        channel_id: peer.channelId,
+        principalId: peer.principalId,
+        audience_scope: peer.maxAudienceCeiling,
+        modality: envelope.modality,
+        text: batch.text || envelope.summary_text
+      });
+    },
+    onDeliveryInterruption: (peer, interruption) => {
+      if (!runtimeRef) return;
+      try {
+        runtimeRef.handleChannelInterrupt({
+          channel_id: peer.channelId,
+          intent_id: interruption.intent_id,
+          spoken_char_offset: interruption.spoken_char_offset,
+          full_text: ""
         });
-      },
-      async recallMemories(query) {
-        const res = (runtimeRef?.hybridMemoryRetriever ?? liveRetriever).retrieve({
-          query_text: query.query,
-          audience_scope: "only_owner",
-          principal_trust: "owner_verified",
-          current_virtual_ts: virtualClock.nowMs()
-        });
-        return res.recalled_memories.slice(0, query.limit ?? 6).map((m) => ({
-          memoryId: m.memory_id,
-          content: m.content_text,
-          memoryTier: m.memory_tier === "semantic_fact" ? ("semantic_fact" as const) : ("episodic_trace" as const),
-          audienceScope: m.visibility_scope,
-          createdAtMs: virtualClock.nowMs(),
-          score: m.score
-        }));
-      },
-      async proposeMemory() {
-        return { accepted: false, reason: "Use structured episode completion for W2 durable memory" };
-      },
-      async reviseMemory(params) {
-        const verdict = coordinator.reviseMemoryBelief({
-          target_memory_id: params.targetMemoryId,
-          relation: params.relation,
-          ...(params.reason ? { reason: params.reason } : {}),
-          ...(params.replacementContent
-            ? {
-                replacement_memory: {
-                  memoryId: `mem_rev_${randomUUID()}`,
-                  content: params.replacementContent,
-                  memoryTier: params.memoryTier ?? "semantic_fact",
-                  audienceScope: "only_owner"
-                }
-              }
-            : {})
-        });
-        if (verdict.accepted) {
-          workers.w2.hydrateFromCoordinator();
-        }
-        return {
-          accepted: verdict.accepted,
-          ...(verdict.reason ? { reason: verdict.reason } : {}),
-          invalidatedMemoryIds: verdict.invalidated_memory_ids,
-          pausedTaskIds: verdict.paused_task_ids
-        };
+      } catch {
+        // ignore unknown external intent ids
       }
-    })
-  );
-
-  const workers: DaemonWorkers = {
-    w1: new W1FastDialogueWorker(
-      coordinator,
-      readOnlyView,
-      createKernelRetriever(() => runtimeRef?.hybridMemoryRetriever ?? liveRetriever, getLiveStorage, virtualClock),
-      virtualClock,
-      {
-        blackboardCompiler,
-        brainRouter: brainRegionRouter,
-        llmClient: dialogueClient(extensionHost),
-        allowDeterministicSandbox,
-        realizerNegotiator: channelGateway.negotiator,
-        extensionHost,
-        onTraceCommitted: (trace) => emitTelemetry("[TRACE]", { trace_id: trace.trace_id, rev: trace.state_rev_after }, "live")
-      }
-    ),
-    w2: new W2AgencyTaskWorker(coordinator, new ThreeDimensionalPolicyEngine(extensionHost), virtualClock, w2IntrinsicHost),
-    w3: new W3SleepReflectionWorker(coordinator, readOnlyView, virtualClock, extensionHost),
-    w4: new W4MultimodalAnalyzerWorker(sensoryCoverage, virtualClock, extensionHost)
-  };
-  if (coordinator.reconcileInterruptedWorkOnRestore().length > 0) {
-    workers.w2.hydrateFromCoordinator();
-  }
-
-  const sandboxW1 = new W1FastDialogueWorker(
-    sandboxCoordinator,
-    sandboxReadOnlyView,
-    createKernelRetriever(() => sandboxRetriever, () => sandboxStorage, sandboxClock),
-    sandboxClock,
-    {
-      blackboardCompiler: sandboxBlackboardCompiler,
-      brainRouter: brainRegionRouter,
-      llmClient: dialogueClient(sandboxExtensionHost),
-      allowDeterministicSandbox,
-      realizerNegotiator: channelGateway.negotiator,
-      extensionHost: sandboxExtensionHost,
-      onTraceCommitted: (trace) =>
-        emitTelemetry("[TRACE]", { trace_id: trace.trace_id, rev: trace.state_rev_after }, "sandbox:console")
     }
-  );
+  });
 
   const handlerContext: DaemonHandlerContext = {
-    get runtime() { return runtimeRef!; },
-    refreshCapabilities: changed => runtimeRef!.refreshCapabilities(changed),
-    reloadExtension: (id, mode, config, expected) => runtimeRef!.reloadExtension(id, mode, config, expected),
+    get runtime() {
+      return runtimeRef!;
+    },
+    refreshCapabilities: (changed) => runtimeRef!.refreshCapabilities(changed),
+    reloadExtension: (id, mode, cfg, expected) => runtimeRef!.reloadExtension(id, mode, cfg, expected),
     reloadSingleExtension: (id, mode) => runtimeRef!.reloadSingleExtension(id, mode),
     reloadAllExtensions: () => runtimeRef!.reloadAllExtensions(),
     installExternalExtension: (input) => runtimeRef!.installExternalExtension(input),
@@ -1519,25 +2345,29 @@ function composeDaemonRuntime(
     pluginLoader,
     bundledSkillsDir,
     channelGateway,
-    get soulDir() { return runtimeRef!.soulDir; },
+    get instanceDir() {
+      return runtimeRef!.instanceDir;
+    },
     hostDir,
-    get storage() { return getLiveStorage(); },
+    get storage() {
+      return getLiveStorage();
+    },
     sandboxStorage,
-    get hardForgetEngine() { return runtimeRef!.hardForgetEngine; },
+    get hardForgetEngine() {
+      return runtimeRef!.hardForgetEngine;
+    },
     sandboxHardForgetEngine: sandboxHardForget,
-    get soulArchiveManager() { return runtimeRef!.soulArchiveManager; },
+    get instanceArchiveManager() {
+      return runtimeRef!.instanceArchiveManager;
+    },
     virtualClock,
     sandboxClock,
-    coordinator,
-    sandboxCoordinator,
-    blackboardCompiler,
-    sandboxBlackboardCompiler,
-    brainRegionRouter,
+    liveAgent,
+    sandboxAgent,
+    computeRouter,
     extensionHost,
     sandboxExtensionHost,
-    sensoryCoverage,
     opportunityPool,
-    sandboxW1,
     coordinatorTraces,
     state: mutableState,
     emitTelemetry,
@@ -1559,44 +2389,47 @@ function composeDaemonRuntime(
   });
 
   runtimeRef = new Ai0DaemonRuntime(
-    soulDir,
-    soulsRoot,
+    instanceDir,
+    instancesRoot,
     hostDir,
-    hasAwakenedSoul,
+    hasActiveInstance,
     Boolean(options.llmConfig),
     allowDeterministicSandbox,
     ownerMasterToken,
     liveStorage,
     sandboxStorage,
     sandboxDir,
-    soulArchiveManager,
+    instanceArchiveManager,
     liveRetriever,
+    sandboxRetriever,
     liveHardForget,
     virtualClock,
     sandboxClock,
-    coordinator,
-    sandboxCoordinator,
-    blackboardCompiler,
-    sandboxBlackboardCompiler,
+    liveAgent,
+    sandboxAgent,
+    consolidationWorker,
+    computeRouter,
     extensionHost,
     sandboxExtensionHost,
-    brainRegionRouter,
-    workers,
-    sandboxW1,
     channelGateway,
+    duplexPeerBus,
     adminServer,
     coordinatorTraces,
     mutableState,
     pluginLoader,
     compositions,
     bundledSkillsDir,
-    { live: new ModelRequestJournal({ captureBodies: options.capturePromptBodies, now: Date.now }),
-      sandbox: new ModelRequestJournal({ captureBodies: options.capturePromptBodies, now: Date.now }) },
-    options.llmConfig, options.dialogueModelPackageId
+    {
+      live: new ModelRequestJournal({ captureBodies: options.capturePromptBodies, now: Date.now }),
+      sandbox: new ModelRequestJournal({ captureBodies: options.capturePromptBodies, now: Date.now })
+    },
+    options.llmConfig,
+    options.dialogueModelPackageId
   );
+
   mountKnowledgeTaskExecutor(extensionHost, runtimeRef);
-  mountSoulMemoryProvider(extensionHost, () => runtimeRef!.hybridMemoryRetriever, virtualClock);
-  mountSoulMemoryProvider(sandboxExtensionHost, () => sandboxRetriever, sandboxClock);
+  mountInstanceMemoryProvider(extensionHost, () => runtimeRef!.hybridMemoryRetriever, virtualClock);
+  mountInstanceMemoryProvider(sandboxExtensionHost, () => sandboxRetriever, sandboxClock);
   return runtimeRef;
 }
 

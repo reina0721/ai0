@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { SoulProfileAndCapabilitiesConfigSchema } from "@ai0/protocol";
+import { InstanceProfileAndCapabilitiesConfigSchema } from "@ai0/protocol";
 import { matchesUmoPattern, resolveSessionProfile } from "./umo-session-router.js";
 
-const SAMPLE_CONFIG = SoulProfileAndCapabilitiesConfigSchema.parse({
+const SAMPLE_CONFIG = InstanceProfileAndCapabilitiesConfigSchema.parse({
   defaultProfileId: "prof_private",
   profiles: [
     {

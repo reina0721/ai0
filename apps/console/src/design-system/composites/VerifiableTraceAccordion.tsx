@@ -23,8 +23,8 @@ interface TheatricalSubtext {
   raw_text?: string;
 }
 
-const STEP_LABELS = ["Perception", "Gate & safety", "Memory recall", "Homeostasis", "Strategy & affect", "Tool authorization", "Emitted intent", "Delivery receipt"] as const;
-const STEP_KEYS = ["step1_perception", "step2_gate_safety", "step3_memory_recall", "step4_homeostasis", "step5_strategy_proposal", "step6_tool_auth", "step7_emitted_intent", "step8_delivery_receipt"] as const;
+const STEP_LABELS = ["Perception", "Gate & policy", "Memory recall", "Continuous state", "Strategy proposal", "Tool authorization", "Emitted intent", "Delivery receipt"] as const;
+const STEP_KEYS = ["step1_perception", "step2_gate_safety", "step3_memory_recall", "step4_continuous_state", "step5_strategy_proposal", "step6_tool_auth", "step7_emitted_intent", "step8_delivery_receipt"] as const;
 
 function compact(value: unknown): string {
   const json = JSON.stringify(value) ?? "undefined";
@@ -34,7 +34,7 @@ function compact(value: unknown): string {
 export function VerifiableTraceAccordion(props: VerifiableTraceAccordionProps): ReactElement {
   const stepFive = props.trace.steps.step5_strategy_proposal;
   const theatricalSubtext = props.trace.steps.step5_subtext_and_affect?.theatrical_subtext
-    ?? stepFive.theatrical_subtext;
+    ?? (stepFive.extension_metadata?.theatrical_subtext as TheatricalSubtext | undefined);
   const receiptRemainder = props.trace.steps.step8_delivery_receipt?.unsaid_remainder;
   return <section className="ai0-verifiable-trace-accordion" aria-label="Verifiable turn trace"
     style={{ display: "grid", gap: "1px", background: "var(--ai0-border-subtle)" }}>

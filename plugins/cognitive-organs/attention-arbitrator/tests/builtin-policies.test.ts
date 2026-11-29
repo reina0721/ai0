@@ -37,7 +37,7 @@ describe("builtin policies", () => {
     const next = { channel_id: "b", salience: 2 };
     const input = { candidates: [first, next], current_channel_id: "a", last_switch_ts_ms: 0, now_ts_ms: 10 };
     expect(facet.arbitrate(input).selected_channel_id).toBe("a");
-    expect(facet.arbitrate({ ...input, candidates: [first, { ...next, l0_crisis: true }],
+    expect(facet.arbitrate({ ...input, candidates: [first, { ...next, urgent_priority: true }],
       events: [{ channel_id: "b", event_type: "crisis" }],
       rules: [{ when: { event_type: "crisis" }, then: { action: "notify" } }] })).toEqual({
       selected_channel_id: "b", switched: true, actions: [{ action: "notify" }]

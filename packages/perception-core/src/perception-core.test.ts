@@ -4,9 +4,11 @@ import {
   ChronoceptiveSignalSynthesizer,
   EmbodimentAffordanceRegistry,
   ObservationNormalizer,
+  PerceptionCore,
   PerceptionFilterPipeline,
   ReflexGate,
   ScopedContextRegistry,
+  SelfEchoSuppressionRing,
   type HypothesisRevisionPolicy,
   SensoryCoverageBucketManager,
   TurnDebounceAggregator,
@@ -178,5 +180,60 @@ describe("@ai0/perception-core universal observation & sensory self-knowledge", 
     });
     expect(reflexCount).toBe(1);
     expect(reflex.evaluate({ streamId: "telemetry.1", delta: 0.5, critical: true }).escalateToConscious).toBe(true);
+  });
+
+  it("enforces monotonic causal watermarks in ScopedContextRegistry and suppresses self-echo in PerceptionCore", async () => {
+    const context = new ScopedContextRegistry();
+    const first = context.update("ide.cursor:active", "replace-self", {
+      audienceScope: "only_owner",
+      payload: { line: 42 },
+      coverage: "live_foveal",
+      observedAtMs: 2_000,
+      freshnessTtlMs: 5_000
+    });
+    expect(first).toEqual({ accepted: true, watermarkMs: 2_000 });
+
+    const stale = context.update("ide.cursor:active", "replace-self", {
+      audienceScope: "only_owner",
+      payload: { line: 1 },
+      coverage: "live_foveal",
+      observedAtMs: 1_900,
+      freshnessTtlMs: 5_000
+    });
+    expect(stale).toEqual({
+      accepted: false,
+      reason: "stale_out_of_order_watermark",
+      watermarkMs: 2_000
+    });
+    expect(context.snapshotForAudience("only_owner", 2_200)[0]?.payload).toEqual({ line: 42 });
+    expect(context.removeWritersByPrefix("ide.cursor")).toBe(1);
+    expect(context.snapshotForAudience("only_owner", 2_200)).toEqual([]);
+
+    const echo = new SelfEchoSuppressionRing(3_000);
+    echo.recordOutboundUtterance("正在为您检查数据库连接状态", 5_000);
+    expect(echo.isLikelySelfEcho("正在为您检查数据库连接状态", 5_800)).toBe(true);
+    expect(echo.isLikelySelfEcho("请帮我顺便看一下Redis", 5_800)).toBe(false);
+    expect(echo.isLikelySelfEcho("正在为您检查数据库连接状态", 9_000)).toBe(false);
+
+    let now = 10_000;
+    const core = new PerceptionCore({ clock: { nowMs: () => now } });
+    core.recordOutboundUtteranceForEchoGuard("任务已完成，请查收报告");
+    now += 400;
+    const echoIngest = await core.transduceAndIngestEnvelope(
+      PerceptionEnvelopeSchema.parse({
+        event_id: "evt_mic_loopback",
+        timestamp: new Date(now).toISOString(),
+        actor: { platform_uid: "mic", display_name: "Mic" },
+        lifecycle: "commit",
+        modality: "audio_transcript",
+        summary_text: "任务已完成请查收报告",
+        confidence: 0.92,
+        persistence_hint: "ephemeral_blackboard",
+        extensions: {}
+      }),
+      { channelId: "channel.voice", principalId: "owner:local", audienceScope: "only_owner" }
+    );
+    expect(echoIngest.disposition.kind).toBe("suppress");
+    expect(echoIngest.disposition.appliedFilters[0]?.packageId).toBe("kernel.self_echo_suppressor");
   });
 });

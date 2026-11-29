@@ -16,8 +16,8 @@ import { useConsole } from "../../context/ConsoleContext.js";
 import type { ConsoleLiveSnapshot } from "../../live-snapshot.js";
 import { RippleButton } from "../primitives/RippleButton.js";
 
-function pageState({ mode, targetInstance, soulId, personaName, soulTheme, appearance, journal }: Ai0ChannelStageHostState): ConsolePageState {
-  return { mode, targetInstance, soulId, personaName, soulTheme, appearance, journal };
+function pageState({ mode, targetInstance, instanceId, personaName, accentTheme, appearance, journal }: Ai0ChannelStageHostState): ConsolePageState {
+  return { mode, targetInstance, instanceId, personaName, accentTheme, appearance, journal };
 }
 
 async function loadStyles(urls: readonly string[], signal: AbortSignal): Promise<void> {
@@ -51,7 +51,7 @@ export function PluginPageHost({ page, snapshot }: { page: RegisteredPage; snaps
   const ownerToken = ctx?.ownerToken ?? "";
   const mode: Ai0StageMode = ctx?.mode ?? (snapshot?.targetInstance === "sandbox:console" ? "sandbox" : "live");
   const targetInstance = mode === "sandbox" ? "sandbox:console" : "live";
-  const tokenRequestKey = JSON.stringify([pluginId, page.path, ownerToken, mode, generation, snapshot?.soulId]);
+  const tokenRequestKey = JSON.stringify([pluginId, page.path, ownerToken, mode, generation, snapshot?.instanceId]);
 
   // Mint a Channel A ScopedCapabilityToken for this mounted stage (Zero-Privilege isolation).
   useEffect(() => {
@@ -87,16 +87,16 @@ export function PluginPageHost({ page, snapshot }: { page: RegisteredPage; snaps
     () => ({
       mode,
       targetInstance,
-      soulId: snapshot?.soulId,
-      personaName: snapshot?.personaName || "未唤醒",
-      soulTheme: ctx?.soulTheme ?? snapshot?.studioConfig?.systemSettings.soulTheme ?? "sakura-pink",
+      instanceId: snapshot?.instanceId,
+      personaName: snapshot?.personaName || "未就绪",
+      accentTheme: ctx?.accentTheme ?? snapshot?.studioConfig?.systemSettings.accentTheme ?? "astral-blue",
       appearance: ctx?.appearance ?? snapshot?.studioConfig?.systemSettings.appearance ?? "light",
       connected: channelConnected,
       loading: Boolean(ctx?.loading),
       error: ctx?.error ?? undefined,
       protocolBasePath: "/protocol/v0/channel",
       authToken: activeStageToken,
-      journal: canReadJournal ? snapshot?.sleepJournal : undefined,
+      journal: canReadJournal ? snapshot?.consolidationJournal : undefined,
       recentTraces: []
     }),
     [
@@ -106,14 +106,14 @@ export function PluginPageHost({ page, snapshot }: { page: RegisteredPage; snaps
       ctx?.appearance,
       ctx?.error,
       ctx?.loading,
-      ctx?.soulTheme,
+      ctx?.accentTheme,
       mode,
       snapshot?.personaName,
-      snapshot?.sleepJournal,
+      snapshot?.consolidationJournal,
       pluginId,
-      snapshot?.soulId,
+      snapshot?.instanceId,
       snapshot?.studioConfig?.systemSettings.appearance,
-      snapshot?.studioConfig?.systemSettings.soulTheme,
+      snapshot?.studioConfig?.systemSettings.accentTheme,
       targetInstance
     ]
   );

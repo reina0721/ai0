@@ -211,8 +211,9 @@ export const ControlSignalSchema = z.object({
     "audience_changed",
     "capabilities_updated",
     "focus_shifted",
-    "sb243_break_reminder",
-    "crisis_intervention_card"
+    "policy_break_reminder",
+    "safety_intervention_notice",
+    "custom_control"
   ]),
   target_intent_id: z.string().optional(),
   active_focus_channel_id: z.string().optional(),
@@ -220,12 +221,44 @@ export const ControlSignalSchema = z.object({
 });
 export type ControlSignal = z.infer<typeof ControlSignalSchema>;
 
+export const RemoteKitRegistrationParamsSchema = z.object({
+  kit_id: z.string().min(1),
+  kind: z.enum(["tool_provider", "service", "perception_source", "actuator"]),
+  version: z.number().int().positive().default(1),
+  description: z.string().optional(),
+  input_json_schema: z.record(z.unknown()).default({ type: "object" }),
+  output_json_schema: z.record(z.unknown()).default({ type: "object" }),
+  capability_risk: z.enum(["read_only_safe", "low_read_and_scoped_write", "high_side_effect_privileged"]).optional()
+});
+export type RemoteKitRegistrationParams = z.infer<typeof RemoteKitRegistrationParamsSchema>;
+
+export const RemoteKitInvokeParamsSchema = z.object({
+  kit_id: z.string().min(1),
+  call_id: z.string().min(1),
+  input: z.unknown(),
+  audience_scope: AudienceScopeSchema.default("only_owner")
+});
+export type RemoteKitInvokeParams = z.infer<typeof RemoteKitInvokeParamsSchema>;
+
+export const RemoteContractAnnounceParamsSchema = z.object({
+  kind: z.enum(["perception_event", "cognition_protocol", "agent_capability", "expression_protocol"]),
+  namespace: z.string().min(1),
+  name: z.string().min(1),
+  version: z.number().int().positive(),
+  description: z.string().optional(),
+  json_schema: z.record(z.unknown())
+});
+export type RemoteContractAnnounceParams = z.infer<typeof RemoteContractAnnounceParamsSchema>;
+
 export const ProtocolRpcMethodSchema = z.enum([
   "ai0.handshake",
   "ai0.perception",
   "ai0.expression",
   "ai0.receipt",
-  "ai0.control"
+  "ai0.control",
+  "ai0.kit_register",
+  "ai0.kit_invoke",
+  "ai0.contract_announce"
 ]);
 export type ProtocolRpcMethod = z.infer<typeof ProtocolRpcMethodSchema>;
 
@@ -289,7 +322,10 @@ export const ProtocolRpcRequestSchema = z.discriminatedUnion("method", [
   createProtocolRpcRequestSchema("ai0.perception", PerceptionEnvelopeSchema),
   createProtocolRpcRequestSchema("ai0.expression", ExpressionEnvelopeSchema),
   createProtocolRpcRequestSchema("ai0.receipt", DeliveryReceiptSchema),
-  createProtocolRpcRequestSchema("ai0.control", ControlSignalSchema)
+  createProtocolRpcRequestSchema("ai0.control", ControlSignalSchema),
+  createProtocolRpcRequestSchema("ai0.kit_register", RemoteKitRegistrationParamsSchema),
+  createProtocolRpcRequestSchema("ai0.kit_invoke", RemoteKitInvokeParamsSchema),
+  createProtocolRpcRequestSchema("ai0.contract_announce", RemoteContractAnnounceParamsSchema)
 ]);
 export type ProtocolRpcRequest = z.infer<typeof ProtocolRpcRequestSchema>;
 
@@ -307,7 +343,10 @@ export const ProtocolRpcNotificationSchema = z.discriminatedUnion("method", [
     ExpressionEnvelopeSchema
   ),
   createProtocolRpcNotificationSchema("ai0.receipt", DeliveryReceiptSchema),
-  createProtocolRpcNotificationSchema("ai0.control", ControlSignalSchema)
+  createProtocolRpcNotificationSchema("ai0.control", ControlSignalSchema),
+  createProtocolRpcNotificationSchema("ai0.kit_register", RemoteKitRegistrationParamsSchema),
+  createProtocolRpcNotificationSchema("ai0.kit_invoke", RemoteKitInvokeParamsSchema),
+  createProtocolRpcNotificationSchema("ai0.contract_announce", RemoteContractAnnounceParamsSchema)
 ]);
 export type ProtocolRpcNotification = z.infer<
   typeof ProtocolRpcNotificationSchema

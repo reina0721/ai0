@@ -1,20 +1,35 @@
 import { PendingExpressionDelivery } from "@ai0/expression-core";
 import { ModelContextLimitError, ProviderNotConfiguredError, UpstreamInferenceError } from "@ai0/agent-core";
-import { readSoulArchiveConfig } from "@ai0/storage";
+import { readInstanceArchiveConfig } from "@ai0/storage";
 import { timingSafeEqual } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 
 import { CHANNEL_PROTOCOL_PATH } from "@ai0/gateway";
 import type { Context, Hono } from "hono";
 
-import type { AudienceScope, ChannelRunPresentation, ChannelRunProcess, ChannelRunStage, VerifiableTurnTrace } from "@ai0/protocol";
+import type {
+  AudienceScope,
+  ChannelRunPresentation,
+  ChannelRunProcess,
+  ChannelRunStage,
+  VerifiableTurnTrace
+} from "@ai0/protocol";
 
-import { SoulNotAwakenedError, type Ai0DaemonRuntime } from "./index.js";
+import { InstanceNotAwakenedError, type Ai0DaemonRuntime } from "./index.js";
 
 type Mode = "live" | "sandbox";
 type Target = "live" | "sandbox:console";
 type Stage = ChannelRunStage;
-type Status = "accepted" | "generating" | "delivering" | "completed" | "interrupted" | "cancelled" | "held_pending_compliant_channel" | "failed";
+type Status =
+  | "accepted"
+  | "generating"
+  | "delivering"
+  | "suspended_for_approval"
+  | "completed"
+  | "interrupted"
+  | "cancelled"
+  | "held_pending_compliant_channel"
+  | "failed";
 type Receipt = { status: "completed" | "interrupted"; spokenCharOffset: number };
 
 interface RunStatus extends ChannelRunPresentation {
@@ -113,9 +128,21 @@ function authenticate(c: Context, runtime: Ai0DaemonRuntime): AuthResult {
   }
   try {
     const claims = runtime.channelGateway.verifyScopedCapabilityToken(token, runtime.ownerMasterToken);
-    if (claims.soul_id && claims.soul_id !== readSoulArchiveConfig(runtime.soulDir).manifest.soul_id) return { authorized: false, isOwner: false };
-    if (claims.plugin_id && claims.generation !== runtime.generation(claims.plugin_id, claims.target)) return { authorized: false, isOwner: false };
-    return { authorized: true, isOwner: false, pluginId: claims.plugin_id, audience: claims.max_audience_privacy_ceiling, principalId: claims.principal_id, target: claims.target, scopedChannelId: claims.channel_id };
+    if (claims.instance_id && claims.instance_id !== readInstanceArchiveConfig(runtime.instanceDir).manifest.instance_id) {
+      return { authorized: false, isOwner: false };
+    }
+    if (claims.plugin_id && claims.generation !== runtime.generation(claims.plugin_id, claims.target)) {
+      return { authorized: false, isOwner: false };
+    }
+    return {
+      authorized: true,
+      isOwner: false,
+      pluginId: claims.plugin_id,
+      audience: claims.max_audience_privacy_ceiling,
+      principalId: claims.principal_id,
+      target: claims.target,
+      scopedChannelId: claims.channel_id
+    };
   } catch {
     return { authorized: false, isOwner: false };
   }
@@ -123,7 +150,7 @@ function authenticate(c: Context, runtime: Ai0DaemonRuntime): AuthResult {
 
 async function readBody(c: Context): Promise<Record<string, unknown>> {
   const value: unknown = await c.req.json().catch(() => undefined);
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 function createSseResponse(
@@ -181,8 +208,9 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
   const basePath = CHANNEL_PROTOCOL_PATH;
   const runPaths = (suffix = "") => [basePath + "/runs" + suffix, "/api/channel-runs" + suffix];
   const active = new Map<string, ActiveRun>();
-  const storageFor = (mode: Mode) => mode === "sandbox" ? runtime.sandboxStorage : runtime.storage;
-  const runKeyOf = (channelId: string, mode: Mode, id: string) => JSON.stringify([runtime.soulDir, channelId, mode, id]);
+  const storageFor = (mode: Mode) => (mode === "sandbox" ? runtime.sandboxStorage : runtime.storage);
+  const runKeyOf = (channelId: string, mode: Mode, id: string) =>
+    JSON.stringify([runtime.instanceDir, channelId, mode, id]);
 
   const resolveChannelId = (auth: AuthResult, explicit?: unknown): string => {
     if (auth.scopedChannelId) return auth.scopedChannelId;
@@ -192,8 +220,11 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
   const findStoredEvent = (channelId: string, mode: Mode, id: string) => {
     const storage = storageFor(mode);
     const direct = storage.getEventById(EVENT_PREFIX + id);
-    return direct?.source_channel_id === channelId
-      && direct.redacted_at_ts_ms == null && !JSON.parse(direct.payload_json).channel_process_redacted ? direct : undefined;
+    return direct?.source_channel_id === channelId &&
+      direct.redacted_at_ts_ms == null &&
+      !JSON.parse(direct.payload_json).channel_process_redacted
+      ? direct
+      : undefined;
   };
 
   function accessible(auth: AuthResult, channelId: string, mode: Mode, id: string) {
@@ -222,22 +253,32 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     const process = activeProcess ?? storage.getChannelRunProcess(eventId);
     const sources = runtime.knowledgeSources(mode, eventId);
     if (!trace) return { process, sources, ...(process?.error ? { error: process.error } : {}) };
-    const ids: string[] = meta.used_memory_ids ?? trace.steps.step3_memory_recall.recalled_memories.map(item => item.memory_id);
-    const memories = ids.length ? storage.queryMemoriesWithAudienceGuard({
-      memory_ids: ids, principal_trust: event.principal_trust, audience_scope: event.audience_scope,
-      current_virtual_ts: (mode === "live" ? runtime.virtualClock : runtime.sandboxClock).nowMs(),
-      limit: ids.length
-    }).map(memory => ({ id: memory.memory_id, text: memory.content_text })) : [];
-    // Older traces prove these stages occurred, but did not record their timings.
+    const ids: string[] =
+      meta.used_memory_ids ?? trace.steps.step3_memory_recall.recalled_memories.map((item) => item.memory_id);
+    const memories = ids.length
+      ? storage
+          .queryMemoriesWithAudienceGuard({
+            memory_ids: ids,
+            principal_trust: event.principal_trust,
+            audience_scope: event.audience_scope,
+            current_virtual_ts: (mode === "live" ? runtime.virtualClock : runtime.sandboxClock).nowMs(),
+            limit: ids.length
+          })
+          .map((memory) => ({ id: memory.memory_id, text: memory.content_text }))
+      : [];
     const stages: Stage[] = ["gate"];
-    if (trace.steps.step2_gate_safety.l0_sb243_crisis_check === "PASS") stages.push("recall", "generating");
+    if (trace.steps.step2_gate_safety.policy_gate_status === "PASS") stages.push("recall", "generating");
     stages.push("committed");
-    return { process: { ...(process ?? { stages: stages.map(stage => ({ stage })) }), memories }, sources };
+    return { process: { ...(process ?? { stages: stages.map((stage) => ({ stage })) }), memories }, sources };
   }
 
   function getStatus(channelId: string, mode: Mode, id: string): RunStatus | undefined {
     const run = active.get(runKeyOf(channelId, mode, id));
-    if (run) return run.trace && !findStoredEvent(channelId, mode, id) ? undefined : { ...run.state, ...presentation(mode, run.state.eventId, run.trace, run.state.process) };
+    if (run) {
+      return run.trace && !findStoredEvent(channelId, mode, id)
+        ? undefined
+        : { ...run.state, ...presentation(mode, run.state.eventId, run.trace, run.state.process) };
+    }
     const event = findStoredEvent(channelId, mode, id);
     if (!event) return undefined;
     const base = { requestId: id, eventId: event.event_id, channelId, targetInstance: targetOf(mode) };
@@ -247,7 +288,16 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
         channel_run_status?: unknown;
       };
       const statusFlag = payload.channel_run_status;
-      return { ...base, ...presentation(mode, event.event_id), status: statusFlag === "cancelled" || statusFlag === "held_pending_compliant_channel" ? statusFlag : "failed" };
+      return {
+        ...base,
+        ...presentation(mode, event.event_id),
+        status:
+          statusFlag === "cancelled" ||
+          statusFlag === "held_pending_compliant_channel" ||
+          statusFlag === "suspended_for_approval"
+            ? statusFlag
+            : "failed"
+      };
     }
     const receipt = receiptOf(trace);
     return {
@@ -262,7 +312,7 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
   }
 
   function writeReceipt(
-    channelId: string,
+    _channelId: string,
     trace: VerifiableTurnTrace,
     mode: Mode,
     status: Receipt["status"],
@@ -282,23 +332,39 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     if (!mode) return c.json({ error: "INVALID_MODE" }, 400);
     const channelId = resolveChannelId(auth, c.req.query("channelId") ?? c.req.header("x-ai0-channel-id"));
     const storage = storageFor(mode);
-    const turns = storage.listChannelRunEvents(channelId, auth.audience ?? "only_owner",
-      auth.isOwner ? undefined : auth.principalId ?? "unknown", c.req.query("thread")).reverse().flatMap(event => {
-      const requestId = extractRequestIdFromEventId(event.event_id);
-      if (requestId && active.has(runKeyOf(channelId, mode, requestId))) return [];
-      const trace = storage.getDecisionTraceByEvent(event.event_id);
-      if (trace && trace.target_instance !== targetOf(mode)) return [];
-      const receipt = trace && receiptOf(trace);
-      const status = trace ? receipt?.status : JSON.parse(event.payload_json).channel_run_status;
-      return [{
-        requestId, eventId: event.event_id, channelId, traceId: trace?.trace_id, targetInstance: targetOf(mode),
-        userText: trace?.steps.step1_perception.summary_text ?? event.summary_text, ...presentation(mode, event.event_id, trace),
-        assistantText: trace && receipt ? displayedText(trace) : "",
-        generatedText: trace?.steps.step7_emitted_intent.fallback_text,
-        deliveryStatus: status ?? "unknown", status,
-        timestamp: new Date(event.virtual_ts_ms).toISOString(), receipt
-      }];
-    });
+    const turns = storage
+      .listChannelRunEvents(
+        channelId,
+        auth.audience ?? "only_owner",
+        auth.isOwner ? undefined : auth.principalId ?? "unknown",
+        c.req.query("thread")
+      )
+      .reverse()
+      .flatMap((event) => {
+        const requestId = extractRequestIdFromEventId(event.event_id);
+        if (requestId && active.has(runKeyOf(channelId, mode, requestId))) return [];
+        const trace = storage.getDecisionTraceByEvent(event.event_id);
+        if (trace && trace.target_instance !== targetOf(mode)) return [];
+        const receipt = trace && receiptOf(trace);
+        const status = trace ? receipt?.status : JSON.parse(event.payload_json).channel_run_status;
+        return [
+          {
+            requestId,
+            eventId: event.event_id,
+            channelId,
+            traceId: trace?.trace_id,
+            targetInstance: targetOf(mode),
+            userText: trace?.steps.step1_perception.summary_text ?? event.summary_text,
+            ...presentation(mode, event.event_id, trace),
+            assistantText: trace && receipt ? displayedText(trace) : "",
+            generatedText: trace?.steps.step7_emitted_intent.fallback_text,
+            deliveryStatus: status ?? "unknown",
+            status,
+            timestamp: new Date(event.virtual_ts_ms).toISOString(),
+            receipt
+          }
+        ];
+      });
     return c.json({ channelId, turns });
   });
 
@@ -340,8 +406,9 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     }
     const channelId = resolveChannelId(auth, body.channelId ?? c.req.header("x-ai0-channel-id"));
     if (auth.target && auth.target !== mode) return c.json({ error: "TARGET_MISMATCH" }, 403);
-    if (mode === "live" && !runtime.hasAwakenedSoul)
-      return c.json({ error: "SOUL_NOT_AWAKENED", readiness: runtime.computeReadiness() }, 503);
+    if (mode === "live" && !runtime.hasActiveInstance) {
+      return c.json({ error: "INSTANCE_NOT_AWAKENED", readiness: runtime.computeReadiness() }, 503);
+    }
     const eventId = EVENT_PREFIX + id;
     const targetInstance = targetOf(mode);
     const runKey = runKeyOf(channelId, mode, id);
@@ -361,15 +428,24 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     if (
       !archived &&
       Array.from(active.values()).some(
-        (entry) => entry.storage === storage && entry.state.channelId === channelId && entry.state.targetInstance === targetInstance &&
-          entry.principalId === auth.principalId && entry.audience === auth.audience && entry.thread === thread
+        (entry) =>
+          entry.storage === storage &&
+          entry.state.channelId === channelId &&
+          entry.state.targetInstance === targetInstance &&
+          entry.principalId === auth.principalId &&
+          entry.audience === auth.audience &&
+          entry.thread === thread
       )
     ) {
       return c.json({ error: "CHANNEL_TARGET_BUSY" }, 409);
     }
 
     const controller = new AbortController();
-    const run: ActiveRun = { storage, principalId: auth.principalId, audience: auth.audience, thread,
+    const run: ActiveRun = {
+      storage,
+      principalId: auth.principalId,
+      audience: auth.audience,
+      thread,
       controller,
       sentChars: 0,
       startedAt: performance.now(),
@@ -378,7 +454,9 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     if (!archived) active.set(runKey, run);
 
     const disconnect = () => controller.abort();
-    const requestSignal = auth.pluginId ? AbortSignal.any([c.req.raw.signal, runtime.pluginSignal(auth.pluginId, mode)]) : c.req.raw.signal;
+    const requestSignal = auth.pluginId
+      ? AbortSignal.any([c.req.raw.signal, runtime.pluginSignal(auth.pluginId, mode)])
+      : c.req.raw.signal;
     requestSignal.addEventListener("abort", disconnect, { once: true });
     if (requestSignal.aborted) disconnect();
     const messageId = `${run.state.eventId}:a`;
@@ -394,6 +472,7 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
       const stage = (value: Stage) => {
         run.state.stage = value;
         if (value === "generating") run.state.status = "generating";
+        if (value === "suspended_for_approval") run.state.status = "suspended_for_approval";
         const data = { stage: value, elapsedMs: Math.round(performance.now() - start) };
         process.stages.push(data);
         write({ type: "data-turn-stage", data });
@@ -401,7 +480,12 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
       const emitState = () => {
         const { text: _text, ...metadata } = run.state;
         const visible = accessible(auth, channelId, mode, id)
-          ? presentation(mode, run.state.eventId, run.trace ?? (archived ? getTrace(channelId, mode, id) : undefined), run.state.process)
+          ? presentation(
+              mode,
+              run.state.eventId,
+              run.trace ?? (archived ? getTrace(channelId, mode, id) : undefined),
+              run.state.process
+            )
           : { process: undefined, sources: [] };
         write({ type: "data-turn", data: { ...metadata, ...visible } });
       };
@@ -413,23 +497,37 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
         } else {
           stage("accepted");
           emitState();
-          const turn = await runtime.handleChannelTurn({ channel_id: channelId, principalId: auth.principalId, audience_scope: auth.audience,
-            venue_type: auth.audience?.startsWith("group:") ? "group_chat" : auth.audience === "public_all" ? "public_livestream" : "private_1on1", thread, text: input, mode }, {
-            eventId: run.state.eventId,
-            signal: controller.signal,
-            onStage: stage,
-            onReasoning: delta => {
-              controller.signal.throwIfAborted();
-              if (!findStoredEvent(channelId, mode, id) || !accessible(auth, channelId, mode, id)) return;
-              process.reasoning = delta === null ? undefined : (process.reasoning ?? "") + delta;
-              write({ type: "data-turn-reasoning", data: { delta } });
+          const turn = await runtime.handleChannelTurn(
+            {
+              channel_id: channelId,
+              principalId: auth.principalId,
+              audience_scope: auth.audience,
+              venue_type: auth.audience?.startsWith("group:")
+                ? "group_chat"
+                : auth.audience === "public_all"
+                  ? "public_livestream"
+                  : "private_1on1",
+              thread,
+              text: input,
+              mode
             },
-            deferDeliveryReceipt: true
-          });
+            {
+              eventId: run.state.eventId,
+              signal: controller.signal,
+              onStage: stage,
+              onReasoning: (delta) => {
+                controller.signal.throwIfAborted();
+                if (!findStoredEvent(channelId, mode, id) || !accessible(auth, channelId, mode, id)) return;
+                process.reasoning = delta === null ? undefined : (process.reasoning ?? "") + delta;
+                write({ type: "data-turn-reasoning", data: { delta } });
+              },
+              deferDeliveryReceipt: true
+            }
+          );
           run.trace = turn.trace;
           run.state.traceId = turn.trace.trace_id;
           run.state.provider = turn.provider;
-          process.provider = turn.provider ?? { name: "local", model: "safety-guard" };
+          process.provider = turn.provider ?? { name: "local", model: "policy-guard" };
           process.usage = turn.usage;
           stage("committed");
           run.state.status = "delivering";
@@ -440,7 +538,7 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
           write({ type: "text-start", id: messageId });
           const characters = Array.from(turn.expression.fallback_text);
           for (let offset = 0; offset < characters.length; offset += 18) {
-            if (storageFor(mode) !== storage) throw new Error("SOUL_CHANGED");
+            if (storageFor(mode) !== storage) throw new Error("INSTANCE_CHANGED");
             controller.signal.throwIfAborted();
             if (!findStoredEvent(channelId, mode, id)) throw new Error("CHANNEL_RUN_REDACTED");
             const chunk = characters.slice(offset, offset + 18);
@@ -464,13 +562,19 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
         write({ type: "finish", finishReason: "stop" });
       } catch (error) {
         if (storageFor(mode) !== storage) {
-          write({ type: "error", errorText: "SOUL_CHANGED" });
+          write({ type: "error", errorText: "INSTANCE_CHANGED" });
           write({ type: "finish", finishReason: "error" });
           return;
         }
-        if (!controller.signal.aborted && (error instanceof ModelContextLimitError ||
-            error instanceof ProviderNotConfiguredError || error instanceof SoulNotAwakenedError ||
-            error instanceof UpstreamInferenceError)) process.error = error.code;
+        if (
+          !controller.signal.aborted &&
+          (error instanceof ModelContextLimitError ||
+            error instanceof ProviderNotConfiguredError ||
+            error instanceof InstanceNotAwakenedError ||
+            error instanceof UpstreamInferenceError)
+        ) {
+          process.error = error.code;
+        }
         if (!archived) saveProcess();
         if (!controller.signal.aborted && error instanceof PendingExpressionDelivery) {
           run.state.status = error.code;
@@ -545,8 +649,11 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     if (run && !run.state.deliveryFinished) return c.json({ error: "CHANNEL_DELIVERY_IN_PROGRESS" }, 409);
     const existing = receiptOf(trace);
     const length = Array.from(trace.steps.step7_emitted_intent.fallback_text).length;
-    if (!existing && offset !== length) return c.json({ error: "INVALID_CHANNEL_RECEIPT_OFFSET" }, 400);
-    const receipt = writeReceipt(channelId, trace, mode, "completed", offset);
+    const receiptStatus = body.boundary === "silenced" ? ("interrupted" as const) : ("completed" as const);
+    if (!existing && receiptStatus === "completed" && offset !== length) {
+      return c.json({ error: "INVALID_CHANNEL_RECEIPT_OFFSET" }, 400);
+    }
+    const receipt = writeReceipt(channelId, trace, mode, receiptStatus, Math.min(offset, length));
     if (run) {
       run.state.status = receipt.status;
       run.state.receipt = receipt;

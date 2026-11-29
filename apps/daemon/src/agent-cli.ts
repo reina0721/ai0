@@ -166,9 +166,9 @@ function resolveCliModelAdapter(args: StandaloneCliArgs): AgentModelAdapter {
     return new UpstreamModelClient(cfg).asModelAdapter(modelId);
   }
 
-  // Strictly read-only lookup against host infrastructure (never creates or mutates souls/host/*).
+  // Strictly read-only lookup against host infrastructure (never creates or mutates agents/host/*).
   try {
-    const hostDir = join(resolve(process.cwd(), "souls"), "host");
+    const hostDir = join(resolve(process.cwd(), "agents"), "host");
     if (existsSync(getHostInfrastructureFilePath(hostDir))) {
       const infra = readHostInfrastructureConfig(hostDir);
       const defaultBinding = resolveHostDefaultChatBinding(infra);

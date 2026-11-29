@@ -84,7 +84,7 @@ export function useWebChatSession(
   channelId: string,
   authToken: string,
   mode: Ai0StageMode,
-  soulId: string,
+  instanceId: string,
   visible: boolean
 ) {
   const api = useMemo(
@@ -92,7 +92,7 @@ export function useWebChatSession(
     [protocolBasePath, channelId, authToken, mode]
   );
   const targetInstance = mode === "sandbox" ? "sandbox:console" : "live";
-  const storageKey = `ai0:webchat:hidden:${soulId}:${targetInstance}`;
+  const storageKey = `ai0:webchat:hidden:${instanceId}:${targetInstance}`;
   const active = useRef<ActiveRun | null>(null);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const currentTurns = useRef(turns);
@@ -152,8 +152,8 @@ export function useWebChatSession(
         ? "本轮内容超出模型上下文窗口。请缩短消息，或检查模型参数中的上下文窗口覆盖值。"
         : result.error === "PROVIDER_NOT_READY"
           ? "尚未配置或验证可用模型服务，请先在初始化向导或模型服务池完成配置。"
-          : result.error === "SOUL_NOT_AWAKENED"
-            ? "当前尚未唤醒任何角色存档 (.soul)，请先导入或创建角色卡完成唤醒。"
+          : result.error === "INSTANCE_NOT_AWAKENED"
+            ? "当前尚未激活任何智能体实例 (.agent)，请先导入或创建实例蓝图完成激活。"
             : "本次回复生成失败。";
       setNotice(result.status === "failed" ? failureNotice : null);
       run.stream.abort();

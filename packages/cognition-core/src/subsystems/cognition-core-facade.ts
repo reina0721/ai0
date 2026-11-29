@@ -1,5 +1,17 @@
-import type { DynamicContractSnapshot, ExtensionCoreHost, ExtensionHostView } from "@ai0/extension-core";
-import type { AudienceScope, CognitionMemoryRecord } from "@ai0/protocol";
+import {
+  sortFacetsByPriority,
+  type DynamicContractSnapshot,
+  type ExtensionCoreHost,
+  type ExtensionHostView
+} from "@ai0/extension-core";
+import type {
+  AgentStepManifest,
+  AudienceScope,
+  CognitionMemoryProvider,
+  CognitionMemoryRecord,
+  CognitionMemoryRevisionInput
+} from "@ai0/protocol";
+import { SessionGraphEngine, type SessionGraphStoragePort } from "../kernel/session-dag.js";
 import { VirtualClock, type IVirtualClock } from "../kernel/virtual-clock.js";
 import { BlackboardCompiler, type BlackboardEventStorage, type BlackboardPolicy, type CompiledBlackboard } from "./blackboard-compiler.js";
 import { CapabilityPolicyGate } from "./capability-gate.js";
@@ -16,6 +28,7 @@ import {
   type StateTransactionBundle,
   type StateTransactionBundleResult
 } from "./cognitive-coordinator.js";
+import { cognitionMemoryProviderFacet } from "./facets.js";
 import { InMemoryCognitiveMemoryProvider } from "./memory-provider.js";
 import { AgencyTaskWorker, SleepConsolidationWorker, type MilestoneThresholdRule, type ReadOnlyCognitiveEventView } from "./worker-loops.js";
 
@@ -23,21 +36,24 @@ export interface CognitionCoreOptions {
   readonly clock?: IVirtualClock;
   readonly host?: ExtensionHostView;
   readonly storage?: CoordinatorStorageMutator;
+  readonly sessionStorage?: SessionGraphStoragePort;
   readonly eventStorage?: BlackboardEventStorage & ReadOnlyCognitiveEventView;
   readonly nonLiteralFrames?: Iterable<string>;
   readonly milestoneRules?: readonly MilestoneThresholdRule[];
 }
 
 /**
- * Cohesive CognitionCore uniting lifecycle, dynamic `cognition_protocol` / `cognition.state_domain@1`
- * state slots, authoritative two-phase cross-domain atomic transactions, epistemic belief revision,
- * monotonic capability policy gating, crash-recovery task reconciliation, and blackboard compilation.
+ * Cohesive CognitionCore uniting lifecycle, SessionGraphEngine (`fork`/`rewind`/`resume` + preemption stack),
+ * dynamic `cognition_protocol` / `cognition.state_domain@1` state slots, authoritative cross-domain atomic
+ * transactions, multi-provider epistemic belief revision (`cognition.memory_provider@1`), monotonic capability
+ * policy gating, crash-recovery task reconciliation, and blackboard compilation.
  * Contains zero hardcoded AI companion personality or milestone presets.
  */
 export class CognitionCore {
   readonly clock: IVirtualClock;
   readonly host?: ExtensionHostView;
   readonly defaultMemory: InMemoryCognitiveMemoryProvider;
+  readonly sessionGraph: SessionGraphEngine;
   readonly policyGate: CapabilityPolicyGate;
   readonly coordinator: AuthoritativeStateCoordinator;
   readonly blackboard: BlackboardCompiler;
@@ -51,6 +67,7 @@ export class CognitionCore {
     this.clock = options.clock ?? new VirtualClock({ targetInstance: "sandbox:cognition-core", initialVirtualTsMs: 0 });
     this.host = options.host;
     this.defaultMemory = new InMemoryCognitiveMemoryProvider();
+    this.sessionGraph = new SessionGraphEngine(this.clock, options.sessionStorage);
     this.policyGate = new CapabilityPolicyGate(options.host);
     const defaultStorage: CoordinatorStorageMutator = options.storage ?? {
       getEventById: () => undefined,
@@ -140,12 +157,12 @@ export class CognitionCore {
     return this.coordinator.runSerializableTransaction(txPrefix, buildProposals, options);
   }
 
-  reviseBelief(request: BeliefRevisionRequest): BeliefRevisionResult {
-    if (!this.active) throw new Error("CognitionCore is stopped");
-    const memOutcome = this.defaultMemory.revise({
+  private buildRevisionInput(request: BeliefRevisionRequest): CognitionMemoryRevisionInput {
+    const nowMs = this.clock.nowMs();
+    return {
       targetMemoryId: request.target_memory_id,
       relation: request.relation,
-      revisedAtMs: this.clock.nowMs(),
+      revisedAtMs: nowMs,
       ...(request.reason ? { reason: request.reason } : {}),
       ...(request.replacement_memory
         ? {
@@ -154,19 +171,51 @@ export class CognitionCore {
               content: request.replacement_memory.content,
               memoryTier: request.replacement_memory.memoryTier,
               audienceScope: request.replacement_memory.audienceScope,
-              createdAtMs: this.clock.nowMs(),
+              createdAtMs: nowMs,
+              validityStatus: "active",
+              ...(request.relation === "supersedes"
+                ? { supersedesMemoryId: request.target_memory_id }
+                : { contradictsMemoryId: request.target_memory_id }),
               ...(request.source_event_ids ? { sourceEventIds: request.source_event_ids } : {}),
               ...(request.taint_level ? { taintLevel: request.taint_level } : {})
             }
           }
         : {})
-    });
+    };
+  }
+
+  /**
+   * Synchronous belief revision across `defaultMemory` plus any synchronous mounted
+   * `cognition.memory_provider@1` facets, cascading stale-premise invalidation into D4 tasks & D5 approvals.
+   */
+  reviseBelief(request: BeliefRevisionRequest): BeliefRevisionResult {
+    if (!this.active) throw new Error("CognitionCore is stopped");
+    const revInput = this.buildRevisionInput(request);
+    const invalidatedSet = new Set<string>(request.extra_invalidated_memory_ids ?? []);
+
+    const mountedEntries = this.host ? sortFacetsByPriority(this.host.listFacets(cognitionMemoryProviderFacet)) : [];
+    for (const entry of mountedEntries) {
+      const outcome = this.host!.invokeFacet(entry, (provider) => {
+        if (typeof provider.revise !== "function") return undefined;
+        const maybePromise = provider.revise(revInput);
+        if (maybePromise && typeof (maybePromise as Promise<unknown>).then === "function") {
+          return undefined;
+        }
+        return maybePromise as { invalidatedMemoryIds: readonly string[] };
+      });
+      for (const id of outcome?.invalidatedMemoryIds ?? []) {
+        invalidatedSet.add(id);
+      }
+    }
+
+    const defaultOutcome = this.defaultMemory.revise(revInput);
+    for (const id of defaultOutcome.invalidatedMemoryIds) {
+      invalidatedSet.add(id);
+    }
+
     const res = this.coordinator.reviseMemoryBelief({
       ...request,
-      extra_invalidated_memory_ids: [
-        ...(request.extra_invalidated_memory_ids ?? []),
-        ...memOutcome.invalidatedMemoryIds
-      ]
+      extra_invalidated_memory_ids: [...invalidatedSet]
     });
     if (res.accepted && res.paused_task_ids.length > 0) {
       this.taskWorker.abortOnPremiseInvalidation(res.paused_task_ids, request.reason);
@@ -174,9 +223,100 @@ export class CognitionCore {
     return res;
   }
 
-  runConsolidationCycle(signal?: AbortSignal): Promise<readonly CognitionMemoryRecord[]> {
+  /**
+   * Async belief revision supporting remote/async `cognition.memory_provider@1` plugins (e.g. vector DBs, SQLite).
+   */
+  async reviseBeliefAsync(request: BeliefRevisionRequest, signal?: AbortSignal): Promise<BeliefRevisionResult> {
     if (!this.active) throw new Error("CognitionCore is stopped");
-    return this.sleepWorker.runExperienceConsolidation(this.defaultMemory, signal);
+    const revInput = this.buildRevisionInput(request);
+    const invalidatedSet = new Set<string>(request.extra_invalidated_memory_ids ?? []);
+
+    const mountedEntries = this.host ? sortFacetsByPriority(this.host.listFacets(cognitionMemoryProviderFacet)) : [];
+    for (const entry of mountedEntries) {
+      signal?.throwIfAborted();
+      const outcome = await this.host!.invokeFacetAsync(entry, (provider) => provider.revise?.(revInput, signal));
+      for (const id of outcome?.invalidatedMemoryIds ?? []) {
+        invalidatedSet.add(id);
+      }
+    }
+
+    const defaultOutcome = this.defaultMemory.revise(revInput, signal);
+    for (const id of defaultOutcome.invalidatedMemoryIds) {
+      invalidatedSet.add(id);
+    }
+
+    const res = this.coordinator.reviseMemoryBelief({
+      ...request,
+      extra_invalidated_memory_ids: [...invalidatedSet]
+    });
+    if (res.accepted && res.paused_task_ids.length > 0) {
+      this.taskWorker.abortOnPremiseInvalidation(res.paused_task_ids, request.reason);
+    }
+    return res;
+  }
+
+  /**
+   * Runs sleep consolidation across all mounted `cognition.memory_provider@1` facets (falling back to `defaultMemory`
+   * when no external memory provider is mounted or in addition to `defaultMemory` if it holds records).
+   */
+  async runConsolidationCycle(signal?: AbortSignal): Promise<readonly CognitionMemoryRecord[]> {
+    if (!this.active) throw new Error("CognitionCore is stopped");
+    const mountedEntries = this.host ? sortFacetsByPriority(this.host.listFacets(cognitionMemoryProviderFacet)) : [];
+    if (mountedEntries.length === 0) {
+      return this.sleepWorker.runExperienceConsolidation(this.defaultMemory, signal);
+    }
+
+    const aggregated: CognitionMemoryRecord[] = [];
+    for (const entry of mountedEntries) {
+      signal?.throwIfAborted();
+      const proxyProvider: CognitionMemoryProvider = {
+        priority: entry.implementation.priority,
+        retrieve: async (query, sig) =>
+          (await this.host!.invokeFacetAsync(entry, (p) => p.retrieve(query, sig))) ?? [],
+        store: async (record, sig) => {
+          await this.host!.invokeFacetAsync(entry, (p) => p.store?.(record, sig));
+        },
+        revise: async (input, sig) =>
+          (await this.host!.invokeFacetAsync(entry, (p) => p.revise?.(input, sig))) ?? {
+            updatedTarget: false,
+            invalidatedMemoryIds: []
+          }
+      };
+      const items = await this.sleepWorker.runExperienceConsolidation(proxyProvider, signal);
+      aggregated.push(...items);
+    }
+
+    if (this.defaultMemory.listAll().length > 0) {
+      const localItems = await this.sleepWorker.runExperienceConsolidation(this.defaultMemory, signal);
+      aggregated.push(...localItems);
+    }
+    return aggregated;
+  }
+
+  /**
+   * Stamps `AgentStepManifest.contextProvenance` onto an active task's `based_on_memory_ids` so JTMS
+   * premise invalidation can deterministically halt downstream tasks without LLM self-reporting.
+   */
+  stampTaskStepProvenance(taskId: string, manifest: Pick<AgentStepManifest, "contextProvenance">): void {
+    const prov = manifest.contextProvenance;
+    if (!prov || prov.memoryIds.length === 0) return;
+    const snap = this.getSnapshot();
+    const active = snap.D4_COMMITMENTS_TASKS.active_tasks[taskId];
+    if (!active) return;
+    const merged = [...new Set([...(active.based_on_memory_ids ?? []), ...prov.memoryIds])];
+    this.submitProposal({
+      proposal_id: `prov_stamp:${taskId}:${this.clock.nowMs()}`,
+      domain: "D4_COMMITMENTS_TASKS",
+      base_rev: snap.domain_revs.D4_COMMITMENTS_TASKS,
+      source_event_ids: [...prov.eventIds],
+      based_on_memory_ids: merged,
+      payload: {
+        task: {
+          ...active,
+          based_on_memory_ids: merged
+        }
+      }
+    });
   }
 
   compileBlackboard(

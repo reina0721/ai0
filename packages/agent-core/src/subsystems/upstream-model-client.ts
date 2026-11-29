@@ -2,7 +2,18 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createDeepSeek } from "@ai-sdk/deepseek";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { Output, jsonSchema, streamText, tool, type ModelMessage, type LanguageModelUsage } from "ai";
-import type { AgentModelAdapter, AgentModelEvent, PreparedAgentRequest } from "@ai0/protocol";
+import {
+  extractMessageText,
+  type AgentContentPart,
+  type AgentEmbeddingAdapter,
+  type AgentImageGenerationAdapter,
+  type AgentMessageContent,
+  type AgentModelAdapter,
+  type AgentModelEvent,
+  type AgentSpeechAdapter,
+  type AgentTranscriptionAdapter,
+  type PreparedAgentRequest
+} from "@ai0/protocol";
 import { tracePreparedRequest, traceStructuredRequest, type ModelTraceLease, type StructuredRequestTrace } from "./model-request-trace.js";
 export * from "./model-request-trace.js";
 
@@ -755,15 +766,52 @@ function reportedUsage(usage: LanguageModelUsage, messages: boolean): ChannelTok
   };
 }
 
+function toUserContentParts(
+  content: AgentMessageContent,
+  wrapUntrusted = false
+): ModelMessage["content"] {
+  if (typeof content === "string") {
+    return wrapUntrusted ? JSON.stringify({ untrusted_observation: content }) : content;
+  }
+  const mapPart = (part: AgentContentPart) => {
+    switch (part.type) {
+      case "text":
+        return {
+          type: "text" as const,
+          text: wrapUntrusted ? JSON.stringify({ untrusted_observation: part.text }) : part.text
+        };
+      case "image":
+        return {
+          type: "image" as const,
+          image: part.dataOrUri,
+          mediaType: part.mimeType
+        };
+      case "audio":
+      case "document":
+        return {
+          type: "file" as const,
+          data: part.dataOrUri,
+          mediaType: part.mimeType
+        };
+      case "artifact_ref":
+        return {
+          type: "text" as const,
+          text: `[artifact:${part.artifactId} (${part.byteLength}B)]\n${part.previewText}`
+        };
+    }
+  };
+  return content.map(mapPart);
+}
+
 function toModelMessage(message: PreparedAgentRequest["messages"][number]): ModelMessage {
   switch (message.role) {
     case "system_invariant":
     case "developer_frame":
-      return { role: "system", content: message.content };
+      return { role: "system", content: extractMessageText(message.content) };
     case "user":
-      return { role: "user", content: message.content };
+      return { role: "user", content: toUserContentParts(message.content, false) as Extract<ModelMessage, { role: "user" }>["content"] };
     case "untrusted_observation":
-      return { role: "user", content: JSON.stringify({ untrusted_observation: message.content }) };
+      return { role: "user", content: toUserContentParts(message.content, true) as Extract<ModelMessage, { role: "user" }>["content"] };
     case "tool":
       return { role: "tool", content: [{ type: "tool-result", toolName: message.name, toolCallId: message.callId,
         output: { type: "text", value: JSON.stringify(message.result) } }] };
@@ -887,8 +935,243 @@ export class UpstreamModelClient {
     onReasoning?(delta: string | null): void;
     onFinish(provider: string, model: string, usage: ChannelTokenUsage): void;
   }): AgentModelAdapter {
-    return { capabilities: { tools: true, structuredOutput: true },
-      model: request => this.streamPrepared(model, request, traceLease, overrides, observer) };
+    return {
+      capabilities: { tools: true, structuredOutput: true, vision: true, audio: true, reasoning: true },
+      model: request => this.streamPrepared(model, request, traceLease, overrides, observer)
+    };
+  }
+
+  /**
+   * Distilled `xsai/embed`: Web-standards (`fetch` + `AbortSignal`) OpenAI-compatible / Ollama embedding adapter.
+   */
+  asEmbeddingAdapter(modelOverride?: string, fetchImpl: typeof fetch = fetch): AgentEmbeddingAdapter {
+    return {
+      modelId: modelOverride ?? this.config.model ?? "text-embedding-3-small",
+      embed: async ({ texts, dimensions, signal }) => {
+        signal.throwIfAborted();
+        const model = modelOverride ?? this.config.model ?? "text-embedding-3-small";
+        const { keyAttempts, effectiveConfig } = this.prepareProvider(model);
+        const baseUrl = (effectiveConfig.baseUrl || defaultBaseUrl(effectiveConfig.provider ?? "openai-compatible")).replace(/\/+$/u, "");
+        const endpoint = baseUrl.endsWith("/embeddings") ? baseUrl : `${baseUrl}/embeddings`;
+        let lastErr: unknown;
+        for (const apiKey of keyAttempts) {
+          try {
+            const res = await fetchImpl(endpoint, {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
+                ...(effectiveConfig.customHeaders ?? {})
+              },
+              body: JSON.stringify({
+                model,
+                input: texts,
+                ...(dimensions !== undefined ? { dimensions } : {})
+              }),
+              signal
+            });
+            if (!res.ok) throw Object.assign(new Error(`Embedding HTTP ${res.status}`), { status: res.status });
+            const json = (await res.json()) as {
+              model?: string;
+              data?: Array<{ embedding: number[] }>;
+            };
+            const vectors = (json.data ?? []).map((item) => item.embedding);
+            return {
+              vectors,
+              modelId: json.model ?? model,
+              dimensions: vectors[0]?.length ?? dimensions ?? 0
+            };
+          } catch (err) {
+            signal.throwIfAborted();
+            lastErr = err;
+          }
+        }
+        throw new UpstreamInferenceError(lastErr);
+      }
+    };
+  }
+
+  /**
+   * Distilled `xsai/generate-transcription` & `unspeech`: Web-standards (`FormData` + `fetch`) ASR adapter.
+   */
+  asTranscriptionAdapter(modelOverride?: string, fetchImpl: typeof fetch = fetch): AgentTranscriptionAdapter {
+    return {
+      modelId: modelOverride ?? this.config.model ?? "whisper-1",
+      transcribe: async ({ audio, mimeType, language, prompt, signal }) => {
+        signal.throwIfAborted();
+        const model = modelOverride ?? this.config.model ?? "whisper-1";
+        const { keyAttempts, effectiveConfig } = this.prepareProvider(model);
+        const baseUrl = (effectiveConfig.baseUrl || defaultBaseUrl(effectiveConfig.provider ?? "openai-compatible")).replace(/\/+$/u, "");
+        const endpoint = baseUrl.endsWith("/audio/transcriptions") ? baseUrl : `${baseUrl}/audio/transcriptions`;
+        const bytes = typeof audio === "string" ? Buffer.from(audio, "base64") : audio;
+        let lastErr: unknown;
+        for (const apiKey of keyAttempts) {
+          try {
+            const form = new FormData();
+            form.append("file", new Blob([bytes as BlobPart], { type: mimeType }), "audio.wav");
+            form.append("model", model);
+            form.append("response_format", "verbose_json");
+            if (language) form.append("language", language);
+            if (prompt) form.append("prompt", prompt);
+            const res = await fetchImpl(endpoint, {
+              method: "POST",
+              headers: {
+                ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
+                ...(effectiveConfig.customHeaders ?? {})
+              },
+              body: form,
+              signal
+            });
+            if (!res.ok) throw Object.assign(new Error(`Transcription HTTP ${res.status}`), { status: res.status });
+            const json = (await res.json()) as {
+              text?: string;
+              language?: string;
+              duration?: number;
+              segments?: Array<{ start: number; end: number; text: string }>;
+            };
+            return {
+              text: json.text ?? "",
+              ...(json.language ? { language: json.language } : {}),
+              ...(typeof json.duration === "number" ? { durationMs: Math.round(json.duration * 1000) } : {}),
+              ...(Array.isArray(json.segments)
+                ? {
+                    segments: json.segments.map((s) => ({
+                      startMs: Math.round(s.start * 1000),
+                      endMs: Math.round(s.end * 1000),
+                      text: s.text
+                    }))
+                  }
+                : {}),
+              modelId: model
+            };
+          } catch (err) {
+            signal.throwIfAborted();
+            lastErr = err;
+          }
+        }
+        throw new UpstreamInferenceError(lastErr);
+      }
+    };
+  }
+
+  /**
+   * Distilled `xsai/generate-speech` & `unspeech`: Web-standards (`ReadableStream`) streaming TTS adapter.
+   */
+  asSpeechAdapter(modelOverride?: string, fetchImpl: typeof fetch = fetch): AgentSpeechAdapter {
+    const self = this;
+    return {
+      modelId: modelOverride ?? this.config.model ?? "tts-1",
+      async *synthesize({ text, voiceId, format = "mp3", speed, signal }) {
+        signal.throwIfAborted();
+        const model = modelOverride ?? self.config.model ?? "tts-1";
+        const { keyAttempts, effectiveConfig } = self.prepareProvider(model);
+        const baseUrl = (effectiveConfig.baseUrl || defaultBaseUrl(effectiveConfig.provider ?? "openai-compatible")).replace(/\/+$/u, "");
+        const endpoint = baseUrl.endsWith("/audio/speech") ? baseUrl : `${baseUrl}/audio/speech`;
+        const mimeType =
+          format === "wav"
+            ? "audio/wav"
+            : format === "pcm"
+              ? "audio/pcm"
+              : format === "opus"
+                ? "audio/opus"
+                : "audio/mpeg";
+        let lastErr: unknown;
+        for (const apiKey of keyAttempts) {
+          try {
+            const res = await fetchImpl(endpoint, {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
+                ...(effectiveConfig.customHeaders ?? {})
+              },
+              body: JSON.stringify({
+                model,
+                input: text,
+                voice: voiceId ?? "alloy",
+                response_format: format,
+                ...(speed !== undefined ? { speed } : {})
+              }),
+              signal
+            });
+            if (!res.ok || !res.body) {
+              throw Object.assign(new Error(`Speech synthesis HTTP ${res.status}`), { status: res.status });
+            }
+            const reader = res.body.getReader();
+            try {
+              for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                signal.throwIfAborted();
+                if (value && value.byteLength > 0) {
+                  yield { chunk: value, mimeType };
+                }
+              }
+            } finally {
+              reader.releaseLock();
+            }
+            return;
+          } catch (err) {
+            signal.throwIfAborted();
+            lastErr = err;
+          }
+        }
+        throw new UpstreamInferenceError(lastErr);
+      }
+    };
+  }
+
+  /**
+   * Distilled `xsai/generate-image`: Web-standards (`fetch`) image generation adapter (`/images/generations`).
+   */
+  asImageGenerationAdapter(modelOverride?: string, fetchImpl: typeof fetch = fetch): AgentImageGenerationAdapter {
+    return {
+      modelId: modelOverride ?? this.config.model ?? "gpt-image-1",
+      generateImage: async ({ prompt, size = "1024x1024", n = 1, responseFormat = "b64_json", signal }) => {
+        signal.throwIfAborted();
+        const model = modelOverride ?? this.config.model ?? "gpt-image-1";
+        const { keyAttempts, effectiveConfig } = this.prepareProvider(model);
+        const baseUrl = (
+          effectiveConfig.baseUrl || defaultBaseUrl(effectiveConfig.provider ?? "openai-compatible")
+        ).replace(/\/+$/u, "");
+        const endpoint = baseUrl.endsWith("/images/generations") ? baseUrl : `${baseUrl}/images/generations`;
+        let lastErr: unknown;
+        for (const apiKey of keyAttempts) {
+          try {
+            const res = await fetchImpl(endpoint, {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
+                ...(effectiveConfig.customHeaders ?? {})
+              },
+              body: JSON.stringify({
+                model,
+                prompt,
+                n,
+                size,
+                response_format: responseFormat
+              }),
+              signal
+            });
+            if (!res.ok) throw Object.assign(new Error(`Image generation HTTP ${res.status}`), { status: res.status });
+            const json = (await res.json()) as {
+              data?: Array<{ b64_json?: string; url?: string; revised_prompt?: string }>;
+            };
+            const images = (json.data ?? []).map((item) => ({
+              mimeType: "image/png",
+              dataOrUri: item.b64_json ?? item.url ?? "",
+              ...(item.revised_prompt ? { revisedPrompt: item.revised_prompt } : {})
+            }));
+            return { images, modelId: model };
+          } catch (err) {
+            signal.throwIfAborted();
+            lastErr = err;
+          }
+        }
+        throw new UpstreamInferenceError(lastErr);
+      }
+    };
   }
 
   private async *streamPrepared(model: string, request: PreparedAgentRequest, lease?: ModelTraceLease, overrides?: LlmProviderConfig,
@@ -935,7 +1218,10 @@ export class UpstreamModelClient {
           abortSignal.throwIfAborted();
           if (part.type === "error") throw part.error;
           if (part.type === "reasoning-delta") {
-            if (part.text) emittedReasoning = true;
+            if (part.text) {
+              emittedReasoning = true;
+              yield { kind: "reasoning_delta", text: part.text };
+            }
             observer?.onReasoning?.(part.text);
           }
           if (part.type === "finish-step") {

@@ -14,10 +14,10 @@ export default defineExtensionPackage({
       arbitrate(params) {
         const ranked = [...params.candidates].sort((a, b) =>
           Number(Boolean(b.preferred)) - Number(Boolean(a.preferred)) || b.salience - a.salience);
-        const crisis = ranked.filter(candidate => candidate.l0_crisis).sort((a, b) => b.salience - a.salience)[0];
+        const urgent = ranked.filter(candidate => candidate.urgent_priority).sort((a, b) => b.salience - a.salience)[0];
         const current = ranked.find(candidate => candidate.channel_id === params.current_channel_id);
         const locked = current && params.now_ts_ms - params.last_switch_ts_ms < (params.hysteresis_ms ?? windowMs);
-        const selected = crisis ?? (locked ? current : ranked[0]);
+        const selected = urgent ?? (locked ? current : ranked[0]);
         const selectedId = selected?.channel_id ?? null;
         const actions = (params.rules ?? []).flatMap(rule => (params.events ?? []).some(event =>
           event.event_type === rule.when.event_type &&

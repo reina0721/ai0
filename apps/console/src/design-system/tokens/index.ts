@@ -1,12 +1,12 @@
 export * from "./icons.js";
 
-export const CONSOLE_SOUL_THEMES = [
+export const CONSOLE_ACCENT_THEMES = [
   "sakura-pink",
   "astral-blue",
   "cyber-emerald"
 ] as const;
 
-export type ConsoleSoulTheme = (typeof CONSOLE_SOUL_THEMES)[number];
+export type ConsoleAccentTheme = (typeof CONSOLE_ACCENT_THEMES)[number];
 
 export const SOUVEREIGNTY_LOCKED_COLORS = Object.freeze({
   liveEmerald: "#10B981",

@@ -5,7 +5,7 @@ import type { ChatTurn } from "./useWebChatSession.js";
 
 export const STAGE_LABELS: Record<WebChatStage, string> = {
   accepted: "接收请求", gate: "检查安全条件", recall: "检索记忆", blackboard: "整理上下文",
-  generating: "生成回复", committed: "保存本轮记录", delivering: "传送回复"
+  generating: "生成回复", suspended_for_approval: "等待人工审批", committed: "保存本轮记录", delivering: "传送回复"
 };
 
 const decimal = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 });

@@ -4,14 +4,14 @@ import type { DaemonSystemSettings } from "@ai0/protocol";
 import { patchJson } from "../api/client.js";
 import type { ConsoleLiveSnapshot } from "../live-snapshot.js";
 
-export type ConsolePreferences = Pick<DaemonSystemSettings, "appearance" | "soulTheme" | "navRailMode" | "inspectorView">;
+export type ConsolePreferences = Pick<DaemonSystemSettings, "appearance" | "accentTheme" | "navRailMode" | "inspectorView">;
 
 type PreferencePatch = Partial<ConsolePreferences>;
 
 function withDefaults(settings?: PreferencePatch): ConsolePreferences {
   return {
     appearance: settings?.appearance ?? "light",
-    soulTheme: settings?.soulTheme ?? "sakura-pink",
+    accentTheme: settings?.accentTheme ?? "astral-blue",
     navRailMode: settings?.navRailMode ?? "expanded",
     inspectorView: settings?.inspectorView ?? "trace"
   };

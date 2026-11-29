@@ -168,8 +168,8 @@ function Terminal({ snapshot, linkedTrace }: { snapshot?: ConsoleLiveSnapshot; l
               <WorkspaceRow><h2>本轮轨迹</h2><small>rev {selected.state_rev_before} → {selected.state_rev_after}</small></WorkspaceRow>
               <code>{selected.trace_id}</code>
               <small>受众 {steps.step1_perception.audience_scope} · {steps.step1_perception.venue_type}</small>
-              <CompactDisclosure defaultExpanded summary="门控与安全">
-                <p>{steps.step2_gate_safety.l0_sb243_crisis_check} · {steps.step2_gate_safety.recognized_intent}</p>
+              <CompactDisclosure defaultExpanded summary="门控与策略">
+                <p>{steps.step2_gate_safety.policy_gate_status} · {steps.step2_gate_safety.recognized_intent}</p>
               </CompactDisclosure>
               <CompactDisclosure summary={`记忆召回 · ${steps.step3_memory_recall.recalled_memories.length}`}>
                 <WorkspaceCode>{steps.step3_memory_recall.sql_audience_filter_enforced}</WorkspaceCode>

@@ -35,7 +35,7 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
   const snap = props.snapshot ?? ctx?.snapshot;
   const studio = snap?.studioConfig;
   const sys = snap?.infrastructure?.systemSettings ?? studio?.systemSettings;
-  const souls = snap?.availableSouls ?? [];
+  const instances = snap?.availableInstances ?? [];
 
   const canWrite = Boolean(ctx?.ownerToken && ctx.mode === "live");
   const canEditPreferences = Boolean(ctx?.canEditPreferences);
@@ -43,18 +43,18 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
     auth2faEnabled: sys?.auth2faEnabled ?? false, codeSandboxEnabled: sys?.codeSandboxEnabled ?? true, proxyUrl: sys?.proxyUrl ?? ""
   });
   const compliance = useWorkspaceDraft({
-    sb243BreakMinutes: sys?.sb243BreakMinutes ?? 180, crisisHotlineRegion: sys?.crisisHotlineRegion ?? ""
+    breakReminderMinutes: sys?.breakReminderMinutes ?? 180, safetyContactInfo: sys?.safetyContactInfo ?? ""
   });
   const settingsForm = useWorkspaceSave(route?.id === "system.security" ? route.id : undefined,
     settings.dirty, settings.discard, async () => { await ctx?.patchAdmin("system/settings", settings.value as unknown as Record<string, unknown>, "live"); },
     "系统安全与代理设置已保存", settings.accept);
   const complianceForm = useWorkspaceSave(route?.id === "system.compliance" ? route.id : undefined,
     compliance.dirty, compliance.discard, async () => {
-      if (compliance.value.sb243BreakMinutes < 30 || compliance.value.sb243BreakMinutes > 180) {
+      if (compliance.value.breakReminderMinutes < 30 || compliance.value.breakReminderMinutes > 180) {
         throw new Error("提醒间隔应为 30 至 180 分钟。");
       }
       await ctx?.patchAdmin("system/settings", compliance.value as unknown as Record<string, unknown>, "live");
-    }, "合规护栏配置已保存", compliance.accept);
+    }, "权限矩阵与合规护栏配置已保存", compliance.accept);
   const [snapshotId, setSnapshotId] = useState("");
   const [rollbackMode, setRollbackMode] = useState<RollbackMode>("meta_reconciled");
   const [confirmRollback, setConfirmRollback] = useState(false);
@@ -79,7 +79,7 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
     return (
       <MainRoundedCardOutlet domainId="system" activePath={props.pathname} onNavigate={props.onNavigate}>
         <WorkspacePage>
-          <WorkspaceHeader title="合规护栏 (SB 243)">
+          <WorkspaceHeader title="权限矩阵与合规护栏">
 
             <WorkspaceSaveButton form={complianceForm} />
           </WorkspaceHeader>
@@ -98,16 +98,16 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
               </WorkspaceTable></>
             </WorkspaceSection>
             <WorkspaceSection>
-              <h2>危机拦截与健康使用护栏 (SB 243)</h2>
+              <h2>策略拦截与健康使用设置</h2>
               <WorkspaceField>
                 <label>连续交互休息提醒间隔 (分钟，30–180)</label>
-                <CompactInput id="sys-sb243-break" type="number" min={30} max={180} value={compliance.value.sb243BreakMinutes} unit="min"
-                  disabled={!canWrite} onInput={(value) => compliance.setValue((prior) => ({ ...prior, sb243BreakMinutes: Number(value) }))} />
+                <CompactInput id="sys-break-minutes" type="number" min={30} max={180} value={compliance.value.breakReminderMinutes} unit="min"
+                  disabled={!canWrite} onInput={(value) => compliance.setValue((prior) => ({ ...prior, breakReminderMinutes: Number(value) }))} />
               </WorkspaceField>
               <WorkspaceField>
-                <label>危机援助热线地区配置</label>
-                <CompactInput id="sys-hotline" type="text" value={compliance.value.crisisHotlineRegion}
-                  disabled={!canWrite} onInput={(crisisHotlineRegion) => compliance.setValue((prior) => ({ ...prior, crisisHotlineRegion }))} />
+                <label>安全联络与应急说明配置</label>
+                <CompactInput id="sys-hotline" type="text" value={compliance.value.safetyContactInfo}
+                  disabled={!canWrite} onInput={(safetyContactInfo) => compliance.setValue((prior) => ({ ...prior, safetyContactInfo }))} />
               </WorkspaceField>
               <WorkspaceItem className="ai0-workspace-inset">
                 <strong>SQLite 存储引擎安全状态</strong>
@@ -118,13 +118,13 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
             </WorkspaceSection>
           </WorkspaceGrid>
           <WorkspaceSection>
-            <h2>危机转介统计</h2>
-            {snap?.sb243Metrics.map((metric) => (
+            <h2>策略拦截统计</h2>
+            {snap?.policyAuditMetrics.map((metric) => (
               <WorkspaceRow key={metric.year_month}>
-                <time>{metric.year_month}</time><strong>{metric.crisis_referral_triggered_count} 次</strong>
+                <time>{metric.year_month}</time><strong>{metric.policy_intervention_count} 次</strong>
               </WorkspaceRow>
             ))}
-            {!snap?.sb243Metrics.length ? <small>当前实例暂无转介统计。</small> : null}
+            {!snap?.policyAuditMetrics.length ? <small>当前实例暂无策略拦截统计。</small> : null}
           </WorkspaceSection>
         </WorkspacePage>
       </MainRoundedCardOutlet>
@@ -194,11 +194,11 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
               </div>
               <WorkspaceField>
                 <span>主题色</span>
-                <CompactSelect ariaLabel="主题色" value={ctx?.soulTheme ?? "sakura-pink"} disabled={!canEditPreferences} options={[
+                <CompactSelect ariaLabel="主题色" value={ctx?.accentTheme ?? "astral-blue"} disabled={!canEditPreferences} options={[
                   { value: "sakura-pink", label: "樱花粉" },
                   { value: "astral-blue", label: "星蓝" },
                   { value: "cyber-emerald", label: "翡翠绿" }
-                ]} onChange={(theme) => void ctx?.setSoulTheme(theme)} />
+                ]} onChange={(theme) => void ctx?.setAccentTheme(theme)} />
               </WorkspaceField>
               <WorkspaceField>
                 <span>导航栏布局</span>
@@ -227,7 +227,7 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
   }
 
   // Export Packages & Multi-Instance Storage
-  const handleExportPack = async (packageType: "soul-template" | "ai0pack") => {
+  const handleExportPack = async (packageType: "blueprint-template" | "ai0pack") => {
     if (!ctx || !canWrite || operating) return;
     setOperating(true);
     try {
@@ -346,12 +346,12 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
               <div className="ai0-workspace-actions">
                 <RippleButton
                   variant="primary"
-                  data-export-pack="soul-template"
+                  data-export-pack="blueprint-template"
                   disabled={!canWrite || operating}
-                  onClick={() => void handleExportPack("soul-template")}
+                  onClick={() => void handleExportPack("blueprint-template")}
                 >
                   {renderConsoleIcon("download", 14)}
-                  <span>导出角色模板 (.soul-template.json)</span>
+                  <span>导出蓝图模板 (.agent-blueprint.json)</span>
                 </RippleButton>
                 <RippleButton
                   variant="secondary"
@@ -392,11 +392,11 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
         <WorkspaceGrid columns={2}>
           <WorkspaceSection>
             <WorkspaceRow>
-              <h2>多 .soul 角色实例</h2>
-              <WorkspaceStatus data-tone="info">{souls.length} 个存档实例</WorkspaceStatus>
+              <h2>多 .agent 存档实例</h2>
+              <WorkspaceStatus data-tone="info">{instances.length} 个存档实例</WorkspaceStatus>
             </WorkspaceRow>
             <div className="ai0-workspace-stack">
-              {souls.map((item) => (
+              {instances.map((item) => (
                 <WorkspaceRow key={item.id} className="ai0-workspace-instance" data-active={item.active}>
                   <div>
                     <strong>{item.name}</strong> · <WorkspaceStatus data-tone="info">{item.role}</WorkspaceStatus>

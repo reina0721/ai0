@@ -209,21 +209,21 @@ function ContributedActions({ host }: { host: Ai0ChannelStageHostBridge }) {
   return <>{commands.map((command, index) => <Button key={index} onClick={command.run}>{command.label}</Button>)}</>;
 }
 
-function WebChatThread({ mode, visible, host, hostState, soulId }: {
+function WebChatThread({ mode, visible, host, hostState, instanceId }: {
   mode: Ai0StageMode;
   visible: boolean;
   host: Ai0ChannelStageHostBridge;
   hostState: Ai0ChannelStageHostState;
-  soulId: string;
+  instanceId: string;
 }) {
-  const name = hostState.personaName || "数字生命";
+  const name = hostState.personaName || "Agent";
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const session = useWebChatSession(
     hostState.protocolBasePath,
     host.channelId,
     hostState.authToken,
     mode,
-    soulId,
+    instanceId,
     visible
   );
   const pageVisible = usePageVisible();
@@ -275,8 +275,8 @@ function WebChatThread({ mode, visible, host, hostState, soulId }: {
   });
   // Keep a tab-local draft when the host disposes the target's plugin scope.
   useEffect(() => {
-    if (!soulId) return;
-    const key = JSON.stringify(["ai0.webchat.draft", soulId, host.channelId, mode]);
+    if (!instanceId) return;
+    const key = JSON.stringify(["ai0.webchat.draft", instanceId, host.channelId, mode]);
     const composer = runtime.thread.composer;
     const previous = sessionStorage.getItem(key);
     if (previous) composer.setText(previous);
@@ -285,7 +285,7 @@ function WebChatThread({ mode, visible, host, hostState, soulId }: {
       if (text) sessionStorage.setItem(key, text);
       else sessionStorage.removeItem(key);
     });
-  }, [soulId, host.channelId, mode, runtime]);
+  }, [instanceId, host.channelId, mode, runtime]);
   const restoreText = useCallback((text: string) => {
     const composer = runtime.thread.composer;
     const draft = composer.getState().text;
@@ -505,12 +505,12 @@ export function WebChatWorkspace({ host, hostState }: {
     return () => { active = false; clearTimeout(timer); if (sessionId) void close(sessionId); };
   }, [authToken, protocolBasePath, host]);
   const mode = hostState.mode;
-  const soulId = hostState.soulId;
-  const [identity, setIdentity] = useState({ soulId, revision: 0 });
+  const instanceId = hostState.instanceId;
+  const [identity, setIdentity] = useState({ instanceId, revision: 0 });
   const [visited, setVisited] = useState<readonly Ai0StageMode[]>([mode]);
 
-  if (soulId && identity.soulId !== soulId) {
-    setIdentity({ soulId, revision: identity.revision + (identity.soulId ? 1 : 0) });
+  if (instanceId && identity.instanceId !== instanceId) {
+    setIdentity({ instanceId, revision: identity.revision + (identity.instanceId ? 1 : 0) });
   }
 
   useEffect(() => {
@@ -526,7 +526,7 @@ export function WebChatWorkspace({ host, hostState }: {
             visible={target === mode}
             host={host}
             hostState={{ ...hostState, connected: Boolean(lease && lease === authToken) }}
-            soulId={identity.soulId || "unawakened"}
+            instanceId={identity.instanceId || "unclaimed"}
           />
         </div>
       ))}

@@ -32,7 +32,7 @@ export async function decodeLorebookSimulation(
 }
 
 const FORBIDDEN =
-  /^(soul_core\.sqlite|event_log|memories|turn_decision_traces|redaction_ledger|attachments|private_memories|vault[_-]?secrets?)$|api[_-]?(key|token)|owner[_-]?master[_-]?token/i;
+  /^(agent_core\.sqlite|event_log|memories|turn_decision_traces|redaction_ledger|attachments|private_memories|vault[_-]?secrets?)$|api[_-]?(key|token)|owner[_-]?master[_-]?token/i;
 
 function scrub(value: unknown, path: string, excluded: string[]): unknown {
   if (Array.isArray(value)) return value.map((v, i) => scrub(v, `${path}[${i}]`, excluded));

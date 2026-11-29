@@ -19,7 +19,7 @@ import {
  * 1. Plane IV  (Integrations): Pure external resource pools (Two-Tier ProviderSources -> ModelInstances, Platforms, MCP Servers).
  * 2. Plane III (Capabilities): Cross-cutting subsystems (Knowledge/RAG, Multimodal Voice, Memory, Skills, Extensions) referencing Models by ID.
  * 3. Plane II  (Configuration): Profiles & UMO Routing Rules assembling Models + Capabilities + Persona + Gating.
- * 4. Plane I   (Soul & Runtime): Canonical `.soul` files & live kernel execution.
+ * 4. Plane I   (Instance & Runtime): Canonical `.agent` archives & live kernel execution.
  */
 
 // ---------------------------------------------------------------------------
@@ -221,7 +221,7 @@ export const AgentSkillRecordSchema = z.object({
   slug: z.string().min(1),
   displayName: z.string().min(1),
   description: z.string().default(""),
-  source: z.enum(["soul_user", "plugin_bundled"]),
+  source: z.enum(["instance_user", "plugin_bundled"]),
   filePath: z.string().min(1),
   readonly: z.boolean().default(false),
   enabled: z.boolean().default(true),
@@ -287,17 +287,17 @@ export const PlatformChannelInstanceSchema = z.object({
 export type PlatformChannelInstance = z.infer<typeof PlatformChannelInstanceSchema>;
 
 // ---------------------------------------------------------------------------
-// 3. Host Infrastructure Config (宿主机全局基础设施配置 — 跨 .soul 实例共享)
+// 3. Host Infrastructure Config (Shared across all .agent instances)
 // ---------------------------------------------------------------------------
 
 export const DaemonSystemSettingsSchema = z.object({
   auth2faEnabled: z.boolean().default(false),
   proxyUrl: z.string().default(""),
   codeSandboxEnabled: z.boolean().default(true),
-  sb243BreakMinutes: z.number().int().min(30).max(180).default(180),
-  crisisHotlineRegion: z.string().default("CN-4001619995 / US-988"),
+  breakReminderMinutes: z.number().int().min(30).max(180).default(180),
+  safetyContactInfo: z.string().default("CN-4001619995 / US-988"),
   appearance: z.enum(["light", "dark"]).default("light"),
-  soulTheme: ThemeColorPresetSchema.default("sakura-pink"),
+  accentTheme: ThemeColorPresetSchema.default("astral-blue"),
   navRailMode: z.enum(["mini", "expanded", "dual"]).default("expanded"),
   inspectorView: z.enum(["trace", "sandbox-diff"]).default("trace")
 });
@@ -316,7 +316,7 @@ export const HostInfrastructureConfigSchema = z.object({
 export type HostInfrastructureConfig = z.infer<typeof HostInfrastructureConfigSchema>;
 
 // ---------------------------------------------------------------------------
-// 4. Plane II — Profiles & UMO Routing Rules (核心配置与会话路由层)
+// 4. Plane II — Profiles & UMO Routing Rules
 // ---------------------------------------------------------------------------
 
 export const ModelSlotBindingSchema = z.object({
@@ -330,23 +330,23 @@ export type ModelSlotBinding = z.infer<typeof ModelSlotBindingSchema>;
 export const RoleArchetypeSchema = z.string().min(1);
 export type RoleArchetype = z.infer<typeof RoleArchetypeSchema>;
 
-export const BrainRegionOverridesSchema = z.object({
+export const ComputeRegionOverridesSchema = z.object({
   fallbackChat: ModelSlotBindingSchema.optional(),
   W2_agency_planner: ModelSlotBindingSchema.optional(),
-  W3_sleep_curiosity: ModelSlotBindingSchema.optional(),
+  W3_background_consolidation: ModelSlotBindingSchema.optional(),
   W4_multimodal: ModelSlotBindingSchema.optional(),
-  L0_crisis_classifier: ModelSlotBindingSchema.optional()
+  L0_policy_guard: ModelSlotBindingSchema.optional()
 });
-export type BrainRegionOverrides = z.infer<typeof BrainRegionOverridesSchema>;
+export type ComputeRegionOverrides = z.infer<typeof ComputeRegionOverridesSchema>;
 
-export const MetabolicBudgetPolicySchema = z.object({
+export const ComputeBudgetPolicySchema = z.object({
   dailyTokenBudget: z.number().int().min(10000).max(10000000).default(300000),
   usedTokensToday: z.number().int().nonnegative().default(0),
-  sleepyThresholdPct: z.number().int().min(5).max(50).default(25),
+  throttleThresholdPct: z.number().int().min(5).max(50).default(25),
   emergencyReservePct: z.number().int().min(1).max(15).default(5),
   autoDowngradeEnabled: z.boolean().default(true)
 });
-export type MetabolicBudgetPolicy = z.infer<typeof MetabolicBudgetPolicySchema>;
+export type ComputeBudgetPolicy = z.infer<typeof ComputeBudgetPolicySchema>;
 
 export const ConversationGatePolicySchema = z.object({
   debounceMs: z.number().int().min(0).max(10000).default(1200),
@@ -367,17 +367,17 @@ export const AgentConfigProfileSchema = z.object({
   name: z.string().min(1),
   description: z.string().default(""),
   roleArchetype: RoleArchetypeSchema.default("assistant"),
-  /** Primary LLM binding (AstrBot-simple upfront model selection). */
+  /** Primary LLM binding. */
   primaryChat: ModelSlotBindingSchema,
-  /** Optional progressive-disclosure overrides for heterogeneous W1-W4/L0 brain regions. */
-  brainRegionOverrides: BrainRegionOverridesSchema.default({}),
-  metabolicPolicy: MetabolicBudgetPolicySchema.default({}),
-  /** Conversation rhythm, debounce & focus arbitration (moved out of Platform Adapters). */
+  /** Optional progressive-disclosure overrides for heterogeneous compute regions. */
+  computeRegionOverrides: ComputeRegionOverridesSchema.default({}),
+  computeBudgetPolicy: ComputeBudgetPolicySchema.default({}),
+  /** Conversation rhythm, debounce & focus arbitration. */
   conversationGate: ConversationGatePolicySchema.default({}),
   /** Social mask & context budget. */
   socialMaskEnabled: z.boolean().default(false),
   socialMaskDampingPct: z.number().int().min(0).max(100).default(70),
-  maxContextTokens: z.number().int().min(600).max(8000).default(2200),
+  maxContextTokens: z.number().int().min(600).max(128000).default(4096),
   /** Mounted general capabilities. */
   knowledgeCollectionIds: z.array(z.string()).default([]),
   voiceReplyEnabled: z.boolean().default(false),
@@ -423,7 +423,7 @@ export const MultimodalCapabilityConfigSchema = z.object({
 });
 export type MultimodalCapabilityConfig = z.infer<typeof MultimodalCapabilityConfigSchema>;
 
-export const SoulProfileAndCapabilitiesConfigSchema = z.object({
+export const InstanceProfileAndCapabilitiesConfigSchema = z.object({
   schemaVersion: z.literal(1).default(1),
   defaultProfileId: z.string().min(1),
   profiles: z.array(AgentConfigProfileSchema).min(1),
@@ -433,8 +433,8 @@ export const SoulProfileAndCapabilitiesConfigSchema = z.object({
     multimodal: MultimodalCapabilityConfigSchema.default({})
   }).default({})
 });
-export type SoulProfileAndCapabilitiesConfig = z.infer<
-  typeof SoulProfileAndCapabilitiesConfigSchema
+export type InstanceProfileAndCapabilitiesConfig = z.infer<
+  typeof InstanceProfileAndCapabilitiesConfigSchema
 >;
 
 export const ResolvedSessionRouteSchema = z.object({

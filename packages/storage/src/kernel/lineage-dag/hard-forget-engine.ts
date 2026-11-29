@@ -42,7 +42,7 @@ export interface HardForgetRequest {
   redactedAtTsMs?: number;
   virtualTsMs?: number;
   redactionLedgerPath?: string;
-  soulDirPath?: string;
+  instanceDirPath?: string;
   /** Used by snapshot rollback so replay does not append a second ledger row. */
   skipLedgerAppend?: boolean;
   /** Documents replay intent; existing tombstones are always reused regardless. */
@@ -77,7 +77,7 @@ export interface HardForgetResult extends HardForgetImpact {
   redacted_at_wall_ts: number;
 }
 
-export interface TopicSealRequest extends Omit<HardForgetRequest, "dry_run_preview"> {
+export interface RestrictedTopicGuardRequest extends Omit<HardForgetRequest, "dry_run_preview"> {
   topic_description: string;
   memory_id?: string;
   attributed_principal?: string;
@@ -86,8 +86,8 @@ export interface TopicSealRequest extends Omit<HardForgetRequest, "dry_run_previ
   created_at_rev?: number;
 }
 
-export interface TopicSealResult {
-  topic_seal_memory_id: string;
+export interface RestrictedTopicGuardResult {
+  restricted_guard_memory_id: string;
   hard_forget_result: HardForgetResult | null;
 }
 
@@ -732,6 +732,9 @@ function appendTombstone(
 }
 
 function deleteMemoryVector(sql: SqliteAccess, memoryId: string): void {
+  if (sql.tableExists("memory_embeddings")) {
+    sql.run("DELETE FROM memory_embeddings WHERE memory_id = ?", [memoryId]);
+  }
   if (!sql.tableExists("memories_vec")) return;
   const columns = sql.all<{ name: string }>("PRAGMA table_info(memories_vec)").map((row) => row.name);
   const key = ["memory_id", "id"].find((candidate) => columns.includes(candidate));
@@ -950,7 +953,7 @@ export class HardForgetEngine {
     }
 
     const ledgerPath = request.redactionLedgerPath ??
-      (request.soulDirPath ? join(request.soulDirPath, "state", "redaction_ledger.json") : undefined);
+      (request.instanceDirPath ? join(request.instanceDirPath, "state", "redaction_ledger.json") : undefined);
     if (ledgerPath && !request.skipLedgerAppend) {
       await appendLedgerEntry(ledgerPath, {
         target_event_ids: plan.root_event_ids,
@@ -972,7 +975,7 @@ export class HardForgetEngine {
     return this.execute(request);
   }
 
-  async executeTopicSeal(request: TopicSealRequest): Promise<TopicSealResult> {
+  async executeRestrictedTopicGuard(request: RestrictedTopicGuardRequest): Promise<RestrictedTopicGuardResult> {
     const hasForgetTargets =
       uniqueIds(request.target_event_ids).length > 0 || uniqueIds(request.target_memory_ids).length > 0;
     const hardForgetResult = hasForgetTargets
@@ -982,7 +985,7 @@ export class HardForgetEngine {
     const sql = new SqliteAccess(this.database);
     const now = request.redactedAtTsMs ?? Date.now();
     const virtualTs = request.created_virtual_ts ?? request.virtualTsMs ?? now;
-    const memoryId = request.memory_id ?? makeId("mem_topic_seal", now);
+    const memoryId = request.memory_id ?? makeId("mem_restricted_guard", now);
     const maxRev = sql.get<{ max_rev: number | null }>(
       "SELECT MAX(created_at_rev) AS max_rev FROM memories",
     );
@@ -990,19 +993,19 @@ export class HardForgetEngine {
       sql.run(
         `INSERT INTO memories (
            memory_id, memory_tier, epistemic_type, attributed_principal,
-           visibility_scope, taint_level, content_text, emotional_valence,
-           emotional_arousal, base_importance, stability_half_life, recall_count,
+           visibility_scope, taint_level, content_text, salience_valence,
+           salience_arousal, base_importance, stability_half_life, recall_count,
            created_virtual_ts, last_recalled_ts, valid_from_virtual_ts,
            valid_until_virtual_ts, expires_virtual_ts, grounding_status,
            invalidated_at_ts, created_at_rev
-         ) VALUES (?, 'topic_taboo_seal', 'observed_firsthand', ?, ?,
+         ) VALUES (?, 'restricted_policy_guard', 'observed_firsthand', ?, ?,
            'trusted_owner', ?, -1.0, 1.0, 1.0, 876000.0, 0, ?, ?, ?,
            NULL, NULL, 'not_applicable', NULL, ?)`,
         [
-    memoryId,
+          memoryId,
           request.attributed_principal ?? "owner",
           request.visibility_scope ?? "only_owner",
-        request.topic_description,
+          request.topic_description,
           virtualTs,
           virtualTs,
           virtualTs,
@@ -1017,7 +1020,7 @@ export class HardForgetEngine {
       }
     });
 
-    return { topic_seal_memory_id: memoryId, hard_forget_result: hardForgetResult };
+    return { restricted_guard_memory_id: memoryId, hard_forget_result: hardForgetResult };
   }
 }
 
@@ -1035,11 +1038,11 @@ export async function executeHardForget(
   return new HardForgetEngine(database).execute(request);
 }
 
-export async function executeTopicSeal(
+export async function executeRestrictedTopicGuard(
   database: HardForgetDatabase,
-  request: TopicSealRequest,
-): Promise<TopicSealResult> {
-  return new HardForgetEngine(database).executeTopicSeal(request);
+  request: RestrictedTopicGuardRequest,
+): Promise<RestrictedTopicGuardResult> {
+  return new HardForgetEngine(database).executeRestrictedTopicGuard(request);
 }
 
 export { FORGET_REDACTION, OWNER_REDACTION };

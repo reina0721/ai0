@@ -1,13 +1,17 @@
 export {
   abortable,
   assembleKernelStep,
+  collectStepContextProvenance,
+  compensateSettledToolRounds,
   computeToolIdempotencyKey,
   computeToolInputDigest,
   ExecutionIdempotencyLedger,
   fingerprintContent,
   invokeBoundTool,
   KernelAgentRuntime,
+  orderMessagesForPrefixStability,
   projectPromptInputs,
+  resumeKernelAgentTurn,
   runKernelAgentTurn,
   singleStepDriver,
   toolLoopDriver,
@@ -22,6 +26,9 @@ export {
   type KernelStepAssemblyInput,
   type KernelStepCompilation,
   type KernelStepCompiler,
-  type ModelEvent
+  type ModelEvent,
+  type StepJournalEntry,
+  type StepJournalPort,
+  type ToolPreExecutionCheckResult
 } from "./kernel/index.js";
 export * from "./subsystems/index.js";

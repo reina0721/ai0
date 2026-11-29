@@ -9,7 +9,7 @@ import { CompactInput, JellySwitch, RippleButton } from "../design-system/primit
 import type { ConsoleStudioState } from "../live-snapshot.js";
 import { useWorkspaceDraft, useWorkspaceSave, WorkspaceHeader, WorkspaceSaveButton } from "./workspace.js";
 
-type LoreEntry = ConsoleStudioState["soulStudio"]["lorebooks"][number];
+type LoreEntry = ConsoleStudioState["agentStudio"]["referenceBooks"][number];
 type Activation = { id: string; content: string; priority?: number };
 type EditableLoreEntry = Omit<LoreEntry, "keys" | "secondaryKeys"> & { keysText: string; secondaryKeysText: string };
 const parseKeys = (input: string) => input.split(/[,，\n]/u).map((key) => key.trim()).filter(Boolean);
@@ -25,11 +25,11 @@ export function LorebookWorkspace({ entries }: { entries?: LoreEntry[] }) {
   const [query, setQuery] = useState("");
   const [simulation, setSimulation] = useState<Activation[]>();
   const [running, setRunning] = useState(false);
-  const form = useWorkspaceSave("soul.lorebooks", draft.dirty, draft.discard, async () => {
+  const form = useWorkspaceSave("config.lorebooks", draft.dirty, draft.discard, async () => {
     if (editedEntries.some((entry) => !entry.title.trim() || (entry.enabled && !entry.keys.length))) {
       throw new Error("请为每条词条填写标题，并为已启用的词条至少填写一个触发词。");
     }
-    await ctx?.postStudio("config", { soulStudio: { lorebooks: editedEntries } });
+    await ctx?.postStudio("config", { agentStudio: { referenceBooks: editedEntries } });
   }, "世界书已保存", draft.accept);
 
   const update = (id: string, patch: Partial<EditableLoreEntry>) => {
@@ -41,7 +41,7 @@ export function LorebookWorkspace({ entries }: { entries?: LoreEntry[] }) {
     setRunning(true);
     setSimulation(undefined);
     try {
-      const response = await ctx.postAdmin<{ activated_entries: Activation[] }>("soul/lorebooks/simulate", {
+      const response = await ctx.postAdmin<{ activated_entries: Activation[] }>("instance/reference-books/simulate", {
         utterance: query.trim(),
         entries: editedEntries.map((entry) => ({
           id: entry.id,

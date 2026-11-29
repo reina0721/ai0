@@ -4,9 +4,9 @@ import { AudienceScopeSchema } from "@ai0/protocol";
 import {
   listKnowledgeCollections,
   listKnowledgeDocuments,
-  readSoulProfileConfig,
+  readInstanceProfileConfig,
   removeDocumentSlices,
-  writeSoulProfileConfig
+  writeInstanceProfileConfig
 } from "@ai0/storage";
 import type { DaemonHandlerContext } from "./admin-handlers.js";
 import {
@@ -31,7 +31,7 @@ export function knowledgeAdmin(runtime: DaemonHandlerContext): AdminRouteHandler
     const data = (request.body ?? {}) as Record<string, unknown>;
     const all = listKnowledgeCollections(storage);
     const ids = all.map((c) => c.id);
-    const config = readSoulProfileConfig(runtime.soulDir);
+    const config = readInstanceProfileConfig(runtime.instanceDir);
     const profiles = config.profiles.map((p) => ({
       id: p.id,
       name: p.name,
@@ -61,7 +61,7 @@ export function knowledgeAdmin(runtime: DaemonHandlerContext): AdminRouteHandler
           ).run(String(data.profileId), collection, Number(data.mounted));
           return { ok: true };
         }
-        writeSoulProfileConfig(runtime.soulDir, {
+        writeInstanceProfileConfig(runtime.instanceDir, {
           ...config,
           profiles: config.profiles.map((p) => {
             if (p.id !== data.profileId) return p;

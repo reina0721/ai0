@@ -1,6 +1,7 @@
 import type { AudienceScope, StateDomain } from "@ai0/protocol";
 import {
   formatDynamicContractId,
+  type DynamicContractCoordinates,
   type DynamicContractKind,
   type DynamicContractSnapshot
 } from "../kernel/dynamic-contract.js";
@@ -9,6 +10,9 @@ import type { HookPoint } from "../kernel/hook-point.js";
 import type { ServiceContract } from "../kernel/service-contract.js";
 import {
   sortFacetsByPriority,
+  type ActiveKitSnapshot,
+  type DynamicContractQueryOptions,
+  type DynamicContractValidationOptions,
   type ExtensionHostView,
   type ExtensionPackageState,
   type FacetRegistration
@@ -164,9 +168,49 @@ export class ScopedExtensionView implements ExtensionHostView {
     return this.parent.bindService(contract, providerPackageId, audience);
   }
 
-  listDynamicContracts(kind?: DynamicContractKind): readonly DynamicContractSnapshot[] {
+  listKits(): readonly ActiveKitSnapshot[] {
+    return this.parent.listKits().filter((kit) => this.permitsPackage(kit.providerPackageId));
+  }
+
+  invokeKit<TInput = unknown, TOutput = unknown>(
+    kitId: string,
+    version: number,
+    input: TInput,
+    options: { audience?: AudienceScope; signal?: AbortSignal; providerPackageId?: string } = {}
+  ): Promise<TOutput> {
+    const audience = options.audience ?? "only_owner";
+    if (!audienceAllowedByCeiling(audience, this.audienceCeiling)) {
+      return Promise.reject(new Error(`Kit ${kitId}@${version} audience denied in scope ${this.scopeId}`));
+    }
+    const visible = this.listKits().filter(
+      (k) =>
+        k.kitId === kitId &&
+        k.version === version &&
+        (!options.providerPackageId || k.providerPackageId === options.providerPackageId)
+    );
+    const chosen = visible[0];
+    if (!chosen) {
+      return Promise.reject(new Error(`Kit ${kitId}@${version} is unavailable in scope ${this.scopeId}`));
+    }
+    return this.parent.invokeKit<TInput, TOutput>(kitId, version, input, {
+      ...options,
+      audience,
+      providerPackageId: chosen.providerPackageId
+    });
+  }
+
+  listDynamicContracts(
+    kind?: DynamicContractKind,
+    options: DynamicContractQueryOptions = {}
+  ): readonly DynamicContractSnapshot[] {
     const snapshots: DynamicContractSnapshot[] = [];
-    for (const item of this.parent.listDynamicContracts(kind)) {
+    for (const item of this.parent.listDynamicContracts(kind, options)) {
+      if (item.lifecycleStatus === "dormant_archived" && options.includeArchived) {
+        if (this.permitsPackage(item.originPackageId)) {
+          snapshots.push(structuredClone(item));
+        }
+        continue;
+      }
       const visibleHolders = item.holders.filter((pkgId) => this.permitsPackage(pkgId));
       if (visibleHolders.length === 0) continue;
       snapshots.push({
@@ -182,10 +226,11 @@ export class ScopedExtensionView implements ExtensionHostView {
     kind: DynamicContractKind,
     namespace: string,
     name: string,
-    version: number
+    version: number,
+    options: DynamicContractQueryOptions = {}
   ): DynamicContractSnapshot | undefined {
     const id = formatDynamicContractId(kind, namespace, name, version);
-    return this.listDynamicContracts(kind).find((c) => c.id === id);
+    return this.listDynamicContracts(kind, options).find((c) => c.id === id);
   }
 
   validateDynamicContractPayload<T = unknown>(
@@ -193,15 +238,18 @@ export class ScopedExtensionView implements ExtensionHostView {
     namespace: string,
     name: string,
     version: number,
-    payload: unknown
+    payload: unknown,
+    options: DynamicContractValidationOptions = {}
   ): T {
-    const visible = this.getDynamicContract(kind, namespace, name, version);
+    const visible = this.getDynamicContract(kind, namespace, name, version, {
+      includeArchived: options.allowArchived
+    });
     if (!visible) {
       throw new Error(
         `Dynamic contract ${formatDynamicContractId(kind, namespace, name, version)} is unavailable in scope ${this.scopeId}`
       );
     }
-    return this.parent.validateDynamicContractPayload<T>(kind, namespace, name, version, payload);
+    return this.parent.validateDynamicContractPayload<T>(kind, namespace, name, version, payload, options);
   }
 
   coerceDynamicContractPayload<T = unknown>(
@@ -219,6 +267,23 @@ export class ScopedExtensionView implements ExtensionHostView {
       );
     }
     return this.parent.coerceDynamicContractPayload<T>(kind, namespace, name, fromVersion, targetVersion, payload);
+  }
+
+  bridgeDynamicContractPayload<T = unknown>(
+    from: DynamicContractCoordinates,
+    to: DynamicContractCoordinates,
+    payload: unknown,
+    options: DynamicContractValidationOptions = {}
+  ): T {
+    const visibleTarget = this.getDynamicContract(to.kind, to.namespace, to.name, to.version, {
+      includeArchived: options.allowArchived
+    });
+    if (!visibleTarget) {
+      throw new Error(
+        `Target dynamic contract ${formatDynamicContractId(to.kind, to.namespace, to.name, to.version)} is unavailable in scope ${this.scopeId}`
+      );
+    }
+    return this.parent.bridgeDynamicContractPayload<T>(from, to, payload, options);
   }
 
   allowsReadDomain(id: string, domain: StateDomain): boolean {

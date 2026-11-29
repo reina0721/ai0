@@ -26,20 +26,21 @@ const receiptLabels: Record<string, string> = {
 function TraceSections({ trace }: { trace?: VerifiableTurnTrace }): ReactElement {
   if (!trace) return <p className="ai0-inspector-empty">暂无可用追踪。下一轮交互后可查看运行记录。</p>;
   const { step1_perception: input, step2_gate_safety: gate, step3_memory_recall: memory,
-    step4_homeostasis: affect, step5_strategy_proposal: strategy, step6_tool_auth: tool,
+    step4_continuous_state: stateStep, step5_strategy_proposal: strategy, step6_tool_auth: tool,
     step7_emitted_intent: intent, step8_delivery_receipt: receipt } = trace.steps;
-  const mood = affect.code_clamped_post_state.mood_valence;
+  const mood = stateStep.clamped_post_state["companion.mood_valence"] ?? stateStep.clamped_post_state.state_valence;
+  const subtext = strategy.extension_metadata?.theatrical_subtext as { masked_placeholder?: string; raw_text?: string } | undefined;
   const cards = [
     { label: "输入与受众", body: <><p>{input.summary_text}</p><code>{input.audience_scope} · {input.venue_type}</code></> },
-    { label: "感官门控", body: <p>{gate.recognized_intent} · {gate.l0_sb243_crisis_check} · 合并 {gate.debounce_merged_events} 项</p> },
+    { label: "感知门控", body: <p>{gate.recognized_intent} · {gate.policy_gate_status} · 合并 {gate.debounce_merged_events} 项</p> },
     { label: "记忆召回", body: <>
       <p>{memory.recalled_memories.length ? "本轮召回 " + memory.recalled_memories.length + " 项记忆。" : "本轮未召回长期记忆。"}</p>
       {memory.recalled_memories.length ? <ul>{memory.recalled_memories.map((item) => <li key={item.memory_id}>{item.content_text}</li>)}</ul> : null}
     </> },
-    { label: "状态更新", body: <p>rev {trace.state_rev_before} → {trace.state_rev_after}{typeof mood === "number" ? " · 心境 " + mood.toFixed(2) : ""}</p> },
+    { label: "连续状态", body: <p>rev {trace.state_rev_before} → {trace.state_rev_after}{typeof mood === "number" ? " · 状态值 " + mood.toFixed(2) : ""}</p> },
     { label: "回应策略", body: <>
       <p>{strategy.chosen_strategy}</p>
-      {strategy.theatrical_subtext?.raw_text ? <SpoilerMask label={strategy.theatrical_subtext.masked_placeholder}>{strategy.theatrical_subtext.raw_text}</SpoilerMask> : null}
+      {subtext?.raw_text ? <SpoilerMask label={subtext.masked_placeholder}>{subtext.raw_text}</SpoilerMask> : null}
     </> },
     { label: "工具授权", body: <p>{tool.external_tool_invoked?.tool_id ?? "本轮未调用外部工具"} · {tool.auth_decision}</p> },
     { label: "输出意图", body: <p>{intent.action_type} · {intent.extensions_attached.join("、") || "无表现扩展"}</p> },

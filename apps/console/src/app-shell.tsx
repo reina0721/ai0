@@ -37,7 +37,7 @@ import {
 import {
   renderConsoleIcon,
   type ConsoleIconName,
-  type ConsoleSoulTheme
+  type ConsoleAccentTheme
 } from "./design-system/tokens/index.js";
 import type { ConsoleLiveSnapshot } from "./live-snapshot.js";
 import { consoleMaterialThemes } from "./design-system/tokens/material-theme.js";
@@ -46,7 +46,7 @@ import { resolveConsoleRoute } from "./router/routes.js";
 
 export interface ConsoleAppOptions {
   pathname?: string;
-  soulTheme?: ConsoleSoulTheme;
+  accentTheme?: ConsoleAccentTheme;
   appearance?: "light" | "dark";
   mode?: "live" | "sandbox";
   navRailMode?: NavRailMode;
@@ -88,7 +88,7 @@ function OnboardingWizardOverlay(props: {
   onClose: () => void;
 }): ReactElement {
   const ctx = useConsole();
-  const studio = props.snapshot?.hasAwakenedSoul === false ? undefined : props.snapshot?.studioConfig;
+  const studio = props.snapshot?.hasActiveInstance === false ? undefined : props.snapshot?.studioConfig;
   const infrastructure = props.snapshot?.infrastructure;
   const readiness = props.snapshot?.readiness;
   const sources = infrastructure?.providerSources.filter(source => source.enabled && source.supportedCapabilities.includes("chat")) ?? [];
@@ -108,10 +108,10 @@ function OnboardingWizardOverlay(props: {
   const provider = providerOptions.find(option => option.value === (selectedProviderId ?? defaultSource?.id)) ?? providerOptions[0]!;
   const [baseUrl, setBaseUrl] = useState<string>();
   const [apiKey, setApiKey] = useState("");
-  const [displayName, setDisplayName] = useState(studio?.soulStudio.displayName ?? "");
-  const [personaPrompt, setPersonaPrompt] = useState(studio?.soulStudio.corePersonalityPrompt ?? "");
+  const [displayName, setDisplayName] = useState(studio?.agentStudio.displayName ?? "");
+  const [personaPrompt, setPersonaPrompt] = useState(studio?.agentStudio.coreSystemPrompt ?? "");
   const [rawCard, setRawCard] = useState("");
-  const [selectedRole, setSelectedRole] = useState(studio?.soulStudio.primaryRole ?? "assistant");
+  const [selectedRole, setSelectedRole] = useState(studio?.agentStudio.primaryRole ?? "assistant");
   const [saving, setSaving] = useState(false);
 
   const roles: ReadonlyArray<{ id: string; icon: ConsoleIconName; label: string; desc: string }> = [
@@ -126,15 +126,15 @@ function OnboardingWizardOverlay(props: {
   const handleSubmit = async (): Promise<void> => {
     if (!ctx || saving || ctx.mode !== "live") return;
     if (!displayName.trim() && !rawCard.trim()) {
-      ctx.showToast("请输入角色名称或导入包含名称的角色卡");
+      ctx.showToast("请输入实例名称或导入包含名称的蓝图/角色卡");
       return;
     }
     setSaving(true);
     try {
       await ctx.postStudio("/api/studio/onboarding", {
         ...(apiKey.trim() && { providerId: provider.value, baseUrl: baseUrl ?? provider.baseUrl, modelId: provider.modelId, apiKey }),
-        ...(rawCard.trim() ? { rawCard: rawCard.trim(), awakenNew: true } : {
-          displayName: displayName.trim(), corePersonalityPrompt: personaPrompt
+        ...(rawCard.trim() ? { rawCard: rawCard.trim(), instantiateNew: true } : {
+          displayName: displayName.trim(), coreSystemPrompt: personaPrompt
         }),
         primaryRole: selectedRole
       });
@@ -268,7 +268,7 @@ function OnboardingWizardOverlay(props: {
         </section>
 
         <footer className="ai0-onboarding-footer">
-          <small>数据严格持久化于本地 .soul 目录，零云端强制绑定。</small>
+          <small>数据严格持久化于本地 .agent 目录，零云端强制绑定。</small>
           <div className="ai0-onboarding-actions">
             <RippleButton variant="secondary" data-close-onboarding="true" onClick={props.onClose}>
               取消
@@ -301,8 +301,8 @@ function ConsoleShell(props: ConsoleAppOptions): ReactElement {
     props.pathname ?? (location.pathname === "/" ? "/dashboard" : location.pathname);
   const snapshot = props.snapshot ?? ctx?.snapshot;
   const studio = snapshot?.studioConfig;
-  const soulTheme =
-    props.soulTheme ?? ctx?.soulTheme ?? studio?.systemSettings.soulTheme ?? "sakura-pink";
+  const accentTheme =
+    props.accentTheme ?? ctx?.accentTheme ?? studio?.systemSettings.accentTheme ?? "astral-blue";
   const appearance =
     props.appearance ?? ctx?.appearance ?? studio?.systemSettings.appearance ?? "light";
   const mode = props.mode ?? ctx?.mode ?? "live";
@@ -345,14 +345,14 @@ function ConsoleShell(props: ConsoleAppOptions): ReactElement {
   }, [inspectorMode, refreshSnapshot, props.snapshot]);
 
   const approvals = buildPendingApprovals(snapshot);
-  const souls = snapshot?.availableSouls?.map((s) => ({
-    value: s.active && snapshot?.soulId ? snapshot.soulId : s.id,
+  const instances = snapshot?.availableInstances?.map((s) => ({
+    value: s.active && snapshot?.instanceId ? snapshot.instanceId : s.id,
     label: s.name
   }));
   const vitalSummary = snapshot ? [
-    typeof snapshot.moodValence === "number" && `心境 ${snapshot.moodValence >= 0 ? "+" : ""}${snapshot.moodValence.toFixed(2)}`,
-    typeof snapshot.circadianEnergy === "number" && `节律 ${Math.round(snapshot.circadianEnergy * 100)}%`,
-    typeof snapshot.metabolicEnergy === "number" && `代谢精力 ${Math.round(snapshot.metabolicEnergy * 100)}%`
+    typeof snapshot.stateValence === "number" && `状态 ${snapshot.stateValence >= 0 ? "+" : ""}${snapshot.stateValence.toFixed(2)}`,
+    typeof snapshot.scheduleEnergy === "number" && `节律 ${Math.round(snapshot.scheduleEnergy * 100)}%`,
+    typeof snapshot.computeEnergy === "number" && `算力余量 ${Math.round(snapshot.computeEnergy * 100)}%`
   ].filter(Boolean).join(" · ") || undefined : undefined;
 
   const handleApproval = async (
@@ -399,7 +399,7 @@ function ConsoleShell(props: ConsoleAppOptions): ReactElement {
     <div
       data-console-root=""
       data-current-path={pathname}
-      data-soul-theme={soulTheme}
+      data-accent-theme={accentTheme}
       data-appearance={appearance}
       data-sovereignty-mode={mode}
       data-nav-rail-mode={navRailMode}
@@ -412,19 +412,19 @@ function ConsoleShell(props: ConsoleAppOptions): ReactElement {
         onNavigate={(path) => ctx?.navigateConsole(path)}
         topBar={
           <HybridTopBar
-            activeSoulId={snapshot?.soulId || "unawakened"}
-            personaDisplay={snapshot?.personaName || "未唤醒"}
-            souls={souls}
-            onSoulChange={mode === "live" && (souls?.length ?? 0) > 1 ? async nextId => {
+            activeInstanceId={snapshot?.instanceId || "unclaimed"}
+            personaDisplay={snapshot?.personaName || "未就绪"}
+            instances={instances}
+            onInstanceChange={mode === "live" && (instances?.length ?? 0) > 1 ? async nextId => {
               try {
-                await ctx?.postStudio("/api/studio/souls/select", { id: nextId });
+                await ctx?.postStudio("/api/studio/instances/select", { id: nextId });
                 await ctx?.refreshSnapshot();
               } catch (error) {
                 ctx?.showToast(`切换存档失败：${error instanceof Error ? error.message : String(error)}`);
               }
             } : undefined}
             targetInstance={targetInstance}
-            soulTheme={soulTheme}
+            accentTheme={accentTheme}
             appearance={appearance}
             stateRev={snapshot?.stateRev}
             vitalSummary={vitalSummary}
@@ -433,7 +433,7 @@ function ConsoleShell(props: ConsoleAppOptions): ReactElement {
             approvalsOpen={ctx?.approvalsOpen ?? false}
             preferencesDisabled={ctx ? !ctx.canEditPreferences : undefined}
             onTargetModeChange={(nextMode) => ctx?.setMode(nextMode)}
-            onSoulThemeChange={(nextTheme) => void ctx?.setSoulTheme(nextTheme)}
+            onAccentThemeChange={(nextTheme) => void ctx?.setAccentTheme(nextTheme)}
             onToggleAppearance={() => void ctx?.toggleAppearance()}
             onOpenOnboarding={() => ctx?.setOnboardingOpen(true)}
             onOpenNavigation={() => setNavOpen(true)}
@@ -468,7 +468,7 @@ function ConsoleShell(props: ConsoleAppOptions): ReactElement {
                 {snapshot ? "未能刷新，正在显示最近一次数据。" : "暂时无法连接守护进程。"} {ctx.error}
               </Alert>
             ) : null}
-            <ConsoleExtensions key={JSON.stringify([targetInstance, snapshot?.soulId])} registerNavigation={registerNavigation} snapshot={snapshot}>
+            <ConsoleExtensions key={JSON.stringify([targetInstance, snapshot?.instanceId])} registerNavigation={registerNavigation} snapshot={snapshot}>
               {page ? <main className="ai0-main-rounded-card-outlet" aria-label={page.title} data-plugin-page={page.path}>
                 <PluginPageHost key={page.pluginId + page.path} page={page} snapshot={snapshot} />
               </main> : !route && !snapshot && ctx?.loading ? <p role="status">正在加载控制台页面…</p>
@@ -549,7 +549,7 @@ export function renderConsoleApp(options: ConsoleAppOptions = {}): ReactElement 
         initialSnapshot={options.snapshot}
         initialOwnerToken={options.ownerToken}
         initialMode={options.mode}
-        initialTheme={options.soulTheme}
+        initialTheme={options.accentTheme}
         initialAppearance={options.appearance}
         initialNavRailMode={options.navRailMode}
         initialInspectorMode={options.inspectorMode}

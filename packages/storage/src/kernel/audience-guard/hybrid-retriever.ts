@@ -1,4 +1,5 @@
 import type {
+  AgentEmbeddingAdapter,
   AudienceScope,
   MemoryTier,
   PrincipalTrust
@@ -13,14 +14,14 @@ import type {
   StoredMemory
 } from "../sqlite/database-driver.js";
 
-export const HYPOTHESIS_PROMPT_PREFIX =
-  "[你当时的主观猜测，未经主人证实] ";
+export const HYPOTHESIS_EPISTEMIC_PREFIX =
+  "[Epistemic: inferred_hypothesis, unverified] ";
 
-export const HONEST_FORGETFULNESS_DIRECTIVE =
-  "[检索结果：关于该细节无确切记忆记录。严禁顺着用户的话编造具体经过，请以符合人设的语气坦诚表示“具体细节我有点记不太清了，你再跟我讲讲？”]";
+export const CALIBRATED_UNCERTAINTY_DIRECTIVE =
+  "[Epistemic: low_recall_confidence — do not fabricate unverified specifics]";
 
-export const TABOO_AVOIDANCE_DIRECTIVE =
-  "[话题封印：当前内容触及主人要求避开的封印话题。严禁主动提及、追问或展开相关细节，请自然绕开该话题。]";
+export const RESTRICTED_POLICY_DIRECTIVE =
+  "[Policy: restricted_topic_guard — omit restricted subject and do not elaborate]";
 
 export interface HybridRetrievalFormulaParams {
   w_sem: number;
@@ -49,7 +50,7 @@ export interface HybridMemoryRetrieverConfig
   extends Partial<HybridRetrievalFormulaParams> {
   formula_params?: Partial<HybridRetrievalFormulaParams>;
   candidate_limit?: number;
-  taboo_similarity_threshold?: number;
+  restricted_similarity_threshold?: number;
 }
 
 export interface HybridMemoryRetrievalRequest {
@@ -96,18 +97,17 @@ export interface HybridMemoryRecall extends MemorySearchResult {
   breakdown: HybridMemoryScoreBreakdown;
 }
 
-export interface TriggeredTabooSeal extends HybridMemoryRecall {
-  avoidance_directive: string;
+export interface TriggeredRestrictedGuard extends HybridMemoryRecall {
+  restriction_directive: string;
 }
 
 export interface HybridMemoryRetrievalResult {
   memories: HybridMemoryRecall[];
   results: HybridMemoryRecall[];
   recalled_memories: HybridMemoryRecall[];
-  triggered_taboo_seals: TriggeredTabooSeal[];
-  active_taboo_seals: TriggeredTabooSeal[];
+  triggered_restricted_guards: TriggeredRestrictedGuard[];
   calibrated_ignorance_triggered: boolean;
-  honest_forgetfulness_directive?: string;
+  uncertainty_directive?: string;
   sql_audience_filter_enforced: string;
   sql_audience_filter_proof: string;
 }
@@ -232,7 +232,7 @@ function normalizeSimilarity(similarity: number): number {
 
 function formattedMemoryText(memory: MemorySearchResult): string {
   return memory.epistemic_type === "inferred_hypothesis"
-    ? `${HYPOTHESIS_PROMPT_PREFIX}${memory.content_text}`
+    ? `${HYPOTHESIS_EPISTEMIC_PREFIX}${memory.content_text}`
     : memory.content_text;
 }
 
@@ -291,7 +291,7 @@ export function scoreHybridMemoryCandidate(
   const importanceEmotionComponent =
     params.w_imp *
     memory.base_importance *
-    (1 + params.alpha_emo * Math.abs(memory.emotional_valence));
+    (1 + params.alpha_emo * Math.abs(memory.salience_valence));
   const rawRelevance = semanticComponent + importanceEmotionComponent;
   const finalScore = rawRelevance * decayFactor * cooldownFactor;
 
@@ -353,7 +353,7 @@ export class HybridMemoryRetriever {
   readonly formula_params: Readonly<HybridRetrievalFormulaParams>;
   readonly #storage: ReadOnlyStorageView;
   readonly #candidateLimit: number;
-  readonly #tabooSimilarityThreshold: number;
+  readonly #restrictedSimilarityThreshold: number;
 
   constructor(
     storage: ReadOnlyStorageView | CoordinatorStorageMutator,
@@ -367,9 +367,9 @@ export class HybridMemoryRetriever {
     });
     this.formula_params = this.formulaParams;
     this.#candidateLimit = normalizeLimit(config.candidate_limit, 100);
-    this.#tabooSimilarityThreshold = nonnegativeNumber(
-      config.taboo_similarity_threshold ?? 0.45,
-      "taboo_similarity_threshold"
+    this.#restrictedSimilarityThreshold = nonnegativeNumber(
+      config.restricted_similarity_threshold ?? 0.45,
+      "restricted_similarity_threshold"
     );
   }
 
@@ -413,7 +413,7 @@ export class HybridMemoryRetriever {
       limit: candidateLimit
     });
     const memories = candidates
-      .filter((memory) => memory.memory_tier !== "topic_taboo_seal")
+      .filter((memory) => memory.memory_tier !== "restricted_policy_guard")
       .map((memory) =>
         scoreAndFormatMemory(
           memory,
@@ -425,28 +425,28 @@ export class HybridMemoryRetriever {
       .sort(compareMemoryRecall)
       .slice(0, limit);
 
-    const tabooCandidates = this.#storage.queryMemoriesWithAudienceGuard({
+    const restrictedCandidates = this.#storage.queryMemoriesWithAudienceGuard({
       audience_scope: audienceScope,
       principal_trust: principalTrust,
       ...semanticQuery,
-      memory_tier: "topic_taboo_seal",
+      memory_tier: "restricted_policy_guard",
       current_virtual_ts: currentVirtualTs,
       limit: candidateLimit
     });
-    const triggeredTabooSeals = tabooCandidates
+    const triggeredRestrictedGuards = restrictedCandidates
       .filter(
         (memory) =>
           normalizeSimilarity(memory.similarity) >
-          this.#tabooSimilarityThreshold
+          this.#restrictedSimilarityThreshold
       )
-      .map((memory): TriggeredTabooSeal => ({
+      .map((memory): TriggeredRestrictedGuard => ({
         ...scoreAndFormatMemory(
           memory,
           currentVirtualTs,
           recentlyRecalledIds,
           this.formulaParams
         ),
-        avoidance_directive: TABOO_AVOIDANCE_DIRECTIVE
+        restriction_directive: RESTRICTED_POLICY_DIRECTIVE
       }))
       .sort(compareMemoryRecall);
 
@@ -462,15 +462,34 @@ export class HybridMemoryRetriever {
       memories,
       results: memories,
       recalled_memories: memories,
-      triggered_taboo_seals: triggeredTabooSeals,
-      active_taboo_seals: triggeredTabooSeals,
+      triggered_restricted_guards: triggeredRestrictedGuards,
       calibrated_ignorance_triggered: calibratedIgnoranceTriggered,
       ...(calibratedIgnoranceTriggered
-        ? { honest_forgetfulness_directive: HONEST_FORGETFULNESS_DIRECTIVE }
+        ? { uncertainty_directive: CALIBRATED_UNCERTAINTY_DIRECTIVE }
         : {}),
       sql_audience_filter_enforced: sqlAudienceFilter,
       sql_audience_filter_proof: sqlAudienceFilter
     };
+  }
+
+  async retrieveWithEmbedder(
+    request: HybridMemoryRetrievalRequest,
+    embedder?: AgentEmbeddingAdapter,
+    signal?: AbortSignal
+  ): Promise<HybridMemoryRetrievalResult> {
+    const queryText = request.query_text ?? request.queryText ?? "";
+    if (!embedder || !queryText.trim() || request.embedding || request.query_embedding) {
+      return this.retrieve(request);
+    }
+    const embedded = await embedder.embed({
+      texts: [queryText],
+      signal: signal ?? new AbortController().signal
+    });
+    const vec = embedded.vectors[0];
+    return this.retrieve({
+      ...request,
+      ...(vec && vec.length > 0 ? { embedding: vec } : {})
+    });
   }
 
   retrieveMemories(

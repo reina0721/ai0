@@ -14,7 +14,7 @@ export interface RoleArchetypePreset {
   icon: string;
   subtitle: string;
   defaultPromptHint: string;
-  catchphrases: string[];
+  signaturePhrases: string[];
   maxDailyProactive: number;
   subtextTensionIntensity: number;
   tokenBudget: number;
@@ -22,43 +22,43 @@ export interface RoleArchetypePreset {
 
 export const DEFAULT_ROLE_PRESETS: Readonly<Record<string, RoleArchetypePreset>> = {
   assistant: {
-    label: "通用助理",
+    label: "通用智能体",
     icon: "briefcase",
-    subtitle: "侧重知识库核验、工具调用与清晰结论汇报",
-    defaultPromptHint: "以清晰严谨的助理姿态协作，优先依据授权事实与工具回执给出结构化结论。",
-    catchphrases: ["已核验相关记录", "以下是整理好的结论"],
+    subtitle: "侧重知识库核验、并行工具调用与清晰结论汇报",
+    defaultPromptHint: "以清晰严谨的通用智能体姿态协作，优先依据授权事实与工具回执给出结构化结论。",
+    signaturePhrases: ["已核验相关记录", "以下是整理好的结论"],
     maxDailyProactive: 1,
     subtextTensionIntensity: 0,
     tokenBudget: 3000
   },
   digital_employee: {
-    label: "专业助理",
+    label: "工程与任务代理",
     icon: "briefcase",
     subtitle: "侧重知识库核验、SubAgent 协作与结构化任务汇报",
-    defaultPromptHint: "以清晰严谨的专业助理姿态协作，优先调用知识库与工具核验事实，输出结构化结论与下一步行动项。",
-    catchphrases: ["后台任务已同步推进", "已核验知识库原文", "以下是整理好的核心结论"],
+    defaultPromptHint: "以清晰严谨的专业代理姿态协作，优先调用知识库与工具核验事实，输出结构化结论与下一步行动项。",
+    signaturePhrases: ["后台任务已同步推进", "已核验知识库原文", "以下是整理好的核心结论"],
     maxDailyProactive: 2,
-    subtextTensionIntensity: 25,
+    subtextTensionIntensity: 0,
     tokenBudget: 3400
   },
   collaborator: {
-    label: "日常协作伙伴",
+    label: "日常协作代理",
     icon: "smile",
-    subtitle: "松弛自然的交流节奏，兼顾日常留白与低频提醒",
-    defaultPromptHint: "以自然坦诚的协作伙伴方式交流，给出直接反馈，在对方专注时保持安静不打扰。",
-    catchphrases: ["慢慢来，我在听", "交给我来处理"],
+    subtitle: "自然的协作交流节奏，兼顾工作留白与低频提醒",
+    defaultPromptHint: "以自然坦诚的协作方式交流，给出直接反馈，在对方专注时保持安静不打扰。",
+    signaturePhrases: ["收到，交给我来处理"],
     maxDailyProactive: 2,
-    subtextTensionIntensity: 40,
+    subtextTensionIntensity: 20,
     tokenBudget: 2400
   },
   study_classmate: {
-    label: "学习同伴",
+    label: "研究与文献伙伴",
     icon: "graduation-cap",
-    subtitle: "文献拆解、知识库归纳与学习进度协同复盘",
-    defaultPromptHint: "以共同钻研的同伴姿态协助拆解复杂概念、梳理知识库笔记并温和提醒学习节奏。",
-    catchphrases: ["这段推导我们分步看", "笔记重点已整理完毕"],
+    subtitle: "文献拆解、知识库归纳与研究进度协同复盘",
+    defaultPromptHint: "协助拆解复杂概念、梳理知识库笔记并追踪研究进度。",
+    signaturePhrases: ["这段推导我们分步看", "笔记重点已整理完毕"],
     maxDailyProactive: 2,
-    subtextTensionIntensity: 45,
+    subtextTensionIntensity: 20,
     tokenBudget: 3000
   }
 };
@@ -178,12 +178,14 @@ export const SubAgentEntrySchema = z.object({
   executionMode: z.enum(["service_executor", "agent_tool_loop"]).default("service_executor"),
   skillIds: z.array(z.string().min(1)).default([]),
   allowedTools: z.array(z.string()).default([]),
-  executor: z.object({
-    owner: z.string().min(1),
-    name: z.string().min(1),
-    version: z.number().int().positive(),
-    provider: z.string().min(1)
-  }).optional(),
+  executor: z
+    .object({
+      owner: z.string().min(1),
+      name: z.string().min(1),
+      version: z.number().int().positive(),
+      provider: z.string().min(1)
+    })
+    .optional(),
   maxSteps: z.number().int().min(1).max(20).default(8),
   enabled: z.boolean().default(true)
 });
@@ -224,8 +226,16 @@ export function taskExecutionApprovalDigest(task: CoWorkTaskEntry, agent: SubAge
   }
   const ref = agent.executor;
   if (!ref) return undefined;
-  const approved = [task.id, task.title, agent.id, ref.owner, ref.name, ref.version, ref.provider,
-    [...new Set(agent.allowedTools)].sort()];
+  const approved = [
+    task.id,
+    task.title,
+    agent.id,
+    ref.owner,
+    ref.name,
+    ref.version,
+    ref.provider,
+    [...new Set(agent.allowedTools)].sort()
+  ];
   return createHash("sha256").update(JSON.stringify(approved)).digest("hex");
 }
 
@@ -236,9 +246,15 @@ export function isTaskExecutionApproved(task: CoWorkTaskEntry, agent?: SubAgentE
   }
   const approval = task.approvedExecutor;
   const ref = agent.executor;
-  return Boolean(approval && ref &&
-    ref.owner === approval.owner && ref.name === approval.name && ref.version === approval.version &&
-    ref.provider === approval.provider && task.approvedRequestDigest === taskExecutionApprovalDigest(task, agent));
+  return Boolean(
+    approval &&
+      ref &&
+      ref.owner === approval.owner &&
+      ref.name === approval.name &&
+      ref.version === approval.version &&
+      ref.provider === approval.provider &&
+      task.approvedRequestDigest === taskExecutionApprovalDigest(task, agent)
+  );
 }
 
 export const ScheduledPromiseEntrySchema = z.object({
@@ -251,45 +267,45 @@ export const ScheduledPromiseEntrySchema = z.object({
 });
 export type ScheduledPromiseEntry = z.infer<typeof ScheduledPromiseEntrySchema>;
 
-export const SoulConsoleStudioConfigSchema = z.object({
-  version: z.number().int().default(1),
+export const InstanceConsoleStudioConfigSchema = z.object({
+  version: z.number().int().default(2),
   onboardingCompleted: z.boolean().default(false),
-  soulStudio: z.object({
+  agentStudio: z.object({
     displayName: z.string().min(1),
-    avatarEmoji: z.string().default("🌸"),
+    avatarEmoji: z.string().default("🤖"),
     tagline: z.string().default(""),
     responseContract: z.string().trim().min(1).default("agent.standard_v1"),
-    maxInteractiveSteps: z.number().int().min(1).max(128).default(2),
+    maxInteractiveSteps: z.number().int().min(1).max(128).default(6),
     readOnlyTools: z.array(z.object({ packageId: z.string().min(1), name: z.string().min(1) })).default([]),
     manualPackageIds: z.array(z.string().min(1)).default([]),
     primaryRole: RolePresetIdSchema.default("assistant"),
     publicRole: RolePresetIdSchema.optional(),
     autoSwitchByVenue: z.boolean().default(true),
     workVenueRole: RolePresetIdSchema.default("digital_employee"),
-    ontologicalMode: z.enum(["poetic_honest", "pure_roleplay"]).default("poetic_honest"),
-    corePersonalityPrompt: z.string(),
-    catchphrases: z.array(z.string()),
+    ontologicalMode: z.enum(["transparent_autonomous", "custom_persona"]).default("transparent_autonomous"),
+    coreSystemPrompt: z.string(),
+    signaturePhrases: z.array(z.string()).default([]),
     bannedCliches: z.array(z.string()),
-    goldenVoiceExemplars: z.array(
+    styleExemplars: z.array(
       z.object({
         id: z.string(),
-        mood: z.string(),
+        contextTag: z.string(),
         user: z.string(),
         assistant: z.string()
       })
     ),
     promptBricks: z.array(PromptBrickConfigSchema),
-    maxBlackboardTokens: z.number().int().min(800).max(6000).default(2200),
-    temperament: z.object({
-      baseMoodValence: z.number().min(-1).max(1).default(0),
-      emotionSensitivity: z.number().min(0.1).max(2).default(1.0),
-      moodHalfLifeHours: z.number().min(1).max(72).default(12),
+    maxBlackboardTokens: z.number().int().min(800).max(6000).default(2400),
+    continuousDynamicsPolicy: z.object({
+      baselineOffset: z.number().min(-1).max(1).default(0),
+      impulseSensitivity: z.number().min(0.1).max(2).default(1.0),
+      stateHalfLifeHours: z.number().min(1).max(72).default(12),
       tensionHalfLifeHours: z.number().min(2).max(168).default(24),
       maxDailyProactive: z.number().int().min(0).max(20).default(0),
-      subtextTensionIntensity: z.number().min(0).max(100).default(0),
-      zeroExitGuiltLocked: z.boolean().default(true)
+      extensionIntensity: z.number().min(0).max(100).default(0),
+      respectExitIntent: z.boolean().default(true)
     }),
-    circadianAnchors: z.array(
+    scheduleAnchors: z.array(
       z.object({
         hour: z.number().int().min(0).max(23),
         energy: z.number().min(0).max(1)
@@ -297,7 +313,7 @@ export const SoulConsoleStudioConfigSchema = z.object({
     ),
     dndStartHour: z.number().int().min(0).max(23).default(0),
     dndEndHour: z.number().int().min(0).max(23).default(7),
-    lorebooks: z.array(
+    referenceBooks: z.array(
       z.object({
         id: z.string(),
         title: z.string(),
@@ -311,17 +327,17 @@ export const SoulConsoleStudioConfigSchema = z.object({
     )
   }),
   providers: z.array(ModelProviderEntrySchema),
-  brainRouting: z.object({
+  computeRouting: z.object({
     W1_fast_dialogue: z.object({ primaryId: z.string(), fallbackId: z.string(), label: z.string() }),
     W2_agency_planner: z.object({ primaryId: z.string(), fallbackId: z.string(), label: z.string() }),
-    W3_sleep_curiosity: z.object({ primaryId: z.string(), fallbackId: z.string(), label: z.string() }),
+    W3_background_consolidation: z.object({ primaryId: z.string(), fallbackId: z.string(), label: z.string() }),
     W4_multimodal: z.object({ primaryId: z.string(), fallbackId: z.string(), label: z.string() }),
-    L0_crisis_classifier: z.object({ primaryId: z.string(), fallbackId: z.string(), label: z.string() })
+    L0_policy_guard: z.object({ primaryId: z.string(), fallbackId: z.string(), label: z.string() })
   }),
-  metabolicPolicy: z.object({
+  computeBudgetPolicy: z.object({
     dailyTokenBudget: z.number().int().min(10000).max(10000000).default(300000),
     usedTokensToday: z.number().int().nonnegative().default(0),
-    sleepyThresholdPct: z.number().int().min(5).max(50).default(25),
+    fallbackThresholdPct: z.number().int().min(5).max(50).default(25),
     emergencyReservePct: z.number().int().min(1).max(15).default(5),
     autoDowngradeEnabled: z.boolean().default(true)
   }),
@@ -335,9 +351,9 @@ export const SoulConsoleStudioConfigSchema = z.object({
   profiles: z.array(SceneProfileEntrySchema),
   customRules: z.array(CustomSessionRuleSchema),
   evolution: z.object({
-    sleepFirewall: z.object({
+    consolidationFirewall: z.object({
       level0Only: z.boolean().default(true),
-      blockPlayfulBanter: z.boolean().default(true),
+      blockNonLiteralFrames: z.boolean().default(true),
       autoTriggerIdleMins: z.number().int().min(5).max(720).default(45),
       maxArchivePct: z.number().int().min(5).max(50).default(20)
     }),
@@ -350,13 +366,13 @@ export const SoulConsoleStudioConfigSchema = z.object({
         enabled: z.boolean().default(true)
       })
     ),
-    dreamJournal: z.array(
+    consolidationJournal: z.array(
       z.object({
         id: z.string(),
         date: z.string(),
         title: z.string(),
         content: z.string(),
-        kind: z.enum(["dream", "curiosity_note"])
+        kind: z.enum(["consolidation_summary", "curiosity_note"])
       })
     ),
     growthProposals: z.array(GrowthProposalSchema)
@@ -367,7 +383,7 @@ export const SoulConsoleStudioConfigSchema = z.object({
     topK: z.number().int().min(1).max(20).default(4),
     denseWeight: z.number().min(0).max(1).default(0.65),
     bm25Weight: z.number().min(0).max(1).default(0.35),
-    honestForgetThreshold: z.number().min(0).max(1).default(0.38)
+    uncertaintyThreshold: z.number().min(0).max(1).default(0.38)
   }),
   agency: z.object({
     subAgents: z.array(SubAgentEntrySchema),
@@ -446,80 +462,85 @@ export const SoulConsoleStudioConfigSchema = z.object({
     auth2faEnabled: z.boolean().default(false),
     proxyUrl: z.string().default(""),
     codeSandboxEnabled: z.boolean().default(true),
-    sb243BreakMinutes: z.number().int().min(30).max(180).default(180),
-    crisisHotlineRegion: z.string().default("CN-4001619995 / US-988"),
+    breakReminderMinutes: z.number().int().min(30).max(180).default(180),
+    safetyContactInfo: z.string().default(""),
     appearance: z.enum(["light", "dark"]).default("light"),
-    soulTheme: ThemeColorPresetSchema.default("sakura-pink")
+    accentTheme: ThemeColorPresetSchema.default("astral-blue")
   })
 });
 
-export type SoulConsoleStudioConfig = z.infer<typeof SoulConsoleStudioConfigSchema>;
+export type InstanceConsoleStudioConfig = z.infer<typeof InstanceConsoleStudioConfigSchema>;
 
-export function createDefaultConsoleStudioConfig(displayName = "Agent", onboardingCompleted = false): SoulConsoleStudioConfig {
+export function createDefaultConsoleStudioConfig(
+  displayName = "Agent",
+  onboardingCompleted = false
+): InstanceConsoleStudioConfig {
   const unbound = { primaryId: "", fallbackId: "", label: "" };
-  return SoulConsoleStudioConfigSchema.parse({
-    version: 1,
+  return InstanceConsoleStudioConfigSchema.parse({
+    version: 2,
     onboardingCompleted,
-    soulStudio: {
+    agentStudio: {
       displayName,
-      avatarEmoji: "",
+      avatarEmoji: "🤖",
       tagline: "",
       autoSwitchByVenue: false,
-      corePersonalityPrompt: "",
-      catchphrases: [],
+      coreSystemPrompt: "",
+      signaturePhrases: [],
       bannedCliches: [],
-      goldenVoiceExemplars: [],
+      styleExemplars: [],
       promptBricks: [],
-      temperament: { maxDailyProactive: 0, subtextTensionIntensity: 0, baseMoodValence: 0 },
-      circadianAnchors: [],
-      lorebooks: []
+      continuousDynamicsPolicy: { maxDailyProactive: 0, extensionIntensity: 0, baselineOffset: 0 },
+      scheduleAnchors: [],
+      referenceBooks: []
     },
     providers: [],
     platforms: [],
     profiles: [],
     customRules: [],
-    brainRouting: {
+    computeRouting: {
       W1_fast_dialogue: unbound,
       W2_agency_planner: unbound,
-      W3_sleep_curiosity: unbound,
+      W3_background_consolidation: unbound,
       W4_multimodal: unbound,
-      L0_crisis_classifier: unbound
+      L0_policy_guard: unbound
     },
-    metabolicPolicy: {},
+    computeBudgetPolicy: {},
     attentionPolicy: {},
     ragSettings: {},
     systemSettings: {},
-    evolution: { sleepFirewall: {}, curiositySources: [], dreamJournal: [], growthProposals: [] },
+    evolution: { consolidationFirewall: {}, curiositySources: [], consolidationJournal: [], growthProposals: [] },
     agency: { subAgents: [], activeTasks: [], scheduledPromises: [] },
     ecosystem: { plugins: [], commands: [], mcpServers: [], skills: [], ecaFlows: [] }
   });
 }
 
-export function getConsoleStudioConfigPath(soulDirPath: string): string {
-  return join(resolve(soulDirPath), "config", "console_studio.json");
+export function getConsoleStudioConfigPath(instanceDirPath: string): string {
+  return join(resolve(instanceDirPath), "config", "console_studio.json");
 }
 
 export function readConsoleStudioConfig(
-  soulDirPath: string,
-  fallbackDisplayName = basename(resolve(soulDirPath), ".soul")
-): SoulConsoleStudioConfig {
-  const filePath = getConsoleStudioConfigPath(soulDirPath);
+  instanceDirPath: string,
+  fallbackDisplayName = basename(resolve(instanceDirPath), ".agent")
+): InstanceConsoleStudioConfig {
+  const filePath = getConsoleStudioConfigPath(instanceDirPath);
   if (!existsSync(filePath)) {
     return createDefaultConsoleStudioConfig(fallbackDisplayName);
   }
   const raw = JSON.parse(readFileSync(filePath, "utf8")) as Record<string, unknown>;
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new TypeError("Invalid studio configuration");
-  return SoulConsoleStudioConfigSchema.parse(raw);
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new TypeError("Invalid studio configuration");
+  }
+  return InstanceConsoleStudioConfigSchema.parse(raw);
 }
 
 export function writeConsoleStudioConfig(
-  soulDirPath: string,
-  config: SoulConsoleStudioConfig
-): SoulConsoleStudioConfig {
-  const validated = SoulConsoleStudioConfigSchema.parse({ ...config, version: 1 });
-  const filePath = getConsoleStudioConfigPath(soulDirPath);
+  instanceDirPath: string,
+  config: InstanceConsoleStudioConfig
+): InstanceConsoleStudioConfig {
+  const validated = InstanceConsoleStudioConfigSchema.parse({ ...config, version: 2 });
+  const filePath = getConsoleStudioConfigPath(instanceDirPath);
   mkdirSync(dirname(filePath), { recursive: true });
-  for (const brick of validated.soulStudio.promptBricks) {
+  for (const brick of validated.agentStudio.promptBricks) {
     brick.provenance ??= "studio";
   }
   const temporary = filePath + "." + randomUUID() + ".tmp";
@@ -533,14 +554,13 @@ export function writeConsoleStudioConfig(
 }
 
 export function compileStudioPrompt(
-  config: SoulConsoleStudioConfig,
+  config: InstanceConsoleStudioConfig,
   options: {
     audienceScope: "only_owner" | "public_all";
     venueType?: string;
     platform?: string;
-    moodValence?: number;
-    circadianEnergy?: number;
-    metabolicEnergy?: number;
+    continuousStates?: Readonly<Record<string, number>>;
+    computeBudgetRatio?: number;
     narrativeSummary?: string;
     recalledMemories?: string[];
     unsaidRemainder?: string;
@@ -549,41 +569,51 @@ export function compileStudioPrompt(
 ) {
   const isPublic = options.audienceScope === "public_all";
   const activeRoleKey = isPublic
-    ? config.soulStudio.publicRole ?? config.soulStudio.primaryRole
-    : config.soulStudio.autoSwitchByVenue && options.venueType === "work_collab"
-      ? config.soulStudio.workVenueRole
-      : config.soulStudio.primaryRole;
+    ? config.agentStudio.publicRole ?? config.agentStudio.primaryRole
+    : config.agentStudio.autoSwitchByVenue && options.venueType === "work_collab"
+      ? config.agentStudio.workVenueRole
+      : config.agentStudio.primaryRole;
   const roleMeta = resolveRolePreset(activeRoleKey, options.rolePresets);
   const replacements: Record<string, string> = {
-    "{{displayName}}": config.soulStudio.displayName,
+    "{{displayName}}": config.agentStudio.displayName,
     "{{activeRoleLabel}}": roleMeta.label,
-    "{{corePersonalityPrompt}}": config.soulStudio.corePersonalityPrompt,
-    "{{catchphrases}}": config.soulStudio.catchphrases.join(" / "),
-    "{{bannedCliches}}": config.soulStudio.bannedCliches.join("、"),
+    "{{coreSystemPrompt}}": config.agentStudio.coreSystemPrompt,
+    "{{signaturePhrases}}": config.agentStudio.signaturePhrases.join(" / "),
+    "{{bannedCliches}}": config.agentStudio.bannedCliches.join("、"),
     "{{narrativeSummary}}": options.narrativeSummary ?? "",
-    "{{confirmedCollaboration}}": isPublic ? "" : config.evolution.growthProposals
-      .filter(proposal => proposal.status === "approved" && proposal.targetFile === "narrative.md")
-      .map(proposal => "[已批准记录 " + proposal.id + "] " + proposal.afterText).join("\n"),
+    "{{confirmedCollaboration}}": isPublic
+      ? ""
+      : config.evolution.growthProposals
+          .filter((proposal) => proposal.status === "approved" && proposal.targetFile === "narrative.md")
+          .map((proposal) => "[已批准记录 " + proposal.id + "] " + proposal.afterText)
+          .join("\n"),
     "{{platform}}": options.platform ?? "未指定",
     "{{venueType}}": options.venueType ?? (isPublic ? "public_livestream" : "private_1on1"),
     "{{audienceScope}}": options.audienceScope,
     "{{socialMaskInstruction}}": options.audienceScope,
     "{{desktopWindow}}": options.platform ?? "未上报",
-    "{{moodValence}}": options.moodValence?.toFixed(2) ?? "",
-    "{{circadianPct}}": options.circadianEnergy === undefined ? "" : String(Math.round(options.circadianEnergy * 100)),
-    "{{metabolicPct}}": options.metabolicEnergy === undefined ? "" : String(Math.round(options.metabolicEnergy * 100)),
-    "{{subtextTensionIntensity}}": String(config.soulStudio.temperament.subtextTensionIntensity),
+    "{{continuousStates}}": isPublic ? "{}" : JSON.stringify(options.continuousStates ?? {}),
+    "{{computeBudgetPct}}":
+      options.computeBudgetRatio === undefined ? "" : String(Math.round(options.computeBudgetRatio * 100)),
+    "{{extensionIntensity}}": String(config.agentStudio.continuousDynamicsPolicy.extensionIntensity),
     "{{recalledMemories}}": (options.recalledMemories ?? []).join("；"),
     "{{unsaidRemainder}}": options.unsaidRemainder || "无可核实的未交付文本",
-    "{{duePromises}}": isPublic ? "" : config.agency.scheduledPromises.slice(0, 2).map((p) => p.title).join("；"),
-    "{{activeTasksSummary}}": isPublic ? "" : config.agency.activeTasks
-      .filter((t) => t.status !== "completed")
-      .map((t) => `${t.title} (${t.stepLabel})`)
-      .join("；") || "当前无进行中的后台异步任务"
+    "{{duePromises}}": isPublic
+      ? ""
+      : config.agency.scheduledPromises
+          .slice(0, 2)
+          .map((p) => p.title)
+          .join("；"),
+    "{{activeTasksSummary}}": isPublic
+      ? ""
+      : config.agency.activeTasks
+          .filter((t) => t.status !== "completed")
+          .map((t) => `${t.title} (${t.stepLabel})`)
+          .join("；") || "当前无进行中的后台异步任务"
   };
 
-  let remaining = config.soulStudio.maxBlackboardTokens;
-  const renderedBricks = config.soulStudio.promptBricks.map((brick) => {
+  let remaining = config.agentStudio.maxBlackboardTokens;
+  const renderedBricks = config.agentStudio.promptBricks.map((brick) => {
     const source = brick.provenance ?? "studio";
     const base = { id: brick.id, title: brick.title, icon: brick.icon, maxTokens: brick.maxTokens, source };
     if (!brick.enabled) {
@@ -592,7 +622,7 @@ export function compileStudioPrompt(
     if (isPublic && brick.audienceMode === "private_only") {
       return { ...base, tokens: 0, included: false, reason: "公开场合自动剥离", rendered: "" };
     }
-    const text = brick.template.replace(/\{\{\w+\}\}/gu, token => replacements[token] ?? token);
+    const text = brick.template.replace(/\{\{\w+\}\}/gu, (token) => replacements[token] ?? token);
     const prefix = "### " + brick.title + "\n";
     const budget = Math.min(remaining, brick.maxTokens);
     const capacity = Math.floor(budget / 0.72) - [...prefix].length - 2;
@@ -612,7 +642,7 @@ export function compileStudioPrompt(
   return {
     promptText,
     totalTokens,
-    maxTokens: config.soulStudio.maxBlackboardTokens,
+    maxTokens: config.agentStudio.maxBlackboardTokens,
     bricks: renderedBricks
   };
 }

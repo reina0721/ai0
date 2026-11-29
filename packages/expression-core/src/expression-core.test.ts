@@ -1,5 +1,11 @@
+import { HandshakeManifestSchema } from "@ai0/protocol";
 import { describe, expect, it } from "vitest";
-import { GroundingReceiptTracker } from "./index.js";
+import {
+  ExpressionCore,
+  GroundingReceiptTracker,
+  SentenceChunkSegmenter,
+  StreamingMarkerSplitter
+} from "./index.js";
 
 describe("expression grounding", () => {
   it("tracks 4-stage grounding truth and recovers exact unsaid_remainder across silenced + done dual boundaries", () => {
@@ -61,5 +67,68 @@ describe("expression grounding", () => {
       unsaid_remainder: "说到一半被打断了",
       interrupted_by_event_id: "evt_barge_in"
     });
+  });
+
+  it("splits inline <|TAG:value|> markers across arbitrary stream boundaries and segments low-latency TTS sentences", () => {
+    const splitter = new StreamingMarkerSplitter();
+    const parsed = [
+      ...["你好<|GES", "TURE:nod|>今天", "我们先检<|DELAY:0.5|>查构建。未闭合<|BROK"].flatMap((part) => splitter.push(part)),
+      ...splitter.flush()
+    ];
+    const literals = parsed.filter((s) => s.kind === "literal").map((s) => s.text).join("");
+    const markers = parsed.filter((s) => s.kind === "marker").map((s) => ({ tag: s.tag, value: s.value }));
+
+    expect(literals).toBe("你好今天我们先检查构建。未闭合<|BROK");
+    expect(markers).toEqual([
+      { tag: "GESTURE", value: "nod" },
+      { tag: "DELAY", value: "0.5" }
+    ]);
+
+    const segmenter = new SentenceChunkSegmenter(4);
+    const sentences = [
+      ...segmenter.push("好的，没问题。现在开始构建"),
+      ...segmenter.push("并运行全部单元测试！最后收尾"),
+      ...segmenter.flush()
+    ];
+    expect(sentences).toEqual(["好的，没问题。", "现在开始构建并运行全部单元测试！", "最后收尾"]);
+
+    const expr = new ExpressionCore();
+    expr.mountChannel(
+      HandshakeManifestSchema.parse({
+        protocol_version: "0.1.0",
+        channel_id: "channel.voice",
+        channel_kind: "hardware_iot",
+        display_name: "Voice Stage",
+        venue_type: "private_1on1",
+        current_audience: { scope: "only_owner", member_count: 1 },
+        latency_budget_ms: 150,
+        capabilities: {
+          supports_card_assets: false,
+          sensors: ["audio_transcript"],
+          actuators: [],
+          supported_extensions: []
+        },
+        auth_token: "tok"
+      })
+    );
+
+    const emittedSeqs: number[] = [];
+    const session = expr.createStreamingSession({
+      intentId: "int_live_stream",
+      correlationEventId: "evt_corr_1",
+      audienceScope: "only_owner",
+      preferredChannelId: "channel.voice",
+      minClauseChars: 4,
+      onChunkDispatched: (_dispatch, seq) => emittedSeqs.push(seq)
+    });
+    session.pushDelta("<|ACT:nod|>第一句已经准备好。第二句正在生成");
+    expect(emittedSeqs).toEqual([0]);
+    expect(expr.grounding.stage("int_live_stream", 0)).toBe("generated_unpresented");
+
+    const done = session.finish();
+    expect(done.strippedMarkers).toEqual([{ tag: "ACT", value: "nod" }]);
+    expect(done.cleanUtterance).toBe("第一句已经准备好。第二句正在生成");
+    expect(done.dispatches).toHaveLength(2);
+    expect(done.dispatches[1]?.status === "dispatched" && done.dispatches[1].envelope.is_final).toBe(true);
   });
 });

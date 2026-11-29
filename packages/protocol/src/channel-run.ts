@@ -2,7 +2,16 @@ import { z } from "zod";
 import { ChannelKnowledgeReferencesSchema } from "./control-plane/knowledge.js";
 
 /** Channel A projection of a turn. Optional values are omitted when unavailable. */
-export const channelRunStages = ["accepted", "gate", "recall", "blackboard", "generating", "committed", "delivering"] as const;
+export const channelRunStages = [
+  "accepted",
+  "gate",
+  "recall",
+  "blackboard",
+  "generating",
+  "suspended_for_approval",
+  "committed",
+  "delivering"
+] as const;
 export const ChannelRunStageSchema = z.enum(channelRunStages);
 export type ChannelRunStage = z.infer<typeof ChannelRunStageSchema>;
 
@@ -21,9 +30,14 @@ export const ChannelTokenUsageSchema = z.object({
 });
 export type ChannelTokenUsage = z.infer<typeof ChannelTokenUsageSchema>;
 
-const ChannelRunErrorSchema = z.enum([
-  "MODEL_CONTEXT_LIMIT", "PROVIDER_NOT_READY", "SOUL_NOT_AWAKENED", "UPSTREAM_INFERENCE_FAILED"
+export const ChannelRunErrorSchema = z.enum([
+  "MODEL_CONTEXT_LIMIT",
+  "PROVIDER_NOT_READY",
+  "INSTANCE_NOT_AWAKENED",
+  "UPSTREAM_INFERENCE_FAILED"
 ]);
+export type ChannelRunError = z.infer<typeof ChannelRunErrorSchema>;
+
 export const ChannelRunProcessSchema = z.object({
   stages: z.array(ChannelStageEventSchema),
   error: ChannelRunErrorSchema.optional(),

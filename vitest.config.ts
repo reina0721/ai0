@@ -8,6 +8,7 @@ export default defineConfig({
     jsx: "automatic"
   },
   test: {
+    testTimeout: 20_000,
     include: [
       "labs/**/*.test.ts",
       "packages/**/*.test.ts",

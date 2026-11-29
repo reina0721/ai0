@@ -4,6 +4,8 @@ import type { AgentToolResult } from "@ai0/protocol";
 export interface ExecutionIdempotencyEntry {
   readonly idempotencyKey: string;
   readonly scopeId: string;
+  readonly stepIndex: number;
+  readonly callOrdinal: number;
   readonly toolName: string;
   readonly inputHash: string;
   readonly result: AgentToolResult;
@@ -38,21 +40,32 @@ export function computeToolInputDigest(input: unknown): string {
   return createHash("sha256").update(serialized).digest("hex").slice(0, 32);
 }
 
+/**
+ * Computes a step-exact replay coordinate key:
+ * - Crash-recovery replay of `(scopeId, stepIndex, callOrdinal, toolName, inputHash)` hits 100% deterministically;
+ * - Live progression calling the same tool (e.g. `pnpm test`) at Step 0 and again at Step 2 after an edit
+ *   produces distinct keys (`step:0` vs `step:2`) and NEVER replays stale test results.
+ */
 export function computeToolIdempotencyKey(
   scopeId: string,
   toolName: string,
-  input: unknown
-): { idempotencyKey: string; inputHash: string } {
+  input: unknown,
+  coord: { stepIndex?: number; callOrdinal?: number } = {}
+): { idempotencyKey: string; inputHash: string; stepIndex: number; callOrdinal: number } {
   const inputHash = computeToolInputDigest(input);
+  const stepIndex = coord.stepIndex ?? 0;
+  const callOrdinal = coord.callOrdinal ?? 0;
   return {
-    idempotencyKey: `${scopeId}::${toolName}::${inputHash}`,
-    inputHash
+    idempotencyKey: `${scopeId}::step:${stepIndex}::ord:${callOrdinal}::${toolName}::${inputHash}`,
+    inputHash,
+    stepIndex,
+    callOrdinal
   };
 }
 
 /**
  * Durable-execution idempotency ledger for side-effecting tool invocations.
- * Prevents duplicate external side effects when a crashed multi-step loop or W2 task
+ * Prevents duplicate external side effects when a crashed multi-step loop or background task
  * replays from an earlier checkpoint cursor.
  */
 export class ExecutionIdempotencyLedger implements ExecutionIdempotencyStorePort {

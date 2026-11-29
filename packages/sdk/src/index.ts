@@ -4,6 +4,7 @@ export * from "./facets.js";
 export * from "./agent-facets.js";
 export * from "./carrier-projections.js";
 export * from "./headless-loader.js";
+export * from "./peer-client.js";
 import type { ExtensionPoint, ExtensionScope, ExtensionPackageDefinition } from "@ai0/extension-core";
 
 export interface ConsoleNavigationItem {
@@ -51,9 +52,9 @@ export type Ai0StageAppearance = "light" | "dark";
 export interface Ai0ChannelStageHostState {
   readonly mode: Ai0StageMode;
   readonly targetInstance: "live" | `sandbox:${string}`;
-  readonly soulId?: string;
+  readonly instanceId?: string;
   readonly personaName: string;
-  readonly soulTheme: ThemeColorPreset;
+  readonly accentTheme: ThemeColorPreset;
   readonly appearance: Ai0StageAppearance;
   readonly connected: boolean;
   readonly loading: boolean;
@@ -82,7 +83,7 @@ export interface Ai0ChannelStageHostBridge {
 }
 
 export type ConsolePageState = Pick<Ai0ChannelStageHostState,
-  "mode" | "targetInstance" | "soulId" | "personaName" | "soulTheme" | "appearance" | "journal">;
+  "mode" | "targetInstance" | "instanceId" | "personaName" | "accentTheme" | "appearance" | "journal">;
 
 export interface ConsolePageHost {
   readonly extensionId: string;

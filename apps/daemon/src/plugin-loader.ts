@@ -95,7 +95,7 @@ export const BUILTIN_EXTENSION_MARKET_CATALOG: readonly ExtensionMarketEntry[] =
     author: "ai0-ecosystem",
     description: "在主人编码或学习专注周期结束时，结合 D2 疲劳度发出温和的休息提醒与小段复盘提议。",
     facets: ["cognition.context_contributor"],
-    carrierKind: "declarative_soul_asset",
+    carrierKind: "declarative_blueprint_asset",
     tags: ["focus", "pomodoro", "care"],
     permissions: {
       read_blackboard_domains: ["D2_CONTINUOUS_STATES", "D4_COMMITMENTS_TASKS"],
@@ -138,7 +138,7 @@ export const BUILTIN_EXTENSION_MARKET_CATALOG: readonly ExtensionMarketEntry[] =
     author: "ai0-community",
     description: "将所在城市天气与日出日落节律转化为低噪声情境线索，让早晚问候贴合真实季节。",
     facets: ["extension.asset_codec"],
-    carrierKind: "declarative_soul_asset",
+    carrierKind: "declarative_blueprint_asset",
     tags: ["weather", "ambient", "ritual"],
     permissions: {
       read_blackboard_domains: ["D2_CONTINUOUS_STATES"],
@@ -200,7 +200,7 @@ export interface PluginLoaderOptions {
   projectors?: CarrierProjectors;
   mcpTransport?: typeof mcpCapabilities;
   builtinPluginsDir?: string;
-  soulDir?: string;
+  instanceDir?: string;
   userPluginsDir?: string;
   extraPluginDirs?: readonly string[];
 }
@@ -377,19 +377,19 @@ export class RuntimePluginLoader {
 
   get revision() { return this.revisionValue; }
 
-  setSoulDirectory(soulDir: string): void {
-    const dir = resolve(soulDir, "plugins");
-    const root = this.roots.find(item => item.origin === "soul");
+  setInstanceDirectory(instanceDir: string): void {
+    const dir = resolve(instanceDir, "plugins");
+    const root = this.roots.find(item => item.origin === "instance");
     if (root?.dir === dir) return;
     if (root) root.dir = dir;
-    else this.roots.splice(1, 0, { dir, origin: "soul" });
+    else this.roots.splice(1, 0, { dir, origin: "instance" });
     for (const host of this.scopes.keys()) this.configurations.delete(host);
     this.forceReload();
   }
 
   constructor(private readonly options: PluginLoaderOptions = {}) {
     const builtinDir = resolve(options.builtinPluginsDir ?? join(REPO_ROOT, "plugins"));
-    const soulPluginsDir = options.soulDir ? resolve(join(options.soulDir, "plugins")) : undefined;
+    const instancePluginsDir = options.instanceDir ? resolve(join(options.instanceDir, "plugins")) : undefined;
     const envDirs = (process.env.AI0_PLUGINS_DIR ?? "")
       .split(delimiter)
       .map((item) => item.trim())
@@ -403,7 +403,7 @@ export class RuntimePluginLoader {
 
     this.roots = [
       { dir: builtinDir, origin: "builtin" },
-      ...(soulPluginsDir ? [{ dir: soulPluginsDir, origin: "soul" as const }] : []),
+      ...(instancePluginsDir ? [{ dir: instancePluginsDir, origin: "instance" as const }] : []),
       { dir: this.userPluginsDir, origin: "external" },
       ...envDirs.map((dir) => ({ dir, origin: "external" as const })),
       ...extraDirs.map((dir) => ({ dir, origin: "external" as const }))
@@ -505,7 +505,7 @@ export class RuntimePluginLoader {
       const enabled = item.enabled && overrides?.get(id) !== false;
       const signature = createHash("sha256").update(JSON.stringify([carrier, enabled, grant])).digest("hex");
       const prior = previous.get(id);
-      this.discovered.set(id, { manifest, carrier, rootDir: "", origin: carrier.kind === "skill" && carrier.skill.source === "soul_user" ? "soul" : "external",
+      this.discovered.set(id, { manifest, carrier, rootDir: "", origin: carrier.kind === "skill" && carrier.skill.source === "instance_user" ? "instance" : "external",
         pages: [], moduleUrls: [], missingAssets: [], uiSlots: [], enabled, signature, generation: signature === prior?.signature ? prior.generation : randomUUID() });
     }
     if (previous.size !== this.discovered.size || this.listPlugins().some(p => previous.get(p.manifest.extension_id)?.generation !== p.generation)) this.revisionValue++;
@@ -643,8 +643,8 @@ export class RuntimePluginLoader {
     }
     const rel = relative(this.userPluginsDir, plugin.rootDir);
     if (rel.startsWith("..") || isAbsolute(rel)) {
-      // Also allow uninstalling soul-scoped plugins if outside builtin
-      if (plugin.origin !== "soul") {
+      // Also allow uninstalling instance-scoped plugins if outside builtin
+      if (plugin.origin !== "instance") {
         throw new Error("安全校验拒绝删除用户插件目录之外的路径");
       }
     }

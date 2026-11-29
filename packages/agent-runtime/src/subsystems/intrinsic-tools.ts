@@ -1,8 +1,12 @@
 import { agentToolProviderFacet } from "@ai0/agent-core";
 import type { AgencyTaskRecord } from "@ai0/cognition-core";
 import type {
+  ActiveKitSnapshot,
+  DynamicContractCoordinates,
   DynamicContractKind,
+  DynamicContractQueryOptions,
   DynamicContractSnapshot,
+  DynamicContractValidationOptions,
   ExtensionHostView,
   ExtensionPackageState,
   FacetPoint,
@@ -57,6 +61,26 @@ export interface SubagentDelegationResult {
   readonly goalVerification: string;
 }
 
+export interface SubagentMailboxMessage {
+  readonly messageId: string;
+  readonly from: "parent" | "subagent";
+  readonly content: string;
+  readonly createdAtMs: number;
+}
+
+export interface BackgroundSubagentRecord {
+  readonly subagentId: string;
+  readonly parentSessionId: string;
+  readonly task: string;
+  readonly status: "running" | "completed" | "failed" | "cancelled";
+  readonly inbox: readonly SubagentMailboxMessage[];
+  readonly outbox: readonly SubagentMailboxMessage[];
+  readonly result?: SubagentDelegationResult;
+  readonly error?: string;
+  readonly startedAtMs: number;
+  readonly finishedAtMs?: number;
+}
+
 export interface SkillDirectoryEntry {
   readonly packageId: string;
   readonly skillId: string;
@@ -81,6 +105,9 @@ export interface IntrinsicToolRuntimePort {
     basedOnMemoryIds?: readonly string[]
   ): AgentActivePlan;
   delegateSubagent(params: SubagentDelegationParams, signal: AbortSignal): Promise<SubagentDelegationResult>;
+  spawnBackgroundSubagent?(params: SubagentDelegationParams): BackgroundSubagentRecord;
+  listBackgroundSubagents?(): readonly BackgroundSubagentRecord[];
+  sendSubagentMessage?(subagentId: string, content: string): BackgroundSubagentRecord;
   listSkills(query?: string): readonly SkillDirectoryEntry[];
   activateSkill(packageOrSkillId: string): ActivatedSkillManual;
   dispatchBackgroundGoal(params: {
@@ -650,7 +677,111 @@ export function createIntrinsicAgentTools(
         }
       },
       project: (value) => value
-    }
+    },
+    ...(port.spawnBackgroundSubagent
+      ? ([
+          {
+            name: "agent.spawn_background_subagent",
+            description:
+              "Launch an asynchronous background subagent under an attenuated ScopedExtensionView with a mailbox.",
+            capabilityRisk: options.subagentCapabilityRisk ?? "read_only_safe",
+            inputSchema: {
+              jsonSchema: {
+                type: "object",
+                required: ["task"],
+                properties: {
+                  task: { type: "string" },
+                  allowedPackages: { type: "array", items: { type: "string" } },
+                  deniedPackages: { type: "array", items: { type: "string" } },
+                  allowedTools: { type: "array", items: { type: "string" } },
+                  allowNetwork: { type: "boolean" },
+                  maxSteps: { type: "integer", minimum: 1, maximum: 16 }
+                }
+              },
+              parse(raw: unknown) {
+                const obj = expectRecord(raw, "agent.spawn_background_subagent");
+                if (typeof obj.task !== "string" || !obj.task.trim()) {
+                  throw new TypeError("task must be a non-empty string");
+                }
+                const allowedPackages = parseOptionalStringArray(obj.allowedPackages, "allowedPackages");
+                const deniedPackages = parseOptionalStringArray(obj.deniedPackages, "deniedPackages");
+                const allowedTools = parseOptionalStringArray(obj.allowedTools, "allowedTools");
+                return {
+                  task: obj.task.trim(),
+                  ...(allowedPackages ? { allowedPackages } : {}),
+                  ...(deniedPackages ? { deniedPackages } : {}),
+                  ...(allowedTools ? { allowedTools } : {}),
+                  ...(typeof obj.allowNetwork === "boolean" ? { allowNetwork: obj.allowNetwork } : {}),
+                  ...(typeof obj.maxSteps === "number" ? { maxSteps: obj.maxSteps } : {})
+                };
+              }
+            },
+            resultSchema: passthroughResultSchema,
+            execute(call) {
+              try {
+                const rec = port.spawnBackgroundSubagent!(call.input as SubagentDelegationParams);
+                return { status: "verified" as const, value: rec };
+              } catch (error) {
+                return {
+                  status: "failed" as const,
+                  error: error instanceof Error ? error.message : String(error)
+                };
+              }
+            },
+            project: (value: unknown) => value
+          }
+        ] satisfies AgentToolDefinition[])
+      : []),
+    ...(port.listBackgroundSubagents
+      ? ([
+          {
+            name: "agent.check_subagents",
+            description: "Inspect status and mailbox messages of spawned background subagents.",
+            capabilityRisk: "read_only_safe",
+            concurrencySafe: true,
+            inputSchema: {
+              jsonSchema: {
+                type: "object",
+                properties: {
+                  subagentId: { type: "string" },
+                  message: { type: "string" }
+                },
+                additionalProperties: false
+              },
+              parse(raw: unknown) {
+                const obj = raw === undefined || raw === null ? {} : expectRecord(raw, "agent.check_subagents");
+                return {
+                  ...(typeof obj.subagentId === "string" && obj.subagentId.trim()
+                    ? { subagentId: obj.subagentId.trim() }
+                    : {}),
+                  ...(typeof obj.message === "string" && obj.message.trim()
+                    ? { message: obj.message.trim() }
+                    : {})
+                };
+              }
+            },
+            resultSchema: passthroughResultSchema,
+            execute(call) {
+              try {
+                const parsed = (call.input ?? {}) as { subagentId?: string; message?: string };
+                if (parsed.subagentId && parsed.message && port.sendSubagentMessage) {
+                  const updated = port.sendSubagentMessage(parsed.subagentId, parsed.message);
+                  return { status: "verified" as const, value: { count: 1, subagents: [updated] } };
+                }
+                const all = port.listBackgroundSubagents!();
+                const filtered = parsed.subagentId ? all.filter((s) => s.subagentId === parsed.subagentId) : all;
+                return { status: "verified" as const, value: { count: filtered.length, subagents: filtered } };
+              } catch (error) {
+                return {
+                  status: "failed" as const,
+                  error: error instanceof Error ? error.message : String(error)
+                };
+              }
+            },
+            project: (value: unknown) => value
+          }
+        ] satisfies AgentToolDefinition[])
+      : [])
   ];
 }
 
@@ -737,17 +868,34 @@ export class IntrinsicToolsHostOverlay implements ExtensionHostView {
     return this.base.bindService(contract, providerPackageId, audience);
   }
 
-  listDynamicContracts(kind?: DynamicContractKind): readonly DynamicContractSnapshot[] {
-    return this.base.listDynamicContracts(kind);
+  listKits(): readonly ActiveKitSnapshot[] {
+    return this.base.listKits();
+  }
+
+  invokeKit<TInput = unknown, TOutput = unknown>(
+    kitId: string,
+    version: number,
+    input: TInput,
+    options?: { audience?: AudienceScope; signal?: AbortSignal; providerPackageId?: string }
+  ): Promise<TOutput> {
+    return this.base.invokeKit(kitId, version, input, options);
+  }
+
+  listDynamicContracts(
+    kind?: DynamicContractKind,
+    options?: DynamicContractQueryOptions
+  ): readonly DynamicContractSnapshot[] {
+    return this.base.listDynamicContracts(kind, options);
   }
 
   getDynamicContract(
     kind: DynamicContractKind,
     namespace: string,
     name: string,
-    version: number
+    version: number,
+    options?: DynamicContractQueryOptions
   ): DynamicContractSnapshot | undefined {
-    return this.base.getDynamicContract(kind, namespace, name, version);
+    return this.base.getDynamicContract(kind, namespace, name, version, options);
   }
 
   validateDynamicContractPayload<T = unknown>(
@@ -755,9 +903,10 @@ export class IntrinsicToolsHostOverlay implements ExtensionHostView {
     namespace: string,
     name: string,
     version: number,
-    payload: unknown
+    payload: unknown,
+    options?: DynamicContractValidationOptions
   ): T {
-    return this.base.validateDynamicContractPayload(kind, namespace, name, version, payload);
+    return this.base.validateDynamicContractPayload(kind, namespace, name, version, payload, options);
   }
 
   coerceDynamicContractPayload<T = unknown>(
@@ -769,6 +918,15 @@ export class IntrinsicToolsHostOverlay implements ExtensionHostView {
     payload: unknown
   ): T {
     return this.base.coerceDynamicContractPayload(kind, namespace, name, fromVersion, toVersion, payload);
+  }
+
+  bridgeDynamicContractPayload<T = unknown>(
+    from: DynamicContractCoordinates,
+    to: DynamicContractCoordinates,
+    payload: unknown,
+    options?: DynamicContractValidationOptions
+  ): T {
+    return this.base.bridgeDynamicContractPayload(from, to, payload, options);
   }
 
   allowsReadDomain(id: string, domain: StateDomain): boolean {

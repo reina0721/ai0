@@ -820,9 +820,150 @@ export function verifyArchitectureBoundaries() {
     await verifyHostZeroPluginPollution();
     await verifyDomainAndAuthorBoundaries();
     await verifyTwoTierMicrokernelStratification();
+    await verifyZeroLegacyAndCompanionSymbols();
+    await verifySingleRuntimeSpine();
+    await verifyFullModalityAndFacetSymmetry();
     return Object.freeze([...violations]);
   })();
   return verification;
+}
+
+async function verifyZeroLegacyAndCompanionSymbols() {
+  const rule = "Invariant 10: zero Clean-Slate V2 legacy or companion symbols in packages and daemon";
+  const scanRoots = [path.join(repoRoot, "packages"), path.join(repoRoot, "apps", "daemon")];
+  const codeAndConfigExts = new Set([".ts", ".tsx", ".js", ".mjs", ".json"]);
+  const forbiddenPatterns = [
+    { label: "SoulArchive", regex: /\bSoulArchive[A-Za-z0-9_]*\b/u },
+    { label: "soul_id", regex: /\bsoul_id\b/u },
+    { label: ".soul archive suffix", regex: /\.soul(?![a-z0-9_])/iu },
+    { label: "tsundere_irony", regex: /\btsundere_irony\b/u },
+    { label: "catchphrases", regex: /\bcatchphrases\b/u },
+    { label: "drowsyDowngraded", regex: /\bdrowsyDowngraded\b/u },
+    { label: "MetabolicRegionRouter", regex: /\bMetabolicRegionRouter\b/u },
+    { label: "instant_valence", regex: /\binstant_valence\b/u },
+    { label: "topic_taboo_seal", regex: /\btopic_taboo_seal\b/u },
+    { label: "sb243", regex: /\bsb243\b/iu }
+  ];
+
+  for (const scanRoot of scanRoots) {
+    const files = await walkFiles(scanRoot, {
+      include: (filePath) => codeAndConfigExts.has(path.extname(filePath))
+    });
+    for (const filePath of files) {
+      const raw = await readFile(filePath, "utf8");
+      const content = path.extname(filePath) === ".json" ? raw : stripComments(raw);
+      for (const { label, regex } of forbiddenPatterns) {
+        if (regex.test(content)) {
+          report(rule, `${relativePath(filePath)} contains forbidden legacy or companion symbol (${label}).`);
+        }
+      }
+    }
+  }
+}
+
+async function verifySingleRuntimeSpine() {
+  const rule = "Invariant 11: single ComposedAgentRuntime spine in apps/daemon";
+  const daemonRoot = path.join(repoRoot, "apps", "daemon");
+  const files = await walkFiles(daemonRoot, {
+    include: (filePath) =>
+      SOURCE_EXTENSIONS.has(path.extname(filePath)) &&
+      !/\.(?:test|spec)\.[cm]?[jt]sx?$/iu.test(filePath)
+  });
+  const forbiddenTurnCalls = new Set(["runAgentTurn", "runKernelAgentTurn"]);
+  const forbiddenConstructors = new Set([
+    "AgentCoreRuntime",
+    "KernelAgentRuntime",
+    "ObservationNormalizer",
+    "BlackboardCompiler",
+    "RealizerVocabularyNegotiator"
+  ]);
+
+  for (const filePath of files) {
+    const source = await readFile(filePath, "utf8");
+    const sf = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true);
+    const rel = relativePath(filePath);
+
+    const visit = (node) => {
+      if (ts.isImportSpecifier(node)) {
+        const importedName = (node.propertyName ?? node.name).text;
+        if (forbiddenTurnCalls.has(importedName)) {
+          report(rule, `${rel} imports forbidden low-level turn loop "${importedName}"; route through ComposedAgentRuntime.`);
+        }
+      } else if (ts.isCallExpression(node)) {
+        const expr = node.expression;
+        const callee = ts.isIdentifier(expr)
+          ? expr.text
+          : ts.isPropertyAccessExpression(expr)
+            ? expr.name.text
+            : undefined;
+        if (callee && forbiddenTurnCalls.has(callee)) {
+          report(rule, `${rel} calls "${callee}()" directly; route through ComposedAgentRuntime.`);
+        }
+      } else if (ts.isNewExpression(node)) {
+        const expr = node.expression;
+        const ctor = ts.isIdentifier(expr)
+          ? expr.text
+          : ts.isPropertyAccessExpression(expr)
+            ? expr.name.text
+            : undefined;
+        if (ctor && forbiddenConstructors.has(ctor)) {
+          report(rule, `${rel} instantiates "new ${ctor}(...)" directly; compose via createUniversalAgent() instead.`);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+  }
+}
+
+async function verifyFullModalityAndFacetSymmetry() {
+  const rule = "Invariant 12: full 5-modality & agent-core/sdk 1:1 FacetPoint symmetry";
+  const requiredFacets = [
+    "agentModelAdapterFacet",
+    "agentTranscriptionAdapterFacet",
+    "agentSpeechAdapterFacet",
+    "agentEmbeddingAdapterFacet",
+    "agentImageGenerationAdapterFacet",
+    "agentContextCompactorFacet",
+    "agentSandboxDriverFacet",
+    "agentToolProviderFacet",
+    "agentSkillManualFacet",
+    "perceptionFilterFacet",
+    "perceptionTransducerFacet",
+    "perceptionExtractorFacet",
+    "cognitionContextContributorFacet",
+    "cognitionMemoryProviderFacet",
+    "cognitionAttentionArbitratorFacet",
+    "expressionRealizerFacet",
+    "expressionMediaTranscoderFacet"
+  ];
+  const productionTs = (file) => file.endsWith(".ts") && !file.endsWith(".test.ts");
+  const ownerFacets = new Map();
+  const sdkFacets = new Map();
+
+  for (const name of [...HEADLESS_CORES, "sdk"]) {
+    const dir = path.join(repoRoot, "packages", name, "src");
+    for (const file of await walkFiles(dir, { include: productionTs })) {
+      const source = await readFile(file, "utf8");
+      for (const [point, identity] of facetDeclarations(file, source)) {
+        (name === "sdk" ? sdkFacets : ownerFacets).set(point, identity);
+      }
+    }
+  }
+
+  for (const facetName of requiredFacets) {
+    if (!ownerFacets.has(facetName)) {
+      report(rule, `Required FacetPoint "${facetName}" is missing from headless owner cores.`);
+      continue;
+    }
+    if (!sdkFacets.has(facetName)) {
+      report(rule, `Required FacetPoint "${facetName}" is missing from @ai0/sdk.`);
+      continue;
+    }
+    if (ownerFacets.get(facetName) !== sdkFacets.get(facetName)) {
+      report(rule, `FacetPoint "${facetName}" contract diverges between owner core and @ai0/sdk.`);
+    }
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
@@ -832,6 +973,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     for (const violation of result) console.error(`  - ${violation}`);
     process.exitCode = 1;
   } else {
-    console.log("Architecture boundary verification passed: all 9 invariants hold.");
+    console.log("Architecture boundary verification passed: all 12 invariants hold.");
   }
 }

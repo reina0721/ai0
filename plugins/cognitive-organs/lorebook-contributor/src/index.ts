@@ -1,4 +1,4 @@
-import { Ai0ExtensionManifestSchema, LorebookYamlSchema } from "@ai0/protocol";
+import { Ai0ExtensionManifestSchema, ReferenceBookYamlSchema } from "@ai0/protocol";
 import manifestJson from "../ai0.extension.json" with { type: "json" };
 import {
   cognitionContextContributorFacet,
@@ -43,11 +43,13 @@ export default defineExtensionPackage({
     const tokenBudget = Number(config.default_token_budget ?? 240);
     scope.contributeFacet(cognitionContextContributorFacet, {
       priority: 10,
-      contributeToBlackboard(snapshot, maxTokens) {
+      contributeToBlackboard(snapshot, maxTokens, turnInput) {
         const identity = snapshot.D5_IDENTITY_NARRATIVE as Record<string, unknown> | undefined;
         const working = snapshot.D1_WORKING_TURN as { recent_turns?: { role: string; text: string }[] } | undefined;
-        const book = LorebookYamlSchema.safeParse(identity?.lorebook ?? config.lorebook);
-        let frontier = working?.recent_turns?.findLast(turn => turn.role === "user")?.text ?? "";
+        const book = ReferenceBookYamlSchema.safeParse(
+          identity?.reference_book ?? identity?.lorebook ?? config.reference_book ?? config.lorebook
+        );
+        let frontier = turnInput?.text ?? working?.recent_turns?.findLast(turn => turn.role === "user")?.text ?? "";
         let remaining = Math.floor(Math.min(maxTokens, tokenBudget) * 2.5);
         if (!book.success || remaining <= 0 || !frontier) return null;
         const entries = book.data.entries.filter(entry => entry.enabled).sort((a, b) => b.priority - a.priority);

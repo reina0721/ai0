@@ -13,34 +13,39 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 
 import { ResponseContractUnavailable } from "./channel-inference.js";
 import { ModelContextLimitError, ProviderNotConfiguredError, UpstreamInferenceError } from "@ai0/agent-core";
-import {
-  GOLDEN_REGRESSION_SCENARIO_V1,
-  runScenarioPlaybook
-} from "./scenario-runner.js";
+import { GOLDEN_REGRESSION_SCENARIO_V1, runScenarioPlaybook } from "./scenario-runner.js";
 import { CHANNEL_PROTOCOL_PATH } from "@ai0/gateway";
-import { AudienceScopeSchema, ExtensionPermissionsSchema, HandshakeManifestSchema, type AudienceScope, type SensorModality, type VenueType } from "@ai0/protocol";
 import {
-  SoulConsoleStudioConfigSchema,
-  readConsoleStudioConfig,
+  AudienceScopeSchema,
+  ExtensionPermissionsSchema,
+  HandshakeManifestSchema,
+  type AudienceScope,
+  type SensorModality,
+  type VenueType
+} from "@ai0/protocol";
+import {
+  InstanceConsoleStudioConfigSchema,
+  listHostBlueprints,
   listHostCharacterCards,
-  readSoulArchiveConfig,
+  readConsoleStudioConfig,
+  readInstanceArchiveConfig,
   writeExtensionRuntimeConfig,
   type RolePresetId
 } from "@ai0/storage";
 
-import { createDefaultDaemonRuntime, SoulNotAwakenedError, type Ai0DaemonRuntime } from "./index.js";
-import { completeOnboarding, lifecycleErrorResponse } from "./soul-lifecycle.js";
+import { createDefaultDaemonRuntime, InstanceNotAwakenedError, type Ai0DaemonRuntime } from "./index.js";
+import { completeOnboarding, lifecycleErrorResponse } from "./instance-lifecycle.js";
 import { registerChannelProtocolRunRoutes } from "./channel-runs.js";
 import {
-  readConversation,
-  createNewSoulInstance,
+  createNewAgentInstance,
   createPrivacyScrubbedReleasePackage,
   dispatchOrAdvanceCoWorkTask,
   distillAndOptionallyApplyCard,
   ingestKnowledgeDocument,
   pingStudioProvider,
+  readConversation,
   reviewGrowthProposal,
-  runManualSleepReflection,
+  runManualConsolidation,
   searchKnowledgeChunks,
   updateStudioConfig
 } from "./studio-service.js";
@@ -114,18 +119,26 @@ export function createUnifiedDaemonHttpApp(
     c.header("cache-control", "no-store");
     const readiness = runtime.computeReadiness();
     return c.json({
-      ok: true, alive: true,
+      ok: true,
+      alive: true,
       service: "ai0-daemon",
-      stage: readiness.stage, hasAwakenedSoul: runtime.hasAwakenedSoul,
-      soulDir: runtime.hasAwakenedSoul ? runtime.soulDir : null,
+      stage: readiness.stage,
+      hasActiveInstance: runtime.hasActiveInstance,
+      instanceDir: runtime.hasActiveInstance ? runtime.instanceDir : null,
       stateRev: runtime.coordinator.getSnapshot().state_rev
     });
   });
-  app.get("/readyz", c => {
+  app.get("/readyz", (c) => {
     c.header("cache-control", "no-store");
     const readiness = runtime.computeReadiness();
     return c.json(readiness, readiness.ready ? 200 : 503);
   });
+
+  const isOwnerRequest = (c: Context): boolean => {
+    const expected = Buffer.from(runtime.ownerMasterToken);
+    const provided = Buffer.from(c.req.header("x-ai0-owner-token") ?? "");
+    return provided.length === expected.length && timingSafeEqual(provided, expected);
+  };
 
   // ---------------------------------------------------------------------------
   // Studio Console Bootstrap & Configuration API (/api/studio/*)
@@ -141,7 +154,7 @@ export function createUnifiedDaemonHttpApp(
   });
 
   app.get("/api/studio/config", (c) =>
-    c.json({ ok: true, config: readConsoleStudioConfig(runtime.soulDir) })
+    c.json({ ok: true, config: readConsoleStudioConfig(runtime.instanceDir) })
   );
 
   app.post("/api/studio/config", async (c) => {
@@ -150,8 +163,10 @@ export function createUnifiedDaemonHttpApp(
       typeof body.patch === "object" && body.patch !== null ? body.patch : body
     ) as Record<string, unknown>;
     const settings = patch.systemSettings;
-    const changesAppearance = typeof settings === "object" && settings !== null &&
-      (Object.hasOwn(settings, "appearance") || Object.hasOwn(settings, "soulTheme"));
+    const changesAppearance =
+      typeof settings === "object" &&
+      settings !== null &&
+      (Object.hasOwn(settings, "appearance") || Object.hasOwn(settings, "accentTheme"));
     if (("ecosystem" in patch || changesAppearance) && !isOwnerRequest(c)) {
       return c.json({ error: "UNAUTHORIZED" }, 401);
     }
@@ -163,21 +178,34 @@ export function createUnifiedDaemonHttpApp(
   app.post("/api/studio/plugin-enabled", async (c) => {
     if (!isOwnerRequest(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
     const { id, enabled, permissions } = await readJsonObject(c);
-    if (typeof id !== "string" || typeof enabled !== "boolean") return c.json({ error: "INVALID_PLUGIN_SETTING" }, 400);
+    if (typeof id !== "string" || typeof enabled !== "boolean") {
+      return c.json({ error: "INVALID_PLUGIN_SETTING" }, 400);
+    }
     const plugin = runtime.pluginLoader.getPlugin(id);
     if (!plugin) return c.json({ error: "PLUGIN_NOT_FOUND" }, 404);
     const grants = ExtensionPermissionsSchema.optional().safeParse(permissions);
-    if (!grants.success || (grants.data && !plugin.carrier)) return c.json({ error: "INVALID_CARRIER_PERMISSIONS" }, 400);
-    const { plugins } = readConsoleStudioConfig(runtime.soulDir).ecosystem;
-    const existing = plugins.find(item => item.id === id);
+    if (!grants.success || (grants.data && !plugin.carrier)) {
+      return c.json({ error: "INVALID_CARRIER_PERMISSIONS" }, 400);
+    }
+    const { plugins } = readConsoleStudioConfig(runtime.instanceDir).ecosystem;
+    const existing = plugins.find((item) => item.id === id);
     if (existing) existing.enabled = enabled;
     else {
       const { display_name: name, version, facets, carrier_kind: carrier } = plugin.manifest;
-      plugins.push({ id, name, version, bus: facets[0] ?? "extension.service", carrier, enabled, description: "", configFields: [] });
+      plugins.push({
+        id,
+        name,
+        version,
+        bus: facets[0] ?? "extension.service",
+        carrier,
+        enabled,
+        description: "",
+        configFields: []
+      });
     }
     updateStudioConfig(runtime, { ecosystem: { plugins } });
     writeExtensionRuntimeConfig(
-      runtime.soulDir,
+      runtime.instanceDir,
       id,
       runtime.pluginLoader.getPluginConfig(runtime.extensionHost, id).config,
       {
@@ -194,19 +222,26 @@ export function createUnifiedDaemonHttpApp(
   app.post("/api/studio/prompt-preview", async (c) => {
     if (!isOwnerRequest(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
     const body = await readJsonObject(c);
-    const base = readConsoleStudioConfig(runtime.soulDir);
+    const base = readConsoleStudioConfig(runtime.instanceDir);
     const override = (
       typeof body.config === "object" && body.config !== null ? body.config : undefined
     ) as typeof base | undefined;
-    const parsed = SoulConsoleStudioConfigSchema.safeParse(override ?? base);
+    const parsed = InstanceConsoleStudioConfigSchema.safeParse(override ?? base);
     if (!parsed.success) return c.json({ error: "INVALID_STUDIO_DRAFT" }, 400);
-    const turn = { text: typeof body.text === "string" ? body.text : "", principalId: "owner:local",
+    const turn = {
+      text: typeof body.text === "string" ? body.text : "",
+      principalId: "owner:local",
       thread: typeof body.thread === "string" ? body.thread : undefined,
       channel_id: typeof body.channelId === "string" ? body.channelId : undefined,
-      mode: body.mode === "sandbox" ? "sandbox" as const : "live" as const };
-    const compile = async (audience_scope: "only_owner" | "public_all", venue_type: "private_1on1" | "public_livestream") => {
-      try { return await runtime.previewChannelRequest({ ...turn, audience_scope, venue_type }, parsed.data); }
-      catch (error) {
+      mode: body.mode === "sandbox" ? ("sandbox" as const) : ("live" as const)
+    };
+    const compile = async (
+      audience_scope: "only_owner" | "public_all",
+      venue_type: "private_1on1" | "public_livestream"
+    ) => {
+      try {
+        return await runtime.previewChannelRequest({ ...turn, audience_scope, venue_type }, parsed.data);
+      } catch (error) {
         if (error instanceof ResponseContractUnavailable) return { unavailable: true, reason: error.message };
         throw error;
       }
@@ -227,7 +262,10 @@ export function createUnifiedDaemonHttpApp(
       format: typeof body.format === "string" ? body.format : undefined,
       provider: typeof body.provider === "string" ? body.provider : undefined,
       apply: body.apply === true,
-      roleArchetype: typeof body.roleArchetype === "string" && body.roleArchetype.trim() ? body.roleArchetype.trim() as RolePresetId : undefined
+      roleArchetype:
+        typeof body.roleArchetype === "string" && body.roleArchetype.trim()
+          ? (body.roleArchetype.trim() as RolePresetId)
+          : undefined
     });
     return c.json({ ok: true, ...result });
   });
@@ -259,75 +297,86 @@ export function createUnifiedDaemonHttpApp(
     return c.json(result);
   });
 
-  app.post("/api/studio/sleep-run", (c) => c.json(runManualSleepReflection(runtime)));
+  app.post("/api/studio/consolidation-run", (c) => c.json(runManualConsolidation(runtime)));
 
   app.post("/api/studio/rag-ingest", async (c) => {
-    if(!isOwnerRequest(c)) return c.json({error:"UNAUTHORIZED"},401);
+    if (!isOwnerRequest(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
     const body = await readJsonObject(c);
-    const result = await ingestKnowledgeDocument(runtime, {
-      collectionId: String(body.collectionId ?? "kb_custom_notes"),
-      title: String(body.title ?? "notes.md"),
-      content: String(body.content ?? "")
-    }, body.mode==="sandbox" || c.req.query("mode")==="sandbox");
+    const result = await ingestKnowledgeDocument(
+      runtime,
+      {
+        collectionId: String(body.collectionId ?? "kb_custom_notes"),
+        title: String(body.title ?? "notes.md"),
+        content: String(body.content ?? "")
+      },
+      body.mode === "sandbox" || c.req.query("mode") === "sandbox"
+    );
     return c.json(result, result.ok ? 200 : 400);
   });
 
   app.post("/api/studio/rag-search", async (c) => {
-    if(!isOwnerRequest(c)) return c.json({error:"UNAUTHORIZED"},401);
+    if (!isOwnerRequest(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
     const body = await readJsonObject(c);
     return c.json(
-      await searchKnowledgeChunks(runtime, {
-        query: String(body.query ?? ""),
-        collectionId:
-          typeof body.collectionId === "string" && body.collectionId
-            ? body.collectionId
-            : undefined
-      }, body.mode==="sandbox" || c.req.query("mode")==="sandbox")
+      await searchKnowledgeChunks(
+        runtime,
+        {
+          query: String(body.query ?? ""),
+          collectionId:
+            typeof body.collectionId === "string" && body.collectionId ? body.collectionId : undefined
+        },
+        body.mode === "sandbox" || c.req.query("mode") === "sandbox"
+      )
     );
   });
 
   app.post("/api/studio/publish-pack", async (c) => {
     const body = await readJsonObject(c);
     const result = createPrivacyScrubbedReleasePackage(runtime, {
-      packageType: body.packageType === "ai0pack" ? "ai0pack" : "soul-template",
+      packageType: body.packageType === "ai0pack" ? "ai0pack" : "blueprint-template",
       includePromptBricks: body.includePromptBricks !== false,
-      includeLorebooks: body.includeLorebooks !== false,
+      includeReferenceBooks: body.includeReferenceBooks !== false,
       includeSkillsAndFlows: body.includeSkillsAndFlows !== false
     });
     return c.json(result);
   });
 
-  app.get("/api/studio/instances", (c) =>
-    c.json({ ok: true, instances: runtime.listSoulInstances() })
-  );
+  app.get("/api/studio/instances", (c) => c.json({ ok: true, instances: runtime.listAgentInstances() }));
 
   app.post("/api/studio/instances", async (c) => {
     if (!isOwnerRequest(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
     const body = await readJsonObject(c);
-    const result = createNewSoulInstance(runtime, {
+    const result = createNewAgentInstance(runtime, {
       slug: String(body.slug ?? ""),
-      displayName: String(body.displayName ?? "New Soul"),
+      displayName: String(body.displayName ?? "New Agent"),
       primaryRole: typeof body.primaryRole === "string" && body.primaryRole.trim() ? body.primaryRole.trim() : "assistant",
       avatarEmoji: typeof body.avatarEmoji === "string" ? body.avatarEmoji : undefined
     });
     return c.json(result);
   });
 
-  app.get("/api/studio/cards", c => c.json({ cards: listHostCharacterCards(runtime.hostDir) }));
+  app.get("/api/studio/blueprints", (c) => c.json({ blueprints: listHostBlueprints(runtime.hostDir) }));
+  app.get("/api/studio/cards", (c) => c.json({ cards: listHostCharacterCards(runtime.hostDir) }));
   for (const [studioRoute, adminRoute] of Object.entries({
-    "host-claim": "host/claim", cards: "cards", "souls/awaken": "souls/awaken", "souls/select": "souls/select"
+    "host-claim": "host/claim",
+    blueprints: "blueprints",
+    cards: "cards",
+    "instances/instantiate": "instances/instantiate",
+    "instances/select": "instances/select"
   })) {
-    app.post("/api/studio/" + studioRoute, async c => {
+    app.post("/api/studio/" + studioRoute, async (c) => {
       if (!isOwnerRequest(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
       const result = await runtime.adminServer.handleRequest({
-        method: "POST", path: "/api/admin/v1/" + adminRoute,
-        headers: { "x-ai0-owner-token": c.req.header("x-ai0-owner-token") }, body: await readJsonObject(c)
+        method: "POST",
+        path: "/api/admin/v1/" + adminRoute,
+        headers: { "x-ai0-owner-token": c.req.header("x-ai0-owner-token") },
+        body: await readJsonObject(c)
       });
       return c.json(result.body, result.status as ContentfulStatusCode);
     });
   }
 
-  app.post("/api/studio/onboarding", async c => {
+  app.post("/api/studio/onboarding", async (c) => {
     if (!isOwnerRequest(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
     const body = await readJsonObject(c);
     try {
@@ -341,43 +390,61 @@ export function createUnifiedDaemonHttpApp(
   // ---------------------------------------------------------------------------
   // Dynamic Plugin Discovery, Manifest & Self-Contained Asset Hosting (/api/plugins/*)
   // ---------------------------------------------------------------------------
-  const isOwnerRequest = (c: Context): boolean => {
-    const expected = Buffer.from(runtime.ownerMasterToken);
-    const provided = Buffer.from(c.req.header("x-ai0-owner-token") ?? "");
-    return provided.length === expected.length && timingSafeEqual(provided, expected);
-  };
-
   const enabledOverrideMap = (): Map<string, boolean> => {
-    const studio = readConsoleStudioConfig(runtime.soulDir);
+    const studio = readConsoleStudioConfig(runtime.instanceDir);
     return new Map(studio.ecosystem.plugins.map((entry) => [entry.id, entry.enabled]));
   };
 
-  app.use("/api/plugins/*", async (_c, next) => { await runtime.refreshCapabilities(); await next(); });
-  app.post("/api/studio/channel-grants", async c => {
+  app.use("/api/plugins/*", async (_c, next) => {
+    await runtime.refreshCapabilities();
+    await next();
+  });
+
+  app.post("/api/studio/channel-grants", async (c) => {
     if (!isOwnerRequest(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
     const body = await readJsonObject(c);
     const { channelId, externalUserId, principalId } = body;
     const audience = AudienceScopeSchema.safeParse(body.audience);
-    if (typeof channelId !== "string" || !/^[a-z0-9][a-z0-9._-]{1,95}$/i.test(channelId) ||
-        typeof externalUserId !== "string" || !externalUserId.trim() ||
-        typeof principalId !== "string" || !principalId.trim() || !audience.success ||
-        (audience.data === "only_owner" && principalId !== "owner:local")) {
+    if (
+      typeof channelId !== "string" ||
+      !/^[a-z0-9][a-z0-9._-]{1,95}$/i.test(channelId) ||
+      typeof externalUserId !== "string" ||
+      !externalUserId.trim() ||
+      typeof principalId !== "string" ||
+      !principalId.trim() ||
+      !audience.success ||
+      (audience.data === "only_owner" && principalId !== "owner:local")
+    ) {
       return c.json({ error: "INVALID_BINDING" }, 400);
     }
     const target = body.mode === "sandbox" ? "sandbox" : "live";
     const db = (target === "live" ? runtime.storage : runtime.sandboxStorage).sqlite;
-    db.prepare("INSERT OR IGNORE INTO channel_principal_bindings VALUES (?,?,?)").run(channelId, externalUserId, principalId);
-    const bound = db.prepare("SELECT principal_id FROM channel_principal_bindings WHERE channel_id=? AND external_id=?").get(channelId, externalUserId);
+    db.prepare("INSERT OR IGNORE INTO channel_principal_bindings VALUES (?,?,?)").run(
+      channelId,
+      externalUserId,
+      principalId
+    );
+    const bound = db
+      .prepare("SELECT principal_id FROM channel_principal_bindings WHERE channel_id=? AND external_id=?")
+      .get(channelId, externalUserId);
     if (bound?.principal_id !== principalId) return c.json({ error: "BINDING_CONFLICT" }, 409);
     const clockNow = (target === "live" ? runtime.virtualClock : runtime.sandboxClock).nowMs();
-    const token = runtime.channelGateway.issueScopedCapabilityToken({
-      channel_id: channelId, principal_id: principalId, soul_id: readSoulArchiveConfig(runtime.soulDir).manifest.soul_id,
-      target, max_audience_privacy_ceiling: audience.data, allowed_modalities: ["text"],
-      expires_at_ts_ms: clockNow + 3600000
-    }, runtime.ownerMasterToken);
+    const token = runtime.channelGateway.issueScopedCapabilityToken(
+      {
+        channel_id: channelId,
+        principal_id: principalId,
+        instance_id: readInstanceArchiveConfig(runtime.instanceDir).manifest.instance_id,
+        target,
+        max_audience_privacy_ceiling: audience.data,
+        allowed_modalities: ["text"],
+        expires_at_ts_ms: clockNow + 3600000
+      },
+      runtime.ownerMasterToken
+    );
     return c.json({ token, channelId, principalId, target });
   });
-  app.get("/api/studio/conversations/history", c => {
+
+  app.get("/api/studio/conversations/history", (c) => {
     if (!isOwnerRequest(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
     const before = Number(c.req.query("before") ?? Number.MAX_SAFE_INTEGER);
     const conversation = c.req.query("conversation");
@@ -385,6 +452,7 @@ export function createUnifiedDaemonHttpApp(
     const storage = c.req.query("mode") === "sandbox" ? runtime.sandboxStorage : runtime.storage;
     return c.json({ messages: readConversation(storage, conversation, before) });
   });
+
   app.get("/api/plugins", (c) =>
     c.json({ ok: true, plugins: runtime.pluginLoader.listDescriptors(enabledOverrideMap(), runtime.extensionHost) })
   );
@@ -402,7 +470,7 @@ export function createUnifiedDaemonHttpApp(
     const descriptor = runtime.pluginLoader.getDescriptor(extensionId, enabledOverrideMap());
     if (!descriptor || !descriptor.enabled) return c.json({ error: "PLUGIN_NOT_AVAILABLE" }, 404);
     const pagePath = c.req.query("page");
-    const pages = descriptor.pages?.filter(page => page.channel_id && (!pagePath || page.path === pagePath)) ?? [];
+    const pages = descriptor.pages?.filter((page) => page.channel_id && (!pagePath || page.path === pagePath)) ?? [];
     if (pages.length !== 1) return c.json({ error: "UI_ENTRY_UNAVAILABLE" }, 409);
     const channelId = pages[0]!.channel_id!;
     const target = parseMode(c.req.query("mode"));
@@ -413,7 +481,7 @@ export function createUnifiedDaemonHttpApp(
       {
         channel_id: channelId,
         principal_id: "owner:local",
-        soul_id: readSoulArchiveConfig(runtime.soulDir).manifest.soul_id,
+        instance_id: readInstanceArchiveConfig(runtime.instanceDir).manifest.instance_id,
         plugin_id: extensionId,
         generation: runtime.generation(extensionId, target),
         target,
@@ -478,8 +546,7 @@ export function createUnifiedDaemonHttpApp(
       headers[key] = value;
     });
     const url = new URL(c.req.url);
-    const body =
-      method === "GET" || method === "HEAD" ? undefined : await readJsonObject(c);
+    const body = method === "GET" || method === "HEAD" ? undefined : await readJsonObject(c);
     const result = await runtime.adminServer.handleRequest({
       method,
       signal: c.req.raw.signal,
@@ -495,21 +562,30 @@ export function createUnifiedDaemonHttpApp(
   // Channel A: Protocol v0 Bidirectional Channel Bridge (/protocol/v0/channel/*)
   // ---------------------------------------------------------------------------
   registerChannelActions(app, runtime, isOwnerRequest);
-  app.post(CHANNEL_PROTOCOL_PATH + "/connections", async c => {
+
+  app.post(CHANNEL_PROTOCOL_PATH + "/connections", async (c) => {
     const raw = await readJsonObject(c);
     const token = (c.req.header("authorization") ?? "").replace(/^Bearer /i, "");
     const parsed = HandshakeManifestSchema.safeParse({ ...raw, auth_token: token });
     if (!parsed.success) return c.json({ error: "INVALID_HANDSHAKE" }, 400);
     try {
       const claims = runtime.channelGateway.verifyScopedCapabilityToken(token, runtime.ownerMasterToken);
-      if (!runtime.hasAwakenedSoul && (claims.target ?? "live") === "live")
-        return c.json({ error: "SOUL_NOT_AWAKENED" }, 503);
-      if (claims.soul_id && claims.soul_id !== readSoulArchiveConfig(runtime.soulDir).manifest.soul_id) return c.json({ error: "SOUL_MISMATCH" }, 403);
-      if (claims.plugin_id && claims.generation !== runtime.generation(claims.plugin_id, claims.target)) return c.json({ error: "PLUGIN_REMOVED" }, 403);
+      if (!runtime.hasActiveInstance && (claims.target ?? "live") === "live") {
+        return c.json({ error: "INSTANCE_NOT_AWAKENED" }, 503);
+      }
+      if (claims.instance_id && claims.instance_id !== readInstanceArchiveConfig(runtime.instanceDir).manifest.instance_id) {
+        return c.json({ error: "INSTANCE_MISMATCH" }, 403);
+      }
+      if (claims.plugin_id && claims.generation !== runtime.generation(claims.plugin_id, claims.target)) {
+        return c.json({ error: "PLUGIN_REMOVED" }, 403);
+      }
       return c.json(runtime.channelGateway.handleHandshake(parsed.data, runtime.ownerMasterToken));
-    } catch { return c.json({ error: "HANDSHAKE_REJECTED" }, 403); }
+    } catch {
+      return c.json({ error: "HANDSHAKE_REJECTED" }, 403);
+    }
   });
-  app.on(["PATCH", "DELETE"], CHANNEL_PROTOCOL_PATH + "/connections/:id", async c => {
+
+  app.on(["PATCH", "DELETE"], CHANNEL_PROTOCOL_PATH + "/connections/:id", async (c) => {
     const id = c.req.param("id");
     if (!id) return c.json({ error: "CONNECTION_NOT_FOUND" }, 404);
     const token = (c.req.header("authorization") ?? "").replace(/^Bearer /i, "");
@@ -529,24 +605,36 @@ export function createUnifiedDaemonHttpApp(
     if (!text) return c.json({ error: "EMPTY_PERCEPTION_TEXT" }, 400);
     if (!isOwnerRequest(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
     try {
-      const turn = await runtime.handleChannelTurn({
-        principalId: "owner:local",
-        thread: typeof body.thread === "string" ? body.thread : undefined,
-        channel_id: typeof body.channel_id === "string" ? body.channel_id : undefined,
-        text,
-        venue_type: (body.venue_type as VenueType | undefined) ?? "private_1on1",
-        audience_scope: body.audience_scope as AudienceScope | undefined,
-        modality: (body.modality as SensorModality | undefined) ?? "text",
-        mode: body.mode === "sandbox" ? "sandbox" : "live"
-      }, { deferDeliveryReceipt: true });
+      const turn = await runtime.handleChannelTurn(
+        {
+          principalId: "owner:local",
+          thread: typeof body.thread === "string" ? body.thread : undefined,
+          channel_id: typeof body.channel_id === "string" ? body.channel_id : undefined,
+          text,
+          venue_type: (body.venue_type as VenueType | undefined) ?? "private_1on1",
+          audience_scope: body.audience_scope as AudienceScope | undefined,
+          modality: (body.modality as SensorModality | undefined) ?? "text",
+          mode: body.mode === "sandbox" ? "sandbox" : "live"
+        },
+        { deferDeliveryReceipt: true }
+      );
       return c.json(turn);
     } catch (error) {
-      if (error instanceof SoulNotAwakenedError)
+      if (error instanceof InstanceNotAwakenedError) {
         return c.json({ error: error.code, message: error.message, readiness: runtime.computeReadiness() }, 503);
-      if (error instanceof ProviderNotConfiguredError) return c.json({ error: error.code, message: error.message }, 503);
-      if (error instanceof ResponseContractUnavailable) return c.json({ error: "RESPONSE_CONTRACT_UNAVAILABLE", message: error.message }, 422);
-      if (error instanceof UpstreamInferenceError) return c.json({ error: error.code, message: error.message }, 502);
-      if (error instanceof ModelContextLimitError) return c.json({ error: error.code, message: error.message }, 422);
+      }
+      if (error instanceof ProviderNotConfiguredError) {
+        return c.json({ error: error.code, message: error.message }, 503);
+      }
+      if (error instanceof ResponseContractUnavailable) {
+        return c.json({ error: "RESPONSE_CONTRACT_UNAVAILABLE", message: error.message }, 422);
+      }
+      if (error instanceof UpstreamInferenceError) {
+        return c.json({ error: error.code, message: error.message }, 502);
+      }
+      if (error instanceof ModelContextLimitError) {
+        return c.json({ error: error.code, message: error.message }, 422);
+      }
       throw error;
     }
   });
@@ -610,7 +698,9 @@ export function createUnifiedDaemonHttpServer(
   options: DaemonHttpServerOptions = {}
 ): Server {
   const app = createUnifiedDaemonHttpApp(runtime, options);
-  return createAdaptorServer({ fetch: app.fetch }) as Server;
+  const server = createAdaptorServer({ fetch: app.fetch }) as Server;
+  runtime.duplexPeerBus.attachToHttpServer(server);
+  return server;
 }
 
 async function runCli(): Promise<void> {
@@ -625,15 +715,16 @@ async function runCli(): Promise<void> {
 
   const host = process.env.AI0_HOST ?? "127.0.0.1";
   const port = parsePortArg(rawArgs) ?? Number(process.env.AI0_PORT ?? 4173);
-  const soulDir = process.env.AI0_SOUL_DIR?.trim() || undefined;
-  const soulsRoot = process.env.AI0_SOULS_ROOT?.trim() || "souls";
+  const instanceDir = process.env.AI0_INSTANCE_DIR?.trim() || undefined;
+  const instancesRoot = process.env.AI0_AGENTS_ROOT?.trim() || "agents";
   const allowDeterministicSandbox = process.env.AI0_TEST_DETERMINISTIC_MODEL === "1";
   const ownerMasterToken = process.env.AI0_OWNER_TOKEN ?? "ai0-local-owner-dev-token";
   const llmApiKey = process.env.AI0_LLM_API_KEY?.trim() || undefined;
   const runtime = createDefaultDaemonRuntime({
     capturePromptBodies: process.env.AI0_CAPTURE_PROMPT_BODIES === "1",
     dialogueModelPackageId: process.env.AI0_DIALOGUE_MODEL_PACKAGE || undefined,
-    ...(soulDir ? { soulDir } : {}), soulsRoot,
+    ...(instanceDir ? { instanceDir } : {}),
+    instancesRoot,
     ownerMasterToken,
     allowDeterministicSandbox,
     llmConfig: llmApiKey
@@ -653,11 +744,11 @@ async function runCli(): Promise<void> {
     console.log(
       [
         "============================================================",
-        " ai0 — Universal Cyber-Life Cognitive Kernel (Hono Daemon)",
+        " ai0 — Universal Agent Microkernel Daemon (Hono + WS PeerBus)",
         ` API & Dual-Plane Gateway:     http://${host}:${port}`,
-        ` Active Soul Archive:          ${runtime.hasAwakenedSoul ? runtime.soulDir : "unawakened"}`,
-        ` Channel A Protocol Bridge:    POST /protocol/v0/channel/*`,
-        ` Channel B Admin API (18+):    /api/admin/v1/*`,
+        ` Active Agent Instance:        ${runtime.hasActiveInstance ? runtime.instanceDir : "uninstantiated"}`,
+        ` Channel A Protocol Bridge:    POST /protocol/v0/channel/* & WS /protocol/v0/ws`,
+        ` Channel B Admin API:          /api/admin/v1/*`,
         "============================================================"
       ].join("\n")
     );

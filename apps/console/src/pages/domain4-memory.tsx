@@ -39,9 +39,9 @@ export function Domain4MemoryPage(props: Domain4MemoryPageProps): ReactElement {
       if (!ctx || !canWrite || pending) return;
       setPending(true);
       try {
-        await ctx.postStudio("/api/studio/sleep-run", {});
+        await ctx.postStudio("/api/studio/consolidation-run", {});
         await ctx.refreshSnapshot();
-        ctx.showToast("睡眠巩固周期已执行完毕");
+        ctx.showToast("后台巩固周期已执行完毕");
       } catch (err) {
         ctx.showToast(`执行失败：${err instanceof Error ? err.message : String(err)}`);
       } finally {
@@ -133,9 +133,9 @@ export function Domain4MemoryPage(props: Domain4MemoryPageProps): ReactElement {
 
             <div className="ai0-workspace-stack">
               <WorkspaceSection>
-                <h2>睡眠反思与阅读笔记</h2>
+                <h2>巩固摘要与好奇心笔记</h2>
                 <div id="dream-journal-list" className="ai0-workspace-stack">
-                  {(evo?.dreamJournal ?? []).map((item) => (
+                  {(evo?.consolidationJournal ?? []).map((item) => (
                     <WorkspaceItem
                       key={item.id}
                       as="article"
@@ -154,12 +154,12 @@ export function Domain4MemoryPage(props: Domain4MemoryPageProps): ReactElement {
                 <h2>写入防火墙与只读订阅源</h2>
                 <div className="ai0-workspace-stack">
                   <JellySwitch
-                    checked={evo?.sleepFirewall.level0Only ?? true}
+                    checked={evo?.consolidationFirewall.level0Only ?? true}
                     label="Level-0 溯源约束（仅从原始事件提炼，禁止递归摘要）"
                   />
                   <JellySwitch
-                    checked={evo?.sleepFirewall.blockPlayfulBanter ?? true}
-                    label="语用过滤（拦截调侃与玩笑语境进入事实记忆库）"
+                    checked={evo?.consolidationFirewall.blockNonLiteralFrames ?? true}
+                    label="语用过滤（拦截非字面交互帧进入事实记忆库）"
                   />
                 </div>
                 <div className="ai0-workspace-stack">

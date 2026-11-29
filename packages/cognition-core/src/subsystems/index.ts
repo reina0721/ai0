@@ -6,7 +6,7 @@ export * from "./epistemic-firewall.js";
 export * from "./capability-gate.js";
 export * from "./cognitive-coordinator.js";
 export * from "./blackboard-compiler.js";
-export * from "./safety-guard.js";
+export * from "./compute-qos-router.js";
 export * from "./umo-session-router.js";
 export * from "./worker-loops.js";
 export * from "./cognition-core-facade.js";

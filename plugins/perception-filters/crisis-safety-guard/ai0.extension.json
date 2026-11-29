@@ -1,0 +1,52 @@
+{
+  "manifest_version": "2.0.0",
+  "extension_id": "builtin.crisis-safety-guard",
+  "display_name": "危机关怀与边界守卫",
+  "description": "可选伴侣安全感知与上下文守卫扩展包：零内核后门实现危机支持联络提示、AI 身份诚实披露与无挽留摩擦告别尊重。",
+  "version": "1.0.0",
+  "author": "ai0-official",
+  "carrier_kind": "native_code_plugin",
+  "default_enabled": false,
+  "facets": [
+    "perception.filter",
+    "cognition.context_contributor",
+    "console.config_schema"
+  ],
+  "entry": "./dist/index.js",
+  "permissions": {
+    "read_blackboard_domains": [
+      "D1_WORKING_TURN"
+    ],
+    "propose_mutation_domains": [],
+    "max_audience_scope": "only_owner",
+    "network_access": false
+  },
+  "console_contributions": {
+    "config_fields": [
+      {
+        "key": "safety_contact_info",
+        "label": "危机求助联络指引文本",
+        "type": "text",
+        "default": "如遇紧急心理困扰，请立即联系当地危机干预热线或身边可信任的专业人士。"
+      },
+      {
+        "key": "enable_crisis_interception",
+        "label": "启用危机关键词识别与援助提示",
+        "type": "bool",
+        "default": true
+      },
+      {
+        "key": "enable_ai_disclosure",
+        "label": "启用真实人类追问诚实披露提示",
+        "type": "bool",
+        "default": true
+      },
+      {
+        "key": "enable_zero_guilt_exit",
+        "label": "启用无摩擦告别尊重提示",
+        "type": "bool",
+        "default": true
+      }
+    ]
+  }
+}

@@ -23,7 +23,7 @@
  * ai0 Console Design System — 5-Level Tonal Surfaces (Airy Sakura Light Default)
  * ============================================================================ */
 :root,
-[data-soul-theme="sakura-pink"] {
+[data-accent-theme="sakura-pink"] {
   color-scheme: light;
   --ai0-accent: #E05281;
   --ai0-accent-hover: #CC4170;
@@ -47,7 +47,7 @@
   --ai0-code-bg: #F6F2F5;
 }
 
-[data-soul-theme="astral-blue"] {
+[data-accent-theme="astral-blue"] {
   color-scheme: light;
   --ai0-accent: #3B7BF6;
   --ai0-accent-hover: #2967DF;
@@ -71,7 +71,7 @@
   --ai0-code-bg: #F2F5FA;
 }
 
-[data-soul-theme="cyber-emerald"] {
+[data-accent-theme="cyber-emerald"] {
   color-scheme: light;
   --ai0-accent: #0F9B6E;
   --ai0-accent-hover: #0B845D;
@@ -99,7 +99,7 @@
  * Night Sakura / Astral / Emerald Dark Mode ([data-appearance="dark"])
  * ============================================================================ */
 [data-appearance="dark"],
-[data-appearance="dark"][data-soul-theme="sakura-pink"] {
+[data-appearance="dark"][data-accent-theme="sakura-pink"] {
   color-scheme: dark;
   --ai0-accent: #F06D9A;
   --ai0-accent-hover: #F584AC;
@@ -123,7 +123,7 @@
   --ai0-code-bg: #15121B;
 }
 
-[data-appearance="dark"][data-soul-theme="astral-blue"] {
+[data-appearance="dark"][data-accent-theme="astral-blue"] {
   --ai0-accent: #639CF8;
   --ai0-accent-hover: #7DAEFA;
   --ai0-accent-secondary: #8EB8FB;
@@ -141,7 +141,7 @@
   --ai0-code-bg: #111723;
 }
 
-[data-appearance="dark"][data-soul-theme="cyber-emerald"] {
+[data-appearance="dark"][data-accent-theme="cyber-emerald"] {
   --ai0-accent: #34C796;
   --ai0-accent-hover: #4FD6A8;
   --ai0-accent-secondary: #6ADFB8;

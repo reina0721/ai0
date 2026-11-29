@@ -99,7 +99,7 @@ export interface SdkCognitionSleepOrgan {
 
 export interface SdkAttentionArbitrator {
   arbitrate(params: {
-    candidates: Array<{ channel_id: string; salience: number; preferred?: boolean; l0_crisis?: boolean }>;
+    candidates: Array<{ channel_id: string; salience: number; preferred?: boolean; urgent_priority?: boolean }>;
     current_channel_id: string | null;
     last_switch_ts_ms: number;
     now_ts_ms: number;

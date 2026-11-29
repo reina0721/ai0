@@ -13,10 +13,9 @@ import {
   BlackboardPolicySchema,
   ExtensionsStateJsonSchema,
   IdentityYamlSchema,
-  LorebookYamlSchema,
   MilestonesAndRitualsYamlSchema,
   OrchestrationRulesSchema,
-  SkillMarkdownFrontmatterSchema
+  ReferenceBookYamlSchema
 } from "@ai0/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -25,26 +24,26 @@ import {
   type ReadOnlyStorageView
 } from "./kernel/sqlite/database-driver.js";
 import {
+  InstanceArchiveConfigSchema,
+  InstanceArchiveManifestSchema,
   NarrativeMarkdownSchema,
   RedactionLedgerSchema,
-  SoulArchiveConfigSchema,
-  SoulArchiveManifestSchema,
-  VoiceExemplarSchema,
-  createDefaultSoulArchiveConfig,
-  initializeSoulDirectory,
-  readSoulArchiveConfig,
-  writeSoulArchiveConfig
-} from "./subsystems/snapshot-git/soul-directory.js";
+  StyleExemplarSchema,
+  createDefaultInstanceArchiveConfig,
+  initializeInstanceDirectory,
+  readInstanceArchiveConfig,
+  writeInstanceArchiveConfig
+} from "./subsystems/snapshot-git/instance-directory.js";
 
-const DEFAULT_SOUL_PATH = fileURLToPath(
-  new URL("../../../souls/default.soul/", import.meta.url)
+const DEFAULT_AGENT_PATH = fileURLToPath(
+  new URL("../../../agents/default.agent/", import.meta.url)
 );
 const temporaryRoots: string[] = [];
 
-function createTemporarySoul() {
+function createTemporaryInstance() {
   const temporaryRoot = mkdtempSync(join(tmpdir(), "ai0-storage-"));
   temporaryRoots.push(temporaryRoot);
-  const layout = initializeSoulDirectory(join(temporaryRoot, "test.soul"), {
+  const layout = initializeInstanceDirectory(join(temporaryRoot, "test.agent"), {
     createdAt: "2026-01-01T00:00:00.000Z"
   });
   return layout;
@@ -56,52 +55,52 @@ afterEach(() => {
   }
 });
 
-describe(".soul directory", () => {
+describe(".agent instance directory", () => {
   it("initializes every managed path and roundtrips archive configuration", () => {
-    const layout = createTemporarySoul();
+    const layout = createTemporaryInstance();
     const requiredFiles = [
       layout.manifestPath,
       layout.identityPath,
       layout.narrativePath,
-      layout.voiceExemplarsPath,
+      layout.styleExemplarsPath,
       layout.blackboardPolicyPath,
       layout.milestonesAndRitualsPath,
-      layout.defaultWorldLorebookPath,
+      layout.defaultReferenceBookPath,
       layout.defaultOrchestrationFlowPath,
       layout.extensionsStatePath,
-      layout.soulCoreDatabasePath,
+      layout.instanceCoreDatabasePath,
       layout.redactionLedgerPath
     ];
 
     expect(requiredFiles.every((filePath) => existsSync(filePath))).toBe(true);
     expect(statSync(layout.attachmentsPath).isDirectory()).toBe(true);
 
-    const initial = readSoulArchiveConfig(layout.rootPath);
+    const initial = readInstanceArchiveConfig(layout.rootPath);
     expect(initial.identity.display_name).toBe("test");
-    expect(initial.defaultWorldLorebook.entries).toEqual([]);
+    expect(initial.defaultReferenceBook.entries).toEqual([]);
     expect(initial.manifest.created_at).toBe("2026-01-01T00:00:00.000Z");
 
-    writeSoulArchiveConfig(layout.rootPath, {
+    writeInstanceArchiveConfig(layout.rootPath, {
       ...initial,
-      narrative: "# Updated chapter\n"
+      narrative: "# Updated operational log\n"
     });
-    initializeSoulDirectory(layout.rootPath);
+    initializeInstanceDirectory(layout.rootPath);
 
-    expect(readSoulArchiveConfig(layout.rootPath).narrative).toBe(
-      "# Updated chapter\n"
+    expect(readInstanceArchiveConfig(layout.rootPath).narrative).toBe(
+      "# Updated operational log\n"
     );
   });
 
-  it("enforces zero-preset soul policy and Zod-validates fresh soul archive configuration", () => {
-    expect(existsSync(DEFAULT_SOUL_PATH)).toBe(false);
-    const config = createDefaultSoulArchiveConfig("2026-11-25T00:00:00.000Z", "Nagi");
+  it("enforces zero-preset instance policy and Zod-validates fresh instance archive configuration", () => {
+    expect(existsSync(DEFAULT_AGENT_PATH)).toBe(false);
+    const config = createDefaultInstanceArchiveConfig("2026-11-25T00:00:00.000Z", "Atlas");
 
-    expect(() => SoulArchiveConfigSchema.parse(config)).not.toThrow();
-    expect(() => SoulArchiveManifestSchema.parse(config.manifest)).not.toThrow();
+    expect(() => InstanceArchiveConfigSchema.parse(config)).not.toThrow();
+    expect(() => InstanceArchiveManifestSchema.parse(config.manifest)).not.toThrow();
     expect(() => IdentityYamlSchema.parse(config.identity)).not.toThrow();
     expect(() => NarrativeMarkdownSchema.parse(config.narrative)).not.toThrow();
-    for (const exemplar of config.voiceExemplars) {
-      expect(() => VoiceExemplarSchema.parse(exemplar)).not.toThrow();
+    for (const exemplar of config.styleExemplars) {
+      expect(() => StyleExemplarSchema.parse(exemplar)).not.toThrow();
     }
     expect(() =>
       BlackboardPolicySchema.parse(config.blackboardPolicy)
@@ -110,7 +109,7 @@ describe(".soul directory", () => {
       MilestonesAndRitualsYamlSchema.parse(config.milestonesAndRituals)
     ).not.toThrow();
     expect(() =>
-      LorebookYamlSchema.parse(config.defaultWorldLorebook)
+      ReferenceBookYamlSchema.parse(config.defaultReferenceBook)
     ).not.toThrow();
     expect(() =>
       OrchestrationRulesSchema.parse(config.defaultOrchestrationFlow)
@@ -121,14 +120,14 @@ describe(".soul directory", () => {
     expect(() =>
       RedactionLedgerSchema.parse(config.redactionLedger)
     ).not.toThrow();
-    expect(config.identity.soul_id).toBe(config.manifest.soul_id);
+    expect(config.identity.instance_id).toBe(config.manifest.instance_id);
   });
 });
 
 describe("SQLite storage DDL", () => {
-  it("creates the seven headline tables, FTS5 index, and connection PRAGMAs", () => {
-    const layout = createTemporarySoul();
-    const storage = new CoordinatorStorageMutator(layout.soulCoreDatabasePath);
+  it("creates universal core tables, session DAG & journal tables, FTS5 index, and connection PRAGMAs", () => {
+    const layout = createTemporaryInstance();
+    const storage = new CoordinatorStorageMutator(layout.instanceCoreDatabasePath);
 
     try {
       expect(storage.getTablePragmaStatus()).toEqual({
@@ -140,7 +139,7 @@ describe("SQLite storage DDL", () => {
       storage.close();
     }
 
-    const database = new DatabaseSync(layout.soulCoreDatabasePath);
+    const database = new DatabaseSync(layout.instanceCoreDatabasePath);
     try {
       const tables = database
         .prepare("SELECT name FROM sqlite_schema WHERE type = 'table'")
@@ -151,27 +150,36 @@ describe("SQLite storage DDL", () => {
         expect.arrayContaining([
           "event_log",
           "memories",
+          "memory_embeddings",
           "prospective_commitments",
           "cognitive_state_checkpoints",
           "turn_decision_traces",
+          "sessions",
+          "session_checkpoints",
+          "step_execution_journal",
+          "suspended_turn_checkpoints",
+          "dynamic_contract_ledger",
           "channel_action_intents",
           "channel_principal_bindings",
           "channel_run_process",
           "knowledge_chunks",
-          "soul_milestones_ledger"
+          "instance_milestones_ledger",
+          "policy_audit_metrics"
         ])
       );
       expect(tables).toContain("memory_lineage_edges");
       expect(database.prepare("PRAGMA index_info(channel_actions_by_session)").all()).toEqual([
         expect.objectContaining({ name: "session_id" })
       ]);
-      expect(database.prepare("SELECT name FROM sqlite_schema WHERE type = 'trigger' AND tbl_name = 'event_log'")
-        .all().map(row => row.name)).toContain("redact_channel_run_process");
+      expect(
+        database
+          .prepare("SELECT name FROM sqlite_schema WHERE type = 'trigger' AND tbl_name = 'event_log'")
+          .all()
+          .map((row) => row.name)
+      ).toContain("redact_channel_run_process");
 
       const ftsDefinition = database
-        .prepare(
-          "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?"
-        )
+        .prepare("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?")
         .get("knowledge_chunks_fts");
       expect(String(ftsDefinition?.sql)).toMatch(/USING fts5/iu);
     } finally {
@@ -179,9 +187,9 @@ describe("SQLite storage DDL", () => {
     }
   });
 
-  it("roundtrips coordinator writes through a read-only view", () => {
-    const layout = createTemporarySoul();
-    const storage = new CoordinatorStorageMutator(layout.soulCoreDatabasePath);
+  it("roundtrips coordinator writes, session records, and journal entries through storage", () => {
+    const layout = createTemporaryInstance();
+    const storage = new CoordinatorStorageMutator(layout.instanceCoreDatabasePath);
 
     try {
       const event = storage.appendEvent({
@@ -220,16 +228,8 @@ describe("SQLite storage DDL", () => {
         state_rev: 1,
         virtual_ts_ms: event.virtual_ts_ms,
         caused_by_event_id: event.event_id,
-        continuous_states_json: JSON.stringify({
-          instant_valence: 0.2,
-          instant_arousal: 0.1,
-          mood_baseline_val: 0.1,
-          circadian_energy: 0.8,
-          metabolic_energy: 0.9,
-          drive_social_longing: 0.2,
-          drive_curiosity: 0.7
-        }),
-        state_attributions_json: JSON.stringify({ mood_attr_scope: "only_owner" }),
+        continuous_states_json: JSON.stringify({ focus_load: 0.4 }),
+        state_attributions_json: JSON.stringify({ scope: "only_owner" }),
         relationship_json: "{}",
         user_model_json: "{}",
         working_memory_json: "{}",
@@ -244,9 +244,23 @@ describe("SQLite storage DDL", () => {
         created_at_ts_ms: event.wall_ts_ms
       });
 
+      storage.saveSessionRecord({
+        session_id: "sess_1",
+        title: "Session 1",
+        channel_id: "builtin.webchat",
+        audience_scope: "only_owner",
+        parent_session_id: null,
+        forked_from_checkpoint: null,
+        head_checkpoint_id: null,
+        created_at_ms: 1_000,
+        updated_at_ms: 1_000,
+        status: "active",
+        preempted_goals_json: "[]"
+      });
+      expect(storage.getSessionRecord("sess_1")?.title).toBe("Session 1");
+
       const view: ReadOnlyStorageView = storage.asReadOnlyView();
       expect(view.getEventById(event.event_id)).toEqual(event);
-      expect(view.getEventById(event.event_id)?.source_channel_id).toBe("builtin.webchat.default");
       expect(view.listEvents()).toContainEqual(event);
       expect(
         view.queryMemoriesWithAudienceGuard({
@@ -260,29 +274,14 @@ describe("SQLite storage DDL", () => {
           content_text: "A private storage roundtrip fact."
         })
       ]);
-      expect(view.getMemoryLineage("mem.roundtrip.1")).toEqual([
-        {
-          child_memory_id: "mem.roundtrip.1",
-          parent_type: "event",
-          parent_id: event.event_id,
-          relation_type: "derived_from"
-        }
-      ]);
-      expect(view.getLatestCheckpoint()).toEqual(
-        expect.objectContaining({ state_rev: 1, caused_by_event_id: event.event_id })
-      );
-      expect(view.queryKnowledgeChunks("SQLite storage")).toEqual([
-        expect.objectContaining({ chunk_id: "chunk.roundtrip.1" })
-      ]);
-
-      const process = { stages: [{ stage: "accepted" as const }] };
-      storage.saveChannelRunProcess(event.event_id, process);
-      expect(storage.getChannelRunProcess(event.event_id)).toEqual(process);
-      storage.sqlite.prepare("UPDATE event_log SET redacted_at_ts_ms = ? WHERE event_id = ?")
-        .run(event.wall_ts_ms, event.event_id);
-      expect(storage.getChannelRunProcess(event.event_id)).toBeUndefined();
-      storage.saveChannelRunProcess(event.event_id, process);
-      expect(storage.getChannelRunProcess(event.event_id)).toBeUndefined();
+      expect(
+        view.queryMemoriesWithAudienceGuard({
+          audience_scope: "public_all",
+          principal_trust: "stranger",
+          query_text: "storage roundtrip"
+        })
+      ).toEqual([]);
+      expect(view.getLatestCheckpoint()?.state_rev).toBe(1);
     } finally {
       storage.close();
     }

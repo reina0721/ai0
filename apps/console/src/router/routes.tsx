@@ -253,7 +253,7 @@ export const CONSOLE_ROUTES: readonly ConsoleRoute[] = Object.freeze([
   { id: "system.simulator", domainId: "system", label: "协议模拟器", path: "/system/simulator", keywords: ["模拟", "测试", "Protocol"] },
   { id: "system.settings", domainId: "system", label: "灵魂实例与导出", path: "/system/settings", keywords: ["多实例", "快照", "回档", "导出"] },
   { id: "system.security", domainId: "system", label: "安全认证与外观", path: "/system/security", keywords: ["代理", "2FA", "主题", "深色模式"] },
-  { id: "system.compliance", domainId: "system", label: "合规护栏 (SB 243)", path: "/system/compliance", keywords: ["权限", "安全", "SB243"] }
+  { id: "system.compliance", domainId: "system", label: "权限矩阵与合规护栏", path: "/system/compliance", keywords: ["权限", "安全", "合规"] }
 ]);
 
 /** Backward-compatible export alias. */

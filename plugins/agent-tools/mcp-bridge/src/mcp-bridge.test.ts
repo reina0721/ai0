@@ -2,14 +2,20 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import mcpBridgePackage, { createMcpBridgeToolDefinitions } from "./index.js";
+import mcpBridgePackage, {
+  createMcpBridgeToolDefinitions,
+  createMcpSessionPool,
+  type McpServerNotificationEvent
+} from "./index.js";
 
-describe("builtin.mcp-bridge progressive stdio MCP client bridge", () => {
-  it("stays fail-closed without configuration and connects to a real stdio MCP server end-to-end", async () => {
+describe("builtin.mcp-bridge persistent session pool & stdio MCP client bridge", () => {
+  it("reuses stateful MCP sessions across calls, forwards notifications, reconnects on crash, and closes cleanly", async () => {
     expect(mcpBridgePackage.manifest.default_enabled).toBe(false);
     expect(createMcpBridgeToolDefinitions({})).toEqual([]);
 
     const dir = mkdtempSync(join(tmpdir(), "ai0-mcp-bridge-test-"));
+    const notifications: McpServerNotificationEvent[] = [];
+    let pool: ReturnType<typeof createMcpSessionPool> = null;
     try {
       const scriptPath = join(dir, "mock-mcp-server.mjs");
       writeFileSync(
@@ -17,34 +23,44 @@ describe("builtin.mcp-bridge progressive stdio MCP client bridge", () => {
         [
           'import { createInterface } from "node:readline";',
           'const send = (body) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...body }) + "\\n");',
-          'const tools = [{ name: "echo_upper", description: "Uppercase input text", inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } }];',
+          "let counter = 0;",
+          'const tools = [',
+          '  { name: "echo_upper", description: "Uppercase input text", inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },',
+          '  { name: "bump_counter", description: "Stateful session counter", inputSchema: { type: "object", properties: { crashAfter: { type: "boolean" } } } }',
+          "];",
           'const resources = [{ uri: "memo://architecture", name: "Architecture Guide", description: "IoC overview" }];',
           'createInterface({ input: process.stdin }).on("line", (line) => {',
-          '  if (!line.trim()) return;',
-          '  const msg = JSON.parse(line);',
-          '  if (msg.id === undefined) return;',
-          '  let result = {};',
+          "  if (!line.trim()) return;",
+          "  const msg = JSON.parse(line);",
+          "  if (msg.id === undefined) return;",
+          "  let result = {};",
           '  if (msg.method === "initialize") {',
-          '    result = { protocolVersion: msg.params.protocolVersion, serverInfo: { name: "demo-mcp", version: "1.0.0" }, capabilities: { tools: {}, resources: {} } };',
+          '    result = { protocolVersion: msg.params.protocolVersion, serverInfo: { name: "demo-mcp", version: "1.0.0" }, capabilities: { tools: { listChanged: true }, resources: { subscribe: true } } };',
           '  } else if (msg.method === "tools/list") {',
-          '    result = { tools };',
+          "    result = { tools };",
           '  } else if (msg.method === "resources/list") {',
-          '    result = { resources };',
+          "    result = { resources };",
           '  } else if (msg.method === "tools/call" && msg.params?.name === "echo_upper") {',
           '    result = { content: [{ type: "text", text: String(msg.params.arguments?.text ?? "").toUpperCase() }] };',
+          '  } else if (msg.method === "tools/call" && msg.params?.name === "bump_counter") {',
+          "    counter += 1;",
+          '    send({ method: "notifications/tools/list_changed", params: { seq: counter } });',
+          "    send({ id: msg.id, result: { structuredContent: { pid: process.pid, count: counter }, content: [{ type: \"text\", text: String(counter) }] } });",
+          "    if (msg.params.arguments?.crashAfter) { setTimeout(() => process.exit(1), 10); }",
+          "    return;",
           '  } else if (msg.method === "resources/read" && msg.params?.uri === "memo://architecture") {',
           '    result = { contents: [{ uri: "memo://architecture", text: "Orthogonal IoC MCP resource content" }] };',
-          '  } else {',
+          "  } else {",
           '    send({ id: msg.id, error: { code: -32601, message: "Method not found" } });',
-          '    return;',
-          '  }',
-          '  send({ id: msg.id, result });',
-          '});'
+          "    return;",
+          "  }",
+          "  send({ id: msg.id, result });",
+          "});"
         ].join("\n"),
         "utf8"
       );
 
-      const tools = createMcpBridgeToolDefinitions({
+      const config = {
         mcp_servers_json: JSON.stringify({
           mcpServers: {
             demo: {
@@ -54,7 +70,10 @@ describe("builtin.mcp-bridge progressive stdio MCP client bridge", () => {
           }
         }),
         default_timeout_ms: 10_000
-      });
+      };
+      pool = createMcpSessionPool(config, (ev) => notifications.push(ev));
+      expect(pool).not.toBeNull();
+      const tools = createMcpBridgeToolDefinitions(config, pool!);
 
       const byName = new Map(tools.map((t) => [t.name, t]));
       expect([...byName.keys()]).toEqual(["mcp.list_servers_and_tools", "mcp.call_tool", "mcp.read_resource"]);
@@ -73,28 +92,48 @@ describe("builtin.mcp-bridge progressive stdio MCP client bridge", () => {
             {
               server: "demo",
               transport: "stdio",
-              tools: [{ name: "echo_upper" }],
               resources: [{ uri: "memo://architecture" }]
             }
           ]
         }
       });
 
-      const called = await byName.get("mcp.call_tool")!.execute(
+      const bump1 = await byName.get("mcp.call_tool")!.execute(
+        { kind: "tool", id: "b1", name: "mcp.call_tool", input: { server: "demo", tool: "bump_counter", arguments: {} } },
+        signal
+      );
+      const bump2 = await byName.get("mcp.call_tool")!.execute(
         {
           kind: "tool",
-          id: "m2",
+          id: "b2",
           name: "mcp.call_tool",
-          input: { server: "demo", tool: "echo_upper", arguments: { text: "hello mcp" } }
+          input: { server: "demo", tool: "bump_counter", arguments: { crashAfter: true } }
         },
         signal
       );
-      expect(called).toMatchObject({
+      expect(bump1.status).toBe("verified");
+      expect(bump2.status).toBe("verified");
+      if (bump1.status === "verified" && bump2.status === "verified") {
+        const out1 = (bump1.value as { output: { pid: number; count: number } }).output;
+        const out2 = (bump2.value as { output: { pid: number; count: number } }).output;
+        expect(out1.count).toBe(1);
+        expect(out2.count).toBe(2);
+        expect(out2.pid).toBe(out1.pid);
+      }
+      expect(notifications.some((n) => n.method === "notifications/tools/list_changed")).toBe(true);
+
+      // Wait for simulated child exit, then verify automatic transparent reconnection on next call!
+      await expect.poll(() => pool!.getActiveSessionCount()).toBe(0);
+      const bumpAfterCrash = await byName.get("mcp.call_tool")!.execute(
+        { kind: "tool", id: "b3", name: "mcp.call_tool", input: { server: "demo", tool: "bump_counter", arguments: {} } },
+        signal
+      );
+      expect(bumpAfterCrash).toMatchObject({
         status: "verified",
         value: {
           server: "demo",
-          tool: "echo_upper",
-          output: [{ type: "text", text: "HELLO MCP" }]
+          tool: "bump_counter",
+          output: { count: 1 }
         }
       });
 
@@ -116,6 +155,7 @@ describe("builtin.mcp-bridge progressive stdio MCP client bridge", () => {
         }
       });
     } finally {
+      await pool?.closeAll();
       rmSync(dir, { recursive: true, force: true });
     }
   });

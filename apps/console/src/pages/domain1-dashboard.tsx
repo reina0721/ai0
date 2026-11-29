@@ -104,9 +104,9 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
   const studio = snap?.studioConfig;
 
   const draft = useWorkspaceDraft({
-    responseContract: studio?.soulStudio.responseContract ?? "agent.standard_v1",
-    bricks: studio?.soulStudio.promptBricks ?? [],
-    maxBudget: studio?.soulStudio.maxBlackboardTokens ?? snap?.maxBlackboardTokens ?? 2200
+    responseContract: studio?.agentStudio.responseContract ?? "agent.standard_v1",
+    bricks: studio?.agentStudio.promptBricks ?? [],
+    maxBudget: studio?.agentStudio.maxBlackboardTokens ?? snap?.maxBlackboardTokens ?? 2200
   });
   const { bricks, maxBudget, responseContract } = draft.value;
   const [previewScope, setPreviewScope] = useState<"private" | "public">("private");
@@ -117,7 +117,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
   const [pending, setPending] = useState(false);
   const form = useWorkspaceSave(route?.id === "config.blackboard" ? route.id : undefined,
     draft.dirty, () => { draft.discard(); setPreview(undefined); },
-    async () => { await ctx?.postStudio("config", { soulStudio: { responseContract, maxBlackboardTokens: maxBudget, promptBricks: bricks } }); },
+    async () => { await ctx?.postStudio("config", { agentStudio: { responseContract, maxBlackboardTokens: maxBudget, promptBricks: bricks } }); },
     "上下文黑板配置已保存", draft.accept);
   const canWrite = Boolean(ctx?.ownerToken && ctx.mode === "live");
 
@@ -157,8 +157,8 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
           text: sample, mode: ctx.mode,
           config: {
             ...studio,
-            soulStudio: {
-              ...studio.soulStudio,
+            agentStudio: {
+              ...studio.agentStudio,
               responseContract, maxBlackboardTokens: maxBudget,
               promptBricks: bricks
             }
@@ -367,9 +367,9 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
       if (!ctx || !canWrite || pending) return;
       setPending(true);
       try {
-        await ctx.postStudio("/api/studio/sleep-run", {});
+        await ctx.postStudio("/api/studio/consolidation-run", {});
         await ctx.refreshSnapshot();
-        ctx.showToast("睡眠巩固周期已执行完毕");
+        ctx.showToast("后台记忆巩固周期已执行完毕");
       } catch (err) {
         ctx.showToast(`执行失败：${err instanceof Error ? err.message : String(err)}`);
       } finally {
@@ -450,7 +450,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
                     <WorkspaceTableCell className="ai0-workspace-table-summary">{conv.lastSummary}</WorkspaceTableCell>
                     <WorkspaceTableCell>
                       <div className="ai0-workspace-actions">
-                        <ConversationHistory key={JSON.stringify([snap?.soulId, snap?.targetInstance, conv.umo])} conversation={conv.umo} />
+                        <ConversationHistory key={JSON.stringify([snap?.instanceId, snap?.targetInstance, conv.umo])} conversation={conv.umo} />
                         {stageHref && conv.canOpenOwnerThread ? <WorkspaceLink
                           href={stageHref}
                           onClick={navClick(stageHref)}
@@ -481,11 +481,11 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
   }
 
   // Default: System Overview
-  const primaryRoleLabel = ROLE_LABELS[studio?.soulStudio.primaryRole ?? "best_friend"] ?? "日常挚友";
-  const workRoleLabel = ROLE_LABELS[studio?.soulStudio.workVenueRole ?? "digital_employee"] ?? "专业助理";
+  const primaryRoleLabel = ROLE_LABELS[studio?.agentStudio.primaryRole ?? "assistant"] ?? "通用助手";
+  const workRoleLabel = ROLE_LABELS[studio?.agentStudio.workVenueRole ?? "digital_employee"] ?? "专业助理";
   const pendingGrowth = (studio?.evolution.growthProposals ?? []).filter((p) => p.status === "pending");
   const activeTasks = (studio?.agency.activeTasks ?? []).filter((t) => t.status !== "completed");
-  const policy = studio?.metabolicPolicy;
+  const policy = studio?.computeBudgetPolicy;
   const remainPct = policy ? Math.max(0, Math.round(((policy.dailyTokenBudget - policy.usedTokensToday) / Math.max(1, policy.dailyTokenBudget)) * 100)) : undefined;
 
   const quickApprove = async (id: string, kind: "growth" | "task") => {
@@ -535,9 +535,9 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
                 <div className="ai0-workspace-actions">
                   <h2>{snap?.personaName ?? "等待连接实例"}</h2>
                   {studio ? <WorkspaceStatus data-tone="accent">{primaryRoleLabel}</WorkspaceStatus> : null}
-                  {studio?.soulStudio.autoSwitchByVenue ? <small>工作场景：{workRoleLabel}</small> : null}
+                  {studio?.agentStudio.autoSwitchByVenue ? <small>工作场景：{workRoleLabel}</small> : null}
                 </div>
-                <small>本地存档 <code>{snap?.soulId ?? "—"}</code>{snap?.pragmaStatus.journal_mode ? ` · SQLite ${snap.pragmaStatus.journal_mode.toUpperCase()}` : ""}</small>
+                <small>本地存档 <code>{snap?.instanceId ?? "—"}</code>{snap?.pragmaStatus.journal_mode ? ` · SQLite ${snap.pragmaStatus.journal_mode.toUpperCase()}` : ""}</small>
               </div>
             </div>
             <WorkspaceStatus data-tone={snap?.targetInstance === "live" ? "live" : snap ? "sandbox" : "neutral"}>
@@ -546,11 +546,11 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
           </WorkspaceRow>
           <WorkspaceGrid columns={4} className="ai0-overview-metrics">
             <div className="ai0-workspace-metric">
-              <span className="ai0-workspace-metric__label">{renderConsoleIcon("circadian", 14)}心境与节律</span>
+              <span className="ai0-workspace-metric__label">{renderConsoleIcon("circadian", 14)}状态与节律</span>
               <strong className="ai0-workspace-metric__value">
-                {typeof snap?.moodValence === "number" && typeof snap.circadianEnergy === "number" ? `${snap.moodValence.toFixed(2)} · ${Math.round(snap.circadianEnergy * 100)}%` : "—"}
+                {typeof snap?.stateValence === "number" && typeof snap.scheduleEnergy === "number" ? `${snap.stateValence.toFixed(2)} · ${Math.round(snap.scheduleEnergy * 100)}%` : "—"}
               </strong>
-              <small>当前心境与节律活力</small>
+              <small>当前连续状态与日程活力</small>
             </div>
             <div className="ai0-workspace-metric">
               <span className="ai0-workspace-metric__label">{renderConsoleIcon("cpu", 14)}今日算力预算</span>
@@ -562,7 +562,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
               <strong className="ai0-workspace-metric__value">
                 {snap?.infrastructure?.platforms.length ?? snap?.activeConnections ?? "—"}
               </strong>
-              <small>{(snap?.soulProfiles?.routingRules ?? studio?.customRules ?? []).length} 条会话路由规则</small>
+              <small>{(snap?.instanceProfiles?.routingRules ?? studio?.customRules ?? []).length} 条会话路由规则</small>
             </div>
             <div className="ai0-workspace-metric">
               <span className="ai0-workspace-metric__label">{renderConsoleIcon("memory", 14)}任务与长期记忆</span>
@@ -584,8 +584,8 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
                 查看全部
               </WorkspaceLink>
             </WorkspaceRow>
-            {!studio?.evolution.dreamJournal.length ? <small>暂无记录。</small> : null}
-            {(studio?.evolution.dreamJournal ?? []).slice(0, 2).map((entry) => (
+            {!studio?.evolution.consolidationJournal.length ? <small>暂无记录。</small> : null}
+            {(studio?.evolution.consolidationJournal ?? []).slice(0, 2).map((entry) => (
               <WorkspaceItem key={entry.id} as="article">
                 <div className="ai0-workspace-row">
                   <strong>{entry.title}</strong>

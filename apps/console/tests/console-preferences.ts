@@ -2,7 +2,7 @@ import type { DaemonSystemSettings } from "@ai0/protocol";
 import { expect, test as base } from "@playwright/test";
 
 export type ConsolePreferences = Pick<
-  DaemonSystemSettings, "appearance" | "soulTheme" | "navRailMode" | "inspectorView"
+  DaemonSystemSettings, "appearance" | "accentTheme" | "navRailMode" | "inspectorView"
 >;
 
 type PreferencesFixture = {
@@ -25,8 +25,8 @@ export const test = base.extend<{ consolePreferences: PreferencesFixture }>({
       }
       const response = await request.get(settingsPath, { headers });
       expect(response.ok(), "read shared console preferences").toBe(true);
-      const { appearance, soulTheme, navRailMode, inspectorView } = await response.json() as ConsolePreferences;
-      return { appearance, soulTheme, navRailMode, inspectorView };
+      const { appearance, accentTheme, navRailMode, inspectorView } = await response.json() as ConsolePreferences;
+      return { appearance, accentTheme, navRailMode, inspectorView };
     }
 
     async function write(data: Partial<ConsolePreferences>) {

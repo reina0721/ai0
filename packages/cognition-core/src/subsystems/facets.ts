@@ -38,7 +38,7 @@ export interface ChannelAttentionCandidate {
   channel_id: string;
   salience: number;
   preferred?: boolean;
-  l0_crisis?: boolean;
+  urgent_priority?: boolean;
 }
 export interface CrossChannelEvent {
   channel_id: string;
@@ -63,10 +63,10 @@ export function evaluateMultiChannelAttentionAndEca(params: {
   const ranked = [...params.candidates].sort(
     (a, b) => Number(Boolean(b.preferred)) - Number(Boolean(a.preferred)) || b.salience - a.salience
   );
-  const crisis = ranked.filter(x => x.l0_crisis).sort((a, b) => b.salience - a.salience)[0];
-  const proposed = crisis ?? ranked[0];
+  const urgent = ranked.filter(x => x.urgent_priority).sort((a, b) => b.salience - a.salience)[0];
+  const proposed = urgent ?? ranked[0];
   const currentExists = ranked.some(x => x.channel_id === params.current_channel_id);
-  const maySwitch = !!crisis || !currentExists || params.now_ts_ms - params.last_switch_ts_ms >= (params.hysteresis_ms ?? 4000);
+  const maySwitch = !!urgent || !currentExists || params.now_ts_ms - params.last_switch_ts_ms >= (params.hysteresis_ms ?? 4000);
   const selected = proposed && maySwitch ? proposed.channel_id : params.current_channel_id;
   const selectedCandidate = ranked.find(x => x.channel_id === selected);
   const actions = (params.rules ?? []).flatMap(rule =>

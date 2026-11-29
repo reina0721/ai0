@@ -5,16 +5,17 @@ import {
   accumulateDriveSigmoidAbelian,
   AuthoritativeStateCoordinator,
   BlackboardCompiler,
+  CognitionCore,
+  cognitionConsolidationStrategyFacet,
   cognitionContextContributorFacet,
+  cognitionMemoryProviderFacet,
   cognitionStateDynamicsFacet,
+  ComputeQoSRouter,
   computeSensoryHabituation,
-  ContinuousSessionTimer,
+  ContinuousSessionWindowTimer,
   ContinuousStateMetaEngine,
-  evaluateAiIdentityDisclosure,
-  evaluateCrisisGuard,
-  evaluateExitFrictionAndMinorGuard,
   LiveInstanceClockTamperForbiddenError,
-  MetabolicRegionRouter,
+  SessionGraphEngine,
   ThreeDimensionalPolicyEngine,
   VirtualClock,
   W2AgencyTaskWorker,
@@ -93,22 +94,19 @@ describe("@ai0/cognition-core universal cognitive sub-core", () => {
     expect(neutral.evolveTo(1000)).toEqual({});
     expect(neutral.solveNextWakeupMs(1000)).toBeNull();
 
-    const crisis = evaluateCrisisGuard("我真的不想活了，太痛苦了", sandboxClock);
-    expect(crisis.status).toBe("INTERCEPTED_CRISIS");
-    expect(evaluateCrisisGuard("今天天气真不错呀", sandboxClock).status).toBe("PASS");
-
-    const identity = evaluateAiIdentityDisclosure("你在现实中到底是真人还是AI？");
-    expect(identity.requires_honest_ai_disclosure).toBe(true);
-
-    const timer = new ContinuousSessionTimer(sandboxClock, "minor_protected", 5 * 3_600_000);
+    const timer = new ContinuousSessionWindowTimer(sandboxClock, {
+      thresholdMs: 5 * 3_600_000,
+      maxCeilingMs: 3 * 3_600_000
+    });
     expect(timer.thresholdMs).toBe(3 * 3_600_000);
     expect(timer.recordInteraction().break_reminder_due).toBe(false);
     for (let i = 0; i < 18; i += 1) {
       sandboxClock.advanceBy(10 * 60_000);
       if (i < 17) expect(timer.recordInteraction().break_reminder_due).toBe(false);
     }
-    expect(timer.recordInteraction().break_reminder_due).toBe(true);
-    expect(evaluateExitFrictionAndMinorGuard("我要去睡觉了，明天聊", "minor_protected").forced_strategy).toBe("affirm_and_send_off");
+    const reminder = timer.recordInteraction();
+    expect(reminder.break_reminder_due).toBe(true);
+    expect(reminder.control_signal?.signal_type).toBe("policy_break_reminder");
   });
 
   it("enforces Abelian commutativity, 5-Domain MVCC, epistemic/pragmatic/taint firewalls,CommonGround, and Blackboard audience damping", async () => {
@@ -142,7 +140,7 @@ describe("@ai0/cognition-core universal cognitive sub-core", () => {
       },
       activate(scope) {
         scope.contributeFacet(cognitionStateDynamicsFacet, {
-          descriptors: [{ id: "instant_valence", topology: "bipolar_tanh", baseline: 0, halfLifeMs: 1_800_000, wakeupThresholds: [] }]
+          descriptors: [{ id: "cognitive_focus", topology: "bipolar_tanh", baseline: 0, halfLifeMs: 1_800_000, wakeupThresholds: [] }]
         });
       }
     });
@@ -216,8 +214,8 @@ describe("@ai0/cognition-core universal cognitive sub-core", () => {
       domain: "D2_CONTINUOUS_STATES",
       base_rev: 0,
       payload: {
-        impulses: { instant_valence: 0.45 },
-        attributions: { instant_valence: { text: "Owner shared a private secret", audienceScope: "only_owner", sourceEventIds: [] } }
+        impulses: { cognitive_focus: 0.45 },
+        attributions: { cognitive_focus: { text: "Owner shared a private secret", audienceScope: "only_owner", sourceEventIds: [] } }
       }
     });
     const compiler = new BlackboardCompiler(clock, { listEvents: () => [] });
@@ -234,7 +232,7 @@ describe("@ai0/cognition-core universal cognitive sub-core", () => {
     expect(publicBoard.compiled_prompt_text).not.toContain("Secret note");
     expect(publicBoard.compiled_prompt_text).not.toContain("Owner shared a private secret");
 
-    // Policy gate + W2 Agency + W3 Sleep consolidation + MetabolicRegionRouter
+    // Policy gate + W2 Agency + W3 Sleep consolidation + ComputeQoSRouter
     const policy = new ThreeDimensionalPolicyEngine();
     expect(policy.evaluate("owner_verified", "only_owner", "low_read_and_scoped_write")).toBe("ALLOW");
     expect(policy.evaluate("owner_verified", "only_owner", "high_side_effect_privileged")).toBe("REQUIRE_OWNER_CONFIRM");
@@ -277,15 +275,141 @@ describe("@ai0/cognition-core universal cognitive sub-core", () => {
     const w3 = new W3SleepReflectionWorker(coordinator, { listEvents: () => [...events.values()] }, clock);
     expect(w3.runSleepMemoryConsolidation()).toBe(1);
 
-    const router = new MetabolicRegionRouter({
+    const router = new ComputeQoSRouter({
       W1_fast_dialogue: { primary_model_id: "sonnet", fallback_model_id: "haiku" },
       W2_agency_planner: { primary_model_id: "opus", fallback_model_id: "sonnet" },
-      W3_sleep_curiosity: { primary_model_id: "pro", fallback_model_id: "flash" },
+      W3_background_consolidation: { primary_model_id: "pro", fallback_model_id: "flash" },
       W4_multimodal: { primary_model_id: "vision-pro", fallback_model_id: "vision-flash" },
-      L0_crisis_classifier: { primary_model_id: "l0-guard", fallback_model_id: "l0-guard" }
+      L0_policy_guard: { primary_model_id: "l0-guard", fallback_model_id: "l0-guard" }
     });
-    expect(router.routeForRegion("W1_fast_dialogue", 0.04, 0.8).status).toBe("METABOLIC_SLEEP_FUSE");
-    expect(router.routeForRegion("L0_crisis_classifier", 0.04, 0.8).status).toBe("READY");
-    expect(router.routeForRegion("W1_fast_dialogue", 0.18, 0.8)).toMatchObject({ drowsy_downgraded: true, selected_model_id: "haiku" });
+    expect(router.routeForRegion("W1_fast_dialogue", 0.04, 0.8).status).toBe("BUDGET_FUSE_TRIPPED");
+    expect(router.routeForRegion("L0_policy_guard", 0.04, 0.8).status).toBe("READY");
+    expect(router.routeForRegion("W1_fast_dialogue", 0.18, 0.8)).toMatchObject({ throttled_fallback: true, selected_model_id: "haiku" });
+  });
+
+  it("supports SessionGraphEngine fork/rewind/preemption and routes CognitionCore reviseBelief + consolidation through mounted memory providers", async () => {
+    const clock = new VirtualClock({ targetInstance: "sandbox:session_dag", initialVirtualTsMs: 10_000 });
+    const dag = new SessionGraphEngine(clock);
+    const root = dag.createSession({ sessionId: "sess_main", title: "Main Engineering" });
+    expect(root.headCheckpointId).toBeNull();
+
+    const cp0 = dag.appendTurnCheckpoint({ sessionId: "sess_main", stateRev: 1, userText: "Inspect schema", assistantText: "Schema clean" });
+    clock.advanceBy(1_000);
+    const cp1 = dag.appendTurnCheckpoint({ sessionId: "sess_main", stateRev: 2, userText: "Drop legacy table", assistantText: "Dropped" });
+    expect(dag.getCheckpointLineage("sess_main").map((c) => c.checkpointId)).toEqual([cp0.checkpointId, cp1.checkpointId]);
+
+    // Fork from cp0 before legacy table was dropped
+    const forked = dag.forkSession({ sourceSessionId: "sess_main", fromCheckpointId: cp0.checkpointId, newSessionId: "sess_alt" });
+    expect(forked.headCheckpointId).toBe(cp0.checkpointId);
+    const cpAlt = dag.appendTurnCheckpoint({ sessionId: "sess_alt", stateRev: 3, userText: "Keep legacy table as view" });
+    expect(dag.getCheckpointLineage("sess_alt").map((c) => c.checkpointId)).toEqual([cp0.checkpointId, cpAlt.checkpointId]);
+
+    // Rewind main back to cp0
+    expect(dag.rewindSession("sess_main", cp0.checkpointId).headCheckpointId).toBe(cp0.checkpointId);
+
+    // Preemption stack
+    dag.pushPreemptingGoal({ sessionId: "sess_main", preemptedGoalSummary: "Refactor storage layer", reason: "Urgent production alert" });
+    expect(dag.peekPreemptedGoals("sess_main")).toHaveLength(1);
+    const popped = dag.popResumedGoal("sess_main");
+    expect(popped?.goalSummary).toBe("Refactor storage layer");
+    expect(dag.peekPreemptedGoals("sess_main")).toHaveLength(0);
+
+    // Multi-provider CognitionCore belief revision & consolidation
+    const host = new ExtensionCoreHost();
+    const externalStore = new Map<string, { memoryId: string; content: string; memoryTier: "episodic_trace" | "semantic_fact"; audienceScope: "only_owner"; createdAtMs: number; validityStatus: "active" | "refuted_invalidated"; basedOnMemoryIds?: string[] }>([
+      ["ext_ep_1", { memoryId: "ext_ep_1", content: "Deploy succeeded with canary=true", memoryTier: "episodic_trace", audienceScope: "only_owner", createdAtMs: 10_000, validityStatus: "active" }],
+      ["ext_derived_1", { memoryId: "ext_derived_1", content: "Canary is safe on cluster A", memoryTier: "semantic_fact", audienceScope: "only_owner", createdAtMs: 10_100, validityStatus: "active", basedOnMemoryIds: ["ext_ep_1"] }]
+    ]);
+
+    host.mountPackage({
+      manifest: {
+        manifest_version: "2.0.0",
+        extension_id: "ext.memory_plugin",
+        display_name: "External Memory",
+        version: "1.0.0",
+        author: "test",
+        carrier_kind: "native_code_plugin",
+        facets: [cognitionMemoryProviderFacet.id, cognitionConsolidationStrategyFacet.id],
+        permissions: {
+          read_blackboard_domains: ["D3_MEMORY_PROJECTION"],
+          propose_mutation_domains: ["D3_MEMORY_PROJECTION"],
+          max_audience_scope: "only_owner",
+          network_access: false
+        }
+      },
+      activate(scope) {
+        scope.contributeFacet(cognitionMemoryProviderFacet, {
+          priority: 10,
+          retrieve: () => [...externalStore.values()].filter((r) => r.validityStatus === "active"),
+          store: (rec) => {
+            externalStore.set(rec.memoryId, {
+              memoryId: rec.memoryId,
+              content: rec.content,
+              memoryTier: rec.memoryTier === "episodic_trace" ? "episodic_trace" : "semantic_fact",
+              audienceScope: "only_owner",
+              createdAtMs: rec.createdAtMs,
+              validityStatus: "active",
+              ...(rec.basedOnMemoryIds ? { basedOnMemoryIds: [...rec.basedOnMemoryIds] } : {})
+            });
+          },
+          revise: (input) => {
+            const invalidated: string[] = [];
+            const target = externalStore.get(input.targetMemoryId);
+            if (target) {
+              target.validityStatus = "refuted_invalidated";
+              invalidated.push(target.memoryId);
+              for (const rec of externalStore.values()) {
+                if (rec.basedOnMemoryIds?.includes(target.memoryId)) {
+                  rec.validityStatus = "refuted_invalidated";
+                  invalidated.push(rec.memoryId);
+                }
+              }
+            }
+            return { updatedTarget: Boolean(target), invalidatedMemoryIds: invalidated };
+          }
+        });
+        scope.contributeFacet(cognitionConsolidationStrategyFacet, {
+          consolidate: ({ episodes }) =>
+            episodes.length > 0
+              ? [{ content: "Always enable canary on deploy", supportingMemoryIds: episodes.map((e) => e.memoryId) }]
+              : []
+        });
+      }
+    });
+
+    const core = new CognitionCore({
+      clock,
+      host,
+      storage: {
+        getEventById: (id) => ({ event_id: id, redacted_at_ts_ms: null, principal_trust: "owner_verified" }),
+        saveTurnDecisionTrace: () => {}
+      }
+    });
+
+    const consolidated = await core.runConsolidationCycle();
+    expect(consolidated).toHaveLength(1);
+    expect(consolidated[0]?.content).toBe("Always enable canary on deploy");
+
+    // Start a task depending on ext_derived_1
+    core.taskWorker.startTask({
+      task_id: "task_canary_rollout",
+      goal: "Roll out canary to cluster A",
+      source_event_id: "evt_1",
+      principal: "owner_verified",
+      audience_scope: "only_owner",
+      capability_risk: "low_read_and_scoped_write",
+      based_on_memory_ids: ["ext_derived_1"],
+      steps: [{ step_title: "Rollout" }]
+    });
+
+    const revOutcome = core.reviseBelief({
+      target_memory_id: "ext_ep_1",
+      relation: "contradicts",
+      reason: "Canary failed healthcheck",
+      source_event_ids: ["evt_2"]
+    });
+    expect(revOutcome.accepted).toBe(true);
+    expect(revOutcome.invalidated_memory_ids).toEqual(expect.arrayContaining(["ext_ep_1", "ext_derived_1"]));
+    expect(revOutcome.paused_task_ids).toContain("task_canary_rollout");
   });
 });

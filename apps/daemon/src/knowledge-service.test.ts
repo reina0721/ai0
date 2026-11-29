@@ -10,9 +10,9 @@ import {
   CoordinatorStorageMutator,
   listKnowledgeCollections,
   readHostInfrastructureConfig,
-  readSoulProfileConfig,
+  readInstanceProfileConfig,
   writeHostInfrastructureConfig,
-  writeSoulProfileConfig
+  writeInstanceProfileConfig
 } from "@ai0/storage";
 import { createDefaultDaemonRuntime, createUnifiedDaemonHttpServer } from "./index.js";
 import {
@@ -29,7 +29,7 @@ afterEach(() => {
 function setup(allowDeterministicSandbox = false) {
   const root = mkdtempSync(join(tmpdir(), "ai0-rag-test-"));
   const runtime = createDefaultDaemonRuntime({
-    soulDir: join(root, "owner.soul"),
+    instanceDir: join(root, "owner.agent"),
     ownerMasterToken: "owner-test",
     allowDeterministicSandbox
   });
@@ -38,8 +38,8 @@ function setup(allowDeterministicSandbox = false) {
     rmSync(root, { recursive: true, force: true });
   });
   runtime.storage.sqlite.prepare("INSERT INTO knowledge_collections(id,name) VALUES('manual','手册')").run();
-  const cfg = readSoulProfileConfig(runtime.soulDir);
-  writeSoulProfileConfig(runtime.soulDir, {
+  const cfg = readInstanceProfileConfig(runtime.instanceDir);
+  writeInstanceProfileConfig(runtime.instanceDir, {
     ...cfg,
     routingRules: [],
     profiles: cfg.profiles.map((p) => ({
@@ -126,7 +126,7 @@ it("persists originals, atomically replaces revisions and searches beyond the fi
   await importKnowledge(rt, storage, "manual", "manual.pdf", bytes, "pdf", doc.id);
   expect((await query("Atlas Prism")).results[0]?.location).toBe("第 2 页");
   expect((await query("光轴")).results).toHaveLength(0);
-  const reopened = new CoordinatorStorageMutator(join(rt.soulDir, "state", "soul_core.sqlite"));
+  const reopened = new CoordinatorStorageMutator(join(rt.instanceDir, "state", "agent_core.sqlite"));
   try {
     expect(listKnowledgeCollections(reopened)[0]?.documents).toBe(1);
     const row = reopened.sqlite
@@ -175,7 +175,7 @@ it("preserves old chunk IDs and separates previous counts on an idempotent upgra
 
 it("reopens a V1 knowledge archive without reactivating retired chunks or resetting citation counts", () => {
   const dir = mkdtempSync(join(tmpdir(), "ai0-indexed-reopen-"));
-  const path = join(dir, "soul_core.sqlite");
+  const path = join(dir, "agent_core.sqlite");
   try {
     const previous = new CoordinatorStorageMutator(path);
     try {
@@ -253,8 +253,8 @@ it("uses bound HTTP models, checks evidence in both channel requests and counts 
       ...infra,
       providerSources: infra.providerSources.map((s) => ({ ...s, baseUrl: url }))
     });
-    const cfg = readSoulProfileConfig(rt.soulDir);
-    writeSoulProfileConfig(rt.soulDir, {
+    const cfg = readInstanceProfileConfig(rt.instanceDir);
+    writeInstanceProfileConfig(rt.instanceDir, {
       ...cfg,
       profiles: cfg.profiles.map(profile => ({
         ...profile, primaryChat: { providerId: "prov_ollama_local", modelId: "qwen2.5:7b-instruct" }
@@ -363,8 +363,8 @@ it("uses bound HTTP models, checks evidence in both channel requests and counts 
       daemon.closeAllConnections();
       await new Promise<void>((done) => daemon.close(() => done()));
     }
-    const latest = readSoulProfileConfig(rt.soulDir);
-    writeSoulProfileConfig(rt.soulDir, {
+    const latest = readInstanceProfileConfig(rt.instanceDir);
+    writeInstanceProfileConfig(rt.instanceDir, {
       ...latest,
       profiles: latest.profiles.map((p) => ({ ...p, knowledgeCollectionIds: [] }))
     });
@@ -403,7 +403,7 @@ it("keeps sandbox uploads, profile mounts and source inspection local to their t
   const created = await admin("POST", "", sandbox, { name: "沙盒文库" });
   expect(created.status).toBe(200);
   const id = (created.body as { id: string }).id;
-  const profile = readSoulProfileConfig(rt.soulDir).defaultProfileId;
+  const profile = readInstanceProfileConfig(rt.instanceDir).defaultProfileId;
   expect(
     (await admin("POST", "/" + id + "/mount", sandbox, { profileId: profile, mounted: true })).status
   ).toBe(200);
@@ -418,7 +418,7 @@ it("keeps sandbox uploads, profile mounts and source inspection local to their t
   expect((await admin("GET", "/" + id, "live")).status).toBe(404);
   expect((await admin("GET", "/" + id, "sandbox:unknown")).status).toBe(404);
   expect(
-    readSoulProfileConfig(rt.soulDir).profiles.find((p) => p.id === profile)?.knowledgeCollectionIds
+    readInstanceProfileConfig(rt.instanceDir).profiles.find((p) => p.id === profile)?.knowledgeCollectionIds
   ).not.toContain(id);
   const turn = await rt.handleChannelTurn({
     text: "滑翔机测试编号",

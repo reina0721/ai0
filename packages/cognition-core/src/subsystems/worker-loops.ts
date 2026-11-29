@@ -12,6 +12,7 @@ import type {
   AgentRound,
   AudienceScope,
   CapabilityRisk,
+  CognitionMemoryProvider,
   CognitionMemoryRecord,
   PrincipalTrust,
   TaintLevel
@@ -43,7 +44,7 @@ export interface RecalledMemoryItem {
     | "semantic_fact"
     | "relational_tacit"
     | "kb_crystallized_gist"
-    | "topic_taboo_seal";
+    | "restricted_policy_guard";
   epistemic_type:
     | "observed_firsthand"
     | "reported_hearsay"
@@ -137,7 +138,7 @@ export class AgencyTaskWorker {
     private readonly policy: CapabilityPolicyGate,
     private readonly clock: IVirtualClock,
     private readonly extensionHost?: ExtensionHostView,
-    private readonly completionImpulses: Readonly<Record<string, number>> = { instant_valence: 0.2, drive_curiosity: 0.1 }
+    private readonly completionImpulses: Readonly<Record<string, number>> = {}
   ) {}
 
   /**
@@ -277,6 +278,10 @@ export class AgencyTaskWorker {
         },
         onStep: (manifest) => {
           task.executed_side_effects_count = activeLedger.listByScope(scopeId).length;
+          if (manifest.contextProvenance && manifest.contextProvenance.memoryIds.length > 0) {
+            const mergedPremises = new Set([...(task.based_on_memory_ids ?? []), ...manifest.contextProvenance.memoryIds]);
+            task.based_on_memory_ids = [...mergedPremises];
+          }
           this.syncTaskStatusFromCoordinator(task.task_id);
           if (this.tasks.get(task.task_id)?.status !== "running") return;
           task.cursor = manifest.step + 1;
@@ -607,26 +612,31 @@ export class SleepConsolidationWorker {
    * below `minPremiseCount`, JTMS automatically invalidates the crystallized rule.
    */
   async runExperienceConsolidation(
-    memoryProvider: InMemoryCognitiveMemoryProvider,
+    memoryProvider: CognitionMemoryProvider & Partial<Pick<InMemoryCognitiveMemoryProvider, "listAll" | "getById">>,
     signal?: AbortSignal
   ): Promise<readonly CognitionMemoryRecord[]> {
     const host = this.extensionHost;
     if (!host) return [];
     const nowMs = this.clock.nowMs();
-    const activeEpisodes = memoryProvider
-      .listAll()
-      .filter(
-        (rec) =>
-          (rec.validityStatus ?? "active") === "active" &&
-          rec.memoryTier === "episodic_trace" &&
-          (rec.validFromMs === undefined || nowMs >= rec.validFromMs) &&
-          (rec.validUntilMs === undefined || nowMs < rec.validUntilMs)
-      );
+    const allRecords: readonly CognitionMemoryRecord[] =
+      typeof memoryProvider.listAll === "function"
+        ? memoryProvider.listAll()
+        : await memoryProvider.retrieve(
+            { query: "", audienceScope: "only_owner", limit: 500, nowMs },
+            signal
+          );
+    const recordsById = new Map(allRecords.map((rec) => [rec.memoryId, rec] as const));
+    const activeEpisodes = allRecords.filter(
+      (rec) =>
+        (rec.validityStatus ?? "active") === "active" &&
+        rec.memoryTier === "episodic_trace" &&
+        (rec.validFromMs === undefined || nowMs >= rec.validFromMs) &&
+        (rec.validUntilMs === undefined || nowMs < rec.validUntilMs)
+    );
     if (activeEpisodes.length === 0) return [];
 
     const existingSemanticFacts = new Set(
-      memoryProvider
-        .listAll()
+      allRecords
         .filter((rec) => (rec.validityStatus ?? "active") === "active" && rec.memoryTier === "semantic_fact")
         .map((rec) => `${rec.audienceScope}::${rec.content}`)
     );
@@ -651,7 +661,7 @@ export class SleepConsolidationWorker {
         if (existingSemanticFacts.has(dedupeKey)) continue;
 
         const supporting = candidate.supportingMemoryIds
-          .map((id) => memoryProvider.getById(id))
+          .map((id) => (typeof memoryProvider.getById === "function" ? memoryProvider.getById(id) : recordsById.get(id)))
           .filter((rec): rec is CognitionMemoryRecord => rec !== undefined && (rec.validityStatus ?? "active") === "active");
         if (supporting.length !== candidate.supportingMemoryIds.length) continue;
 
@@ -697,7 +707,10 @@ export class SleepConsolidationWorker {
           minPremiseCount: Math.max(1, candidate.minPremiseCount ?? candidate.supportingMemoryIds.length),
           ...(candidate.validUntilMs !== undefined ? { validUntilMs: candidate.validUntilMs } : {})
         };
-        memoryProvider.store(record);
+        if (typeof memoryProvider.store === "function") {
+          await memoryProvider.store(record, signal);
+        }
+        recordsById.set(record.memoryId, record);
         existingSemanticFacts.add(dedupeKey);
         crystallized.push(record);
       }

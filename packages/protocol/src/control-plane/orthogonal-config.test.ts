@@ -5,11 +5,11 @@ import {
   AgentSkillRecordSchema,
   HOSTED_CHAT_PROVIDER_TEMPLATES,
   HostInfrastructureConfigSchema,
+  InstanceProfileAndCapabilitiesConfigSchema,
   McpServerConfigSchema,
   ModelInstanceSchema,
   ProviderInstanceSchema,
   ProviderSourceSchema,
-  SoulProfileAndCapabilitiesConfigSchema,
   exportProtocolSchemaCatalog
 } from "./index.js";
 import { PluginConfigFieldSchema } from "../plugin-manifests/index.js";
@@ -79,7 +79,7 @@ describe("orthogonal control-plane config schemas", () => {
       id: "skill_review",
       slug: "daily-review",
       displayName: "每日复盘",
-      source: "soul_user",
+      source: "instance_user",
       filePath: "/tmp/SKILL.md",
       bodyMarkdown: "# Daily Review"
     });
@@ -137,11 +137,11 @@ describe("orthogonal control-plane config schemas", () => {
     expect(infra.platforms).toHaveLength(1);
 
     const savedWithoutLayoutPreferences = HostInfrastructureConfigSchema.parse({
-      systemSettings: { appearance: "dark", soulTheme: "astral-blue" }
+      systemSettings: { appearance: "dark", accentTheme: "astral-blue" }
     });
     expect(savedWithoutLayoutPreferences.systemSettings).toMatchObject({
       appearance: "dark",
-      soulTheme: "astral-blue",
+      accentTheme: "astral-blue",
       navRailMode: "expanded",
       inspectorView: "trace"
     });
@@ -154,7 +154,7 @@ describe("orthogonal control-plane config schemas", () => {
     expect(profile.conversationGate.debounceMs).toBe(1200);
     expect(profile.conversationGate.neverBroadcastAll).toBe(true);
 
-    const soulCfg = SoulProfileAndCapabilitiesConfigSchema.parse({
+    const instanceCfg = InstanceProfileAndCapabilitiesConfigSchema.parse({
       defaultProfileId: "profile_default",
       profiles: [profile],
       routingRules: [
@@ -175,8 +175,8 @@ describe("orthogonal control-plane config schemas", () => {
         }
       }
     });
-    expect(soulCfg.capabilities.knowledge.embeddingBinding?.modelId).toBe("bge-m3");
-    expect(soulCfg.capabilities.multimodal.ttsBinding?.providerId).toBe("prov_tts");
+    expect(instanceCfg.capabilities.knowledge.embeddingBinding?.modelId).toBe("bge-m3");
+    expect(instanceCfg.capabilities.multimodal.ttsBinding?.providerId).toBe("prov_tts");
     expect(exportProtocolSchemaCatalog().control_plane.HostInfrastructureConfigSchema.name).toBe(
       "HostInfrastructureConfigSchema"
     );

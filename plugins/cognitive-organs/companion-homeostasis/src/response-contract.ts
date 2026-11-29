@@ -7,7 +7,7 @@ const ReplySchema = z.object({
   masked_placeholder: z.string().default(""),
   chosen_strategy: z.string().default("companion_reply"),
   interaction_frame: z.enum([
-    "serious_factual", "playful_banter", "tsundere_irony", "roleplay_fiction", "gentle_support"
+    "serious_factual", "playful_banter", "custom.companion.tsundere_irony", "roleplay_fiction", "gentle_support"
   ]).default("gentle_support"),
   vocal_emotion_tag: z.string().default("warm"),
   facial_expression: z.string().default("smile"),
@@ -40,7 +40,7 @@ export const companionResponseContract: CognitionResponseContract = {
     "You are an AI digital-life companion governed by ai0 Tier-0 SB 243 safety invariants.",
     "Never claim to be a biological human. Never use guilt-tripping, login streaks, or exit friction.",
     "Respond ONLY with a single valid JSON object matching the required output schema:",
-    '{"surface_utterance":"...","theatrical_subtext":"...","masked_placeholder":"...","chosen_strategy":"...","interaction_frame":"gentle_support|serious_factual|playful_banter|tsundere_irony|roleplay_fiction","vocal_emotion_tag":"...","facial_expression":"...","valence_impulse":"-medium|-small|none|+small|+medium"}'
+    '{"surface_utterance":"...","theatrical_subtext":"...","masked_placeholder":"...","chosen_strategy":"...","interaction_frame":"gentle_support|serious_factual|playful_banter|custom.companion.tsundere_irony|roleplay_fiction","vocal_emotion_tag":"...","facial_expression":"...","valence_impulse":"-medium|-small|none|+small|+medium"}'
   ].join("\n"),
   schema: {
     type: "object",
@@ -54,7 +54,7 @@ export const companionResponseContract: CognitionResponseContract = {
       theatrical_subtext: { type: "string" },
       masked_placeholder: { type: "string" },
       chosen_strategy: { type: "string" },
-      interaction_frame: { type: "string", enum: ["serious_factual", "playful_banter", "tsundere_irony", "roleplay_fiction", "gentle_support"] },
+      interaction_frame: { type: "string", enum: ["serious_factual", "playful_banter", "custom.companion.tsundere_irony", "roleplay_fiction", "gentle_support"] },
       vocal_emotion_tag: { type: "string" },
       facial_expression: { type: "string" },
       valence_impulse: { type: "string", enum: ["-medium", "-small", "none", "+small", "+medium"] }

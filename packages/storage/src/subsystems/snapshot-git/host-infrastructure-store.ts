@@ -19,9 +19,9 @@ import {
   type ProviderCapabilityKind,
   type ProviderHealth,
   type ProviderInstance,
+  type InstanceProfileAndCapabilitiesConfig,
   type ProviderSource,
-  type ProviderVendorTemplate,
-  type SoulProfileAndCapabilitiesConfig
+  type ProviderVendorTemplate
 } from "@ai0/protocol";
 
 export type { ProviderVendorTemplate } from "@ai0/protocol";
@@ -222,8 +222,8 @@ export const PLATFORM_ADAPTER_TEMPLATES: readonly PlatformAdapterTemplate[] = Ob
   }
 ]);
 
-export function resolveHostInfrastructureDir(soulDirPath: string): string {
-  return join(dirname(resolve(soulDirPath)), "host");
+export function resolveHostInfrastructureDir(instanceDirPath: string): string {
+  return join(dirname(resolve(instanceDirPath)), "host");
 }
 
 export function getHostInfrastructureFilePath(hostDirPath: string): string {
@@ -656,10 +656,10 @@ export function createDefaultHostInfrastructureConfig(): HostInfrastructureConfi
       auth2faEnabled: false,
       proxyUrl: "",
       codeSandboxEnabled: true,
-      sb243BreakMinutes: 180,
-      crisisHotlineRegion: "CN-4001619995 / US-988",
+      breakReminderMinutes: 180,
+      safetyContactInfo: "",
       appearance: "light",
-      soulTheme: "sakura-pink"
+      accentTheme: "astral-blue"
     }
   });
 }
@@ -960,7 +960,7 @@ export function writeHostInfrastructureConfig(
 }
 
 export interface ProviderReferenceUsage {
-  readonly scope: "profile_primary" | "profile_brain_override" | "capability_knowledge" | "capability_multimodal";
+  readonly scope: "profile_primary" | "profile_compute_override" | "capability_knowledge" | "capability_multimodal";
   readonly targetId: string;
   readonly targetLabel: string;
 }
@@ -990,12 +990,12 @@ function bindingMatchesProviderOrModel(
  */
 export function findProviderReferences(
   providerId: string,
-  soulConfig: SoulProfileAndCapabilitiesConfig,
+  instanceConfig: InstanceProfileAndCapabilitiesConfig,
   modelId?: string,
   modelInstanceId?: string
 ): ProviderReferenceUsage[] {
   const usages: ProviderReferenceUsage[] = [];
-  for (const profile of soulConfig.profiles) {
+  for (const profile of instanceConfig.profiles) {
     if (bindingMatchesProviderOrModel(profile.primaryChat, providerId, modelId, modelInstanceId)) {
       usages.push({
         scope: "profile_primary",
@@ -1003,45 +1003,45 @@ export function findProviderReferences(
         targetLabel: `配置「${profile.name}」主力对话`
       });
     }
-    const overrideLabels: ReadonlyArray<[keyof typeof profile.brainRegionOverrides, string]> = [
+    const overrideLabels: ReadonlyArray<[keyof typeof profile.computeRegionOverrides, string]> = [
       ["fallbackChat", "备用降级"],
       ["W2_agency_planner", "W2 规划"],
-      ["W3_sleep_curiosity", "W3 睡眠"],
+      ["W3_background_consolidation", "W3 后台整理"],
       ["W4_multimodal", "W4 多模态"],
-      ["L0_crisis_classifier", "L0 守卫"]
+      ["L0_policy_guard", "L0 策略守卫"]
     ];
     for (const [slot, slotLabel] of overrideLabels) {
-      if (bindingMatchesProviderOrModel(profile.brainRegionOverrides[slot], providerId, modelId, modelInstanceId)) {
+      if (bindingMatchesProviderOrModel(profile.computeRegionOverrides[slot], providerId, modelId, modelInstanceId)) {
         usages.push({
-          scope: "profile_brain_override",
+          scope: "profile_compute_override",
           targetId: profile.id,
           targetLabel: `配置「${profile.name}」${slotLabel}`
         });
       }
     }
   }
-  if (bindingMatchesProviderOrModel(soulConfig.capabilities.knowledge.embeddingBinding, providerId, modelId, modelInstanceId)) {
+  if (bindingMatchesProviderOrModel(instanceConfig.capabilities.knowledge.embeddingBinding, providerId, modelId, modelInstanceId)) {
     usages.push({
       scope: "capability_knowledge",
       targetId: "knowledge.embedding",
       targetLabel: "知识库 Embedding"
     });
   }
-  if (bindingMatchesProviderOrModel(soulConfig.capabilities.knowledge.rerankBinding, providerId, modelId, modelInstanceId)) {
+  if (bindingMatchesProviderOrModel(instanceConfig.capabilities.knowledge.rerankBinding, providerId, modelId, modelInstanceId)) {
     usages.push({
       scope: "capability_knowledge",
       targetId: "knowledge.rerank",
       targetLabel: "知识库 Rerank"
     });
   }
-  if (bindingMatchesProviderOrModel(soulConfig.capabilities.multimodal.ttsBinding, providerId, modelId, modelInstanceId)) {
+  if (bindingMatchesProviderOrModel(instanceConfig.capabilities.multimodal.ttsBinding, providerId, modelId, modelInstanceId)) {
     usages.push({
       scope: "capability_multimodal",
       targetId: "multimodal.tts",
       targetLabel: "语音合成 TTS"
     });
   }
-  if (bindingMatchesProviderOrModel(soulConfig.capabilities.multimodal.sttBinding, providerId, modelId, modelInstanceId)) {
+  if (bindingMatchesProviderOrModel(instanceConfig.capabilities.multimodal.sttBinding, providerId, modelId, modelInstanceId)) {
     usages.push({
       scope: "capability_multimodal",
       targetId: "multimodal.stt",

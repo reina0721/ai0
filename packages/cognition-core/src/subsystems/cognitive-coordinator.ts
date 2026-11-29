@@ -108,7 +108,7 @@ export interface TelemetryFrame {
   accepted: boolean;
   track:
     | "track1_protocol_frames"
-    | "track2_mvcc_homeostasis"
+    | "track2_mvcc_continuous_state"
     | "track3_firewall_pragmatics"
     | "track4_sql_audience_guard";
   detail: string;
@@ -1376,7 +1376,7 @@ export class AuthoritativeStateCoordinator {
     ];
     const tracks = [
       "track1_protocol_frames",
-      "track2_mvcc_homeostasis",
+      "track2_mvcc_continuous_state",
       "track3_firewall_pragmatics",
       "track4_sql_audience_guard"
     ] as const;

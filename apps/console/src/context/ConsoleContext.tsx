@@ -8,7 +8,7 @@ import {
   subscribeTelemetryStream, type ConsoleMode
 } from "../api/client.js";
 import type { ContextInspectorMode, NavRailMode } from "../design-system/shell/index.js";
-import type { ConsoleSoulTheme } from "../design-system/tokens/index.js";
+import type { ConsoleAccentTheme } from "../design-system/tokens/index.js";
 import type { ConsoleLiveSnapshot } from "../live-snapshot.js";
 import { useConsolePreferences, type ConsolePreferences } from "./console-preferences.js";
 
@@ -28,7 +28,7 @@ export interface ConsoleContextValue {
   ownerToken: string;
   mode: ConsoleMode;
   targetInstance: TargetInstance;
-  soulTheme: ConsoleSoulTheme;
+  accentTheme: ConsoleAccentTheme;
   appearance: ConsoleAppearance;
   navRailMode: NavRailMode;
   canEditPreferences: boolean;
@@ -46,7 +46,7 @@ export interface ConsoleContextValue {
   } | null;
   registerDirtyEditor: (id: string, editor: DirtyEditor) => () => void;
   setMode: (mode: ConsoleMode) => void;
-  setSoulTheme: (theme: ConsoleSoulTheme) => Promise<void>;
+  setAccentTheme: (theme: ConsoleAccentTheme) => Promise<void>;
   setAppearance: (appearance: ConsoleAppearance) => Promise<void>;
   toggleAppearance: () => Promise<void>;
   setNavRailMode: (mode: NavRailMode) => Promise<void>;
@@ -71,10 +71,10 @@ export interface ConsoleContextValue {
 }
 
 const ConsoleContext = createContext<ConsoleContextValue | null>(null);
-const RETIRED_PREFERENCE_PARAMS = ["theme", "soulTheme", "appearance", "rail", "navRailMode", "inspector", "inspectorMode"];
+const RETIRED_PREFERENCE_PARAMS = ["theme", "accentTheme", "soulTheme", "appearance", "rail", "navRailMode", "inspector", "inspectorMode"];
 const LIVE_STUDIO_WRITES = new Set([
-  "config", "plugin-enabled", "co-work-task", "growth-proposal", "sleep-run", "rag-ingest", "instances",
-  "onboarding", "host-claim", "cards", "souls/awaken", "souls/select"
+  "config", "plugin-enabled", "co-work-task", "growth-proposal", "consolidation-run", "rag-ingest", "instances",
+  "onboarding", "host-claim", "blueprints", "cards", "instances/instantiate", "instances/select"
 ]);
 
 export interface ConsoleProviderProps {
@@ -82,7 +82,7 @@ export interface ConsoleProviderProps {
   initialSnapshot?: ConsoleLiveSnapshot;
   initialOwnerToken?: string;
   initialMode?: ConsoleMode;
-  initialTheme?: ConsoleSoulTheme;
+  initialTheme?: ConsoleAccentTheme;
   initialAppearance?: ConsoleAppearance;
   initialNavRailMode?: NavRailMode;
   initialInspectorMode?: ContextInspectorMode;
@@ -169,7 +169,7 @@ export function ConsoleProvider(props: ConsoleProviderProps) {
   const { preferences, saving: preferencesSaving, beginRead, save: savePreferences } = useConsolePreferences(
     props.initialSnapshot, ownerToken, canEditPreferences, showToast
   );
-  const soulTheme = props.initialTheme ?? preferences.soulTheme;
+  const accentTheme = props.initialTheme ?? preferences.accentTheme;
   const appearance = props.initialAppearance ?? preferences.appearance;
   const navRailMode = props.initialNavRailMode ?? preferences.navRailMode;
   const inspectorView = props.initialInspectorMode && props.initialInspectorMode !== "mini"
@@ -220,7 +220,7 @@ export function ConsoleProvider(props: ConsoleProviderProps) {
         if (controller.signal.aborted) return;
         acceptPreferences(result.snapshot);
         setOwnerToken(result.ownerToken);
-        if (mode === "live" && result.snapshot.hasAwakenedSoul === false) setOnboardingOpen(true);
+        if (mode === "live" && result.snapshot.hasActiveInstance === false) setOnboardingOpen(true);
         setCache(prev => ({ ...prev, [mode]: { snapshot: result.snapshot, ready: true, error: null } }));
       } catch (failure) {
         if (controller.signal.aborted) return;
@@ -322,7 +322,7 @@ export function ConsoleProvider(props: ConsoleProviderProps) {
   const postProtocol = useCallback(<T,>(path: string, payload?: Record<string, unknown>) =>
     postJson<T>(path.startsWith("/protocol/") ? path : "/protocol/" + path.replace(/^\//, ""), payload, ownerToken), [ownerToken]);
 
-  const setSoulTheme = useCallback((next: ConsoleSoulTheme) => savePreferences({ soulTheme: next }), [savePreferences]);
+  const setAccentTheme = useCallback((next: ConsoleAccentTheme) => savePreferences({ accentTheme: next }), [savePreferences]);
   const setAppearance = useCallback((next: ConsoleAppearance) => savePreferences({ appearance: next }), [savePreferences]);
   const setNavRailMode = useCallback((next: NavRailMode) => savePreferences({ navRailMode: next }), [savePreferences]);
   const setInspectorView = useCallback((next: ConsolePreferences["inspectorView"]) =>
@@ -339,10 +339,10 @@ export function ConsoleProvider(props: ConsoleProviderProps) {
   const navigateConsole = useCallback((path: string) => void navigate(getConsoleHref(path)), [getConsoleHref, navigate]);
 
   const value: ConsoleContextValue = {
-    snapshot, loading, error, ownerToken, mode, targetInstance, soulTheme, appearance, navRailMode, canEditPreferences,
+    snapshot, loading, error, ownerToken, mode, targetInstance, accentTheme, appearance, navRailMode, canEditPreferences,
     preferencesSaving, inspectorView, inspectorMode,
     approvalsOpen, onboardingOpen, paletteOpen, toastMessage, dirtyNavigation, registerDirtyEditor, setMode,
-    setSoulTheme, setAppearance, toggleAppearance, setNavRailMode, setInspectorView, closeInspector, toggleInspector, setApprovalsOpen,
+    setAccentTheme, setAppearance, toggleAppearance, setNavRailMode, setInspectorView, closeInspector, toggleInspector, setApprovalsOpen,
     setOnboardingOpen, setPaletteOpen, showToast, getConsoleHref, navigateConsole, retryBootstrap, refreshSnapshot,
     postStudio, getAdmin, postAdmin, patchAdmin, putAdmin, deleteAdmin, postProtocol
   };

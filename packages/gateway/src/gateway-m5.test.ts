@@ -6,6 +6,9 @@ import { expressionMediaTranscoderFacet } from "@ai0/expression-core";
 import { computeSpokenCharOffsetFromAudioMs, ExtMediaSidebandV1Schema } from "@ai0/protocol";
 import {
   CHANNEL_PROTOCOL_PATH,
+  createInMemoryDuplexTransportPair,
+  DUPLEX_PEER_WS_PATH,
+  DuplexPeerBus,
   PrivilegedAdminServer,
   ChannelProtocolGateway,
   issueScopedCapabilityToken,
@@ -383,5 +386,168 @@ describe("Milestone M5 Quality Audit: Dual-Plane Gateway (Channel A Channel Prot
     expect(out.state).toBe("COMMITTED");
     expect(out.committed?.text).toBe("CO2=615ppm");
     expect(out.envelope.frame?.provenance.dynamicContractId).toBe("perception_event:env.air_quality@1");
+  });
+
+  it("supports full-duplex /protocol/v0/ws peer Kits, dynamic contract announcement, server push, and plugin admin routes", async () => {
+    expect(DUPLEX_PEER_WS_PATH).toBe("/protocol/v0/ws");
+    const clock = new VirtualClock({ targetInstance: "sandbox:duplex", initialVirtualTsMs: 5_000 });
+    const extensionHost = new ExtensionCoreHost();
+    const gateway = new ChannelProtocolGateway({ extensionHost, clock, debounceWindowMs: 0 });
+    const secret = "duplex-secret";
+    const committedTexts: string[] = [];
+
+    const bus = new DuplexPeerBus({
+      gateway,
+      secretKey: secret,
+      extensionHost,
+      clock,
+      onCommittedPerception: (_peer, batch) => {
+        committedTexts.push(batch.text);
+      }
+    });
+
+    const pair = createInMemoryDuplexTransportPair();
+    const serverHandle = bus.connectTransport(pair.server);
+
+    const peerInbox: unknown[] = [];
+    pair.client.onMessage((raw) => {
+      const msg = JSON.parse(raw) as Record<string, unknown>;
+      if (msg.method === "ai0.kit_invoke" && msg.id !== undefined) {
+        const params = msg.params as { kit_id: string; input: { path: string } };
+        pair.client.send(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: msg.id,
+            result: { kit: params.kit_id, lines: 42, path: params.input.path }
+          })
+        );
+        return;
+      }
+      peerInbox.push(msg);
+    });
+
+    const sendClientRpc = (id: number, method: string, params: unknown) =>
+      new Promise<Record<string, unknown>>((resolve, reject) => {
+        const off = pair.client.onMessage((raw) => {
+          const msg = JSON.parse(raw) as Record<string, unknown>;
+          if (msg.id === id) {
+            off();
+            if (msg.error) reject(new Error(JSON.stringify(msg.error)));
+            else resolve(msg.result as Record<string, unknown>);
+          }
+        });
+        pair.client.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+      });
+
+    const token = issueScopedCapabilityToken(
+      {
+        channel_id: "peer.vscode.sidecar",
+        instance_id: "agent.architect",
+        principal_id: "owner:local",
+        max_audience_privacy_ceiling: "only_owner",
+        allowed_modalities: ["text"],
+        expires_at_ts_ms: 90_000,
+        target: "sandbox"
+      },
+      secret
+    );
+
+    const ack = await sendClientRpc(1, "ai0.handshake", {
+      protocol_version: "0.1.0",
+      channel_id: "peer.vscode.sidecar",
+      channel_kind: "hardware_iot",
+      display_name: "VSCode Sidecar",
+      venue_type: "private_1on1",
+      auth_token: token,
+      current_audience: { scope: "only_owner", member_count: 1 },
+      latency_budget_ms: 100,
+      capabilities: { sensors: ["text"], supported_extensions: [], actuators: [] }
+    });
+    expect(ack.session_id).toBeTruthy();
+
+    // Announce dynamic contract from remote peer
+    await sendClientRpc(2, "ai0.contract_announce", {
+      kind: "perception_event",
+      namespace: "ide",
+      name: "diagnostics_changed",
+      version: 1,
+      json_schema: { type: "object", required: ["errors"] }
+    });
+    expect(extensionHost.getDynamicContract("perception_event", "ide", "diagnostics_changed", 1)).toBeDefined();
+
+    // Register remote Kit and invoke it from local ExtensionCoreHost
+    await sendClientRpc(3, "ai0.kit_register", {
+      kit_id: "ide.count_lines",
+      kind: "tool_provider",
+      version: 1,
+      input_json_schema: { type: "object", required: ["path"] },
+      output_json_schema: { type: "object", required: ["lines"] }
+    });
+    expect(extensionHost.listKits().map((k) => k.kitId)).toContain("ide.count_lines");
+
+    const kitResult = await extensionHost.invokeKit<{ path: string }, { lines: number }>("ide.count_lines", 1, {
+      path: "src/index.ts"
+    });
+    expect(kitResult).toMatchObject({ lines: 42, path: "src/index.ts" });
+
+    // Send perception over duplex bus
+    await sendClientRpc(4, "ai0.perception", {
+      event_id: "evt_peer_1",
+      timestamp: "2026-01-01T00:00:05.000Z",
+      lifecycle: "commit",
+      actor: { platform_uid: "owner", display_name: "Owner" },
+      modality: "text",
+      summary_text: "Check diagnostics",
+      confidence: 1,
+      persistence_hint: "permanent",
+      extensions: {}
+    });
+    expect(committedTexts).toEqual(["Check diagnostics"]);
+
+    // Server pushes expression & stream event to peer
+    await bus.sendExpressionToChannel("peer.vscode.sidecar", {
+      intent_id: "int_push_1",
+      correlation_event_id: "evt_peer_1",
+      chunk_seq: 0,
+      is_final: true,
+      action_type: "speak",
+      fallback_text: "Diagnostics look clean.",
+      extensions: {}
+    });
+    bus.broadcastStreamEvent("peer.vscode.sidecar", { kind: "turn_finish", runId: "run_1" });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(peerInbox.some((m) => (m as { method?: string }).method === "ai0.expression")).toBe(true);
+    expect(peerInbox.some((m) => (m as { type?: string }).type === "ai0.stream_event")).toBe(true);
+
+    // Disconnect peer -> remote Kit & live contract automatically withdrawn, archived schema retained
+    serverHandle.disconnect();
+    expect(extensionHost.listKits()).toHaveLength(0);
+    expect(extensionHost.getDynamicContract("perception_event", "ide", "diagnostics_changed", 1)).toBeUndefined();
+    expect(
+      extensionHost.getDynamicContract("perception_event", "ide", "diagnostics_changed", 1, { includeArchived: true })
+        ?.lifecycleStatus
+    ).toBe("dormant_archived");
+
+    // Verify dynamic plugin admin route registration
+    const admin = new PrivilegedAdminServer({ ownerToken: "tok_admin", clock });
+    const disposeRoute = admin.registerPluginAdminRoute({
+      pluginId: "companion.homeostasis",
+      methods: ["GET"],
+      subPath: "metrics",
+      handler: () => ({ activeAxes: 2 })
+    });
+    const okRes = await admin.handleRequest({
+      method: "GET",
+      path: "/api/admin/v1/plugins/companion.homeostasis/metrics",
+      headers: { authorization: "Bearer tok_admin" }
+    });
+    expect(okRes).toEqual({ status: 200, body: { activeAxes: 2 } });
+    disposeRoute();
+    const goneRes = await admin.handleRequest({
+      method: "GET",
+      path: "/api/admin/v1/plugins/companion.homeostasis/metrics",
+      headers: { authorization: "Bearer tok_admin" }
+    });
+    expect(goneRes.status).toBe(404);
   });
 });

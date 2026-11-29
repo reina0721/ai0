@@ -47,7 +47,7 @@ export interface ConfigProfilesPageProps {
 
 interface RuntimeRoute {
   region: string;
-  route: { selected_model_id: string; fallback_model_id: string; drowsy_downgraded: boolean };
+  route: { selected_model_id: string; fallback_model_id: string; throttled_downgraded: boolean };
 }
 
 const ROLE_OPTIONS: ReadonlyArray<{ value: RoleArchetype; label: string }> = [
@@ -129,7 +129,7 @@ function ModelBindingPicker(props: {
 
 function ProfilesEditor(props: { snapshot?: ConsoleLiveSnapshot }): ReactElement {
   const ctx = useConsole();
-  const soulProfiles = props.snapshot?.soulProfiles;
+  const instanceProfiles = props.snapshot?.instanceProfiles;
   const infrastructure = props.snapshot?.infrastructure;
   const primaryCapabilities = new Map(infrastructure?.providerSources.map((source) => [source.id, source.supportedCapabilities[0]]));
   const populatedProviders = new Set(infrastructure?.modelInstances.map((model) => (
@@ -143,8 +143,8 @@ function ProfilesEditor(props: { snapshot?: ConsoleLiveSnapshot }): ReactElement
   const runtimeRoutes = useAdminResource<{ regions: RuntimeRoute[] }>("models/routing");
 
   const draft = useWorkspaceDraft({
-    defaultProfileId: soulProfiles?.defaultProfileId ?? "",
-    profiles: soulProfiles?.profiles ?? []
+    defaultProfileId: instanceProfiles?.defaultProfileId ?? "",
+    profiles: instanceProfiles?.profiles ?? []
   });
   const [selectedId, setSelectedId] = useState("");
   const activeProfile =
@@ -188,11 +188,11 @@ function ProfilesEditor(props: { snapshot?: ConsoleLiveSnapshot }): ReactElement
         providerId: firstEnabledChat.id,
         modelId
       },
-      brainRegionOverrides: {},
-      metabolicPolicy: {
+      computeRegionOverrides: {},
+      computeBudgetPolicy: {
         dailyTokenBudget: 300000,
         usedTokensToday: 0,
-        sleepyThresholdPct: 25,
+        throttleThresholdPct: 25,
         emergencyReservePct: 5,
         autoDowngradeEnabled: true
       },
@@ -230,7 +230,7 @@ function ProfilesEditor(props: { snapshot?: ConsoleLiveSnapshot }): ReactElement
     setSelectedId(remaining[0]!.id);
   };
 
-  const meta = activeProfile?.metabolicPolicy;
+  const meta = activeProfile?.computeBudgetPolicy;
   const remainPct = meta
     ? Math.max(0, 100 - Math.round((meta.usedTokensToday / Math.max(1, meta.dailyTokenBudget)) * 100))
     : undefined;
@@ -337,64 +337,64 @@ function ProfilesEditor(props: { snapshot?: ConsoleLiveSnapshot }): ReactElement
 
             <details className="ai0-workspace-inset">
               <summary style={{ cursor: "pointer", fontWeight: 620, fontSize: 12.5 }}>
-                高级：分脑区异构路由（W2 规划 / W3 睡眠 / W4 多模态 / L0 守卫）与算力代谢预算（可选）
+                高级：分工作区异构路由（W2 规划 / W3 整理 / W4 多模态 / L0 策略守卫）与算力 QoS 预算（可选）
               </summary>
               <div className="ai0-workspace-stack" style={{ marginTop: 10 }}>
-                <small>未单独指定的脑区将自动继承上方「主力对话」模型。</small>
+                <small>未单独指定的区域将自动继承上方「主力对话」模型。</small>
                 <ModelBindingPicker
-                  label="低算力降级备用"
+                  label="低余量降级备用"
                   providers={chatProviders}
-                  value={activeProfile.brainRegionOverrides.fallbackChat}
+                  value={activeProfile.computeRegionOverrides.fallbackChat}
                   allowInherit
                   disabled={!form.canWrite}
                   onChange={(fallbackChat) =>
-                    updateActive({ brainRegionOverrides: { ...activeProfile.brainRegionOverrides, fallbackChat } })
+                    updateActive({ computeRegionOverrides: { ...activeProfile.computeRegionOverrides, fallbackChat } })
                   }
                 />
                 <ModelBindingPicker
                   label="W2 多步任务规划"
                   providers={chatProviders}
-                  value={activeProfile.brainRegionOverrides.W2_agency_planner}
+                  value={activeProfile.computeRegionOverrides.W2_agency_planner}
                   allowInherit
                   disabled={!form.canWrite}
                   onChange={(W2_agency_planner) =>
-                    updateActive({ brainRegionOverrides: { ...activeProfile.brainRegionOverrides, W2_agency_planner } })
+                    updateActive({ computeRegionOverrides: { ...activeProfile.computeRegionOverrides, W2_agency_planner } })
                   }
                 />
                 <ModelBindingPicker
-                  label="W3 后台睡眠整理"
+                  label="W3 后台记忆整理"
                   providers={chatProviders}
-                  value={activeProfile.brainRegionOverrides.W3_sleep_curiosity}
+                  value={activeProfile.computeRegionOverrides.W3_background_consolidation}
                   allowInherit
                   disabled={!form.canWrite}
-                  onChange={(W3_sleep_curiosity) =>
-                    updateActive({ brainRegionOverrides: { ...activeProfile.brainRegionOverrides, W3_sleep_curiosity } })
+                  onChange={(W3_background_consolidation) =>
+                    updateActive({ computeRegionOverrides: { ...activeProfile.computeRegionOverrides, W3_background_consolidation } })
                   }
                 />
                 <ModelBindingPicker
                   label="W4 多模态理解"
                   providers={chatProviders}
-                  value={activeProfile.brainRegionOverrides.W4_multimodal}
+                  value={activeProfile.computeRegionOverrides.W4_multimodal}
                   allowInherit
                   disabled={!form.canWrite}
                   onChange={(W4_multimodal) =>
-                    updateActive({ brainRegionOverrides: { ...activeProfile.brainRegionOverrides, W4_multimodal } })
+                    updateActive({ computeRegionOverrides: { ...activeProfile.computeRegionOverrides, W4_multimodal } })
                   }
                 />
                 <ModelBindingPicker
-                  label="L0 安全危机守卫"
+                  label="L0 策略守卫"
                   providers={guardProviders}
-                  value={activeProfile.brainRegionOverrides.L0_crisis_classifier}
+                  value={activeProfile.computeRegionOverrides.L0_policy_guard}
                   allowInherit
                   disabled={!form.canWrite}
-                  onChange={(L0_crisis_classifier) =>
-                    updateActive({ brainRegionOverrides: { ...activeProfile.brainRegionOverrides, L0_crisis_classifier } })
+                  onChange={(L0_policy_guard) =>
+                    updateActive({ computeRegionOverrides: { ...activeProfile.computeRegionOverrides, L0_policy_guard } })
                   }
                 />
 
                 <WorkspaceItem>
                   <WorkspaceRow>
-                    <strong>每日 Token 算力代谢预算</strong>
+                    <strong>每日 Token 算力 QoS 预算</strong>
                     <strong>{remainPct === undefined ? "—" : `余量 ${remainPct}%`}</strong>
                   </WorkspaceRow>
                   {remainPct !== undefined ? (
@@ -406,27 +406,27 @@ function ProfilesEditor(props: { snapshot?: ConsoleLiveSnapshot }): ReactElement
                       <CompactInput
                         type="number"
                         step={10000}
-                        value={activeProfile.metabolicPolicy.dailyTokenBudget}
+                        value={activeProfile.computeBudgetPolicy.dailyTokenBudget}
                         disabled={!form.canWrite}
                         onInput={(v) =>
                           updateActive({
-                            metabolicPolicy: { ...activeProfile.metabolicPolicy, dailyTokenBudget: Math.max(10000, Number(v) || 300000) }
+                            computeBudgetPolicy: { ...activeProfile.computeBudgetPolicy, dailyTokenBudget: Math.max(10000, Number(v) || 300000) }
                           })
                         }
                       />
                     </WorkspaceField>
                     <WorkspaceField>
-                      <label>犯困降级阈值 (%)</label>
+                      <label>QoS 降级阈值 (%)</label>
                       <CompactInput
                         type="number"
                         min={5}
                         max={50}
                         unit="%"
-                        value={activeProfile.metabolicPolicy.sleepyThresholdPct}
+                        value={activeProfile.computeBudgetPolicy.throttleThresholdPct}
                         disabled={!form.canWrite}
                         onInput={(v) =>
                           updateActive({
-                            metabolicPolicy: { ...activeProfile.metabolicPolicy, sleepyThresholdPct: Math.max(5, Math.min(50, Number(v) || 25)) }
+                            computeBudgetPolicy: { ...activeProfile.computeBudgetPolicy, throttleThresholdPct: Math.max(5, Math.min(50, Number(v) || 25)) }
                           })
                         }
                       />
@@ -434,10 +434,10 @@ function ProfilesEditor(props: { snapshot?: ConsoleLiveSnapshot }): ReactElement
                     <div style={{ alignSelf: "end" }}>
                       <JellySwitch
                         label="低余量自动降级"
-                        checked={activeProfile.metabolicPolicy.autoDowngradeEnabled}
+                        checked={activeProfile.computeBudgetPolicy.autoDowngradeEnabled}
                         disabled={!form.canWrite}
                         onChange={(autoDowngradeEnabled) =>
-                          updateActive({ metabolicPolicy: { ...activeProfile.metabolicPolicy, autoDowngradeEnabled } })
+                          updateActive({ computeBudgetPolicy: { ...activeProfile.computeBudgetPolicy, autoDowngradeEnabled } })
                         }
                       />
                     </div>
@@ -446,13 +446,13 @@ function ProfilesEditor(props: { snapshot?: ConsoleLiveSnapshot }): ReactElement
 
                 <WorkspaceItem>
                   <WorkspaceRow>
-                    <strong>内核当前生效脑区路由</strong>
+                    <strong>内核当前生效路由</strong>
                     <RippleButton size="sm" variant="ghost" onClick={runtimeRoutes.refresh}>刷新</RippleButton>
                   </WorkspaceRow>
                   {runtimeRoutes.data?.regions.length ? runtimeRoutes.data.regions.map(({ region, route }) => (
                     <WorkspaceRow key={region}>
                       <code>{region}</code>
-                      <small>{route.selected_model_id}{route.drowsy_downgraded ? " · 已降级" : ""}</small>
+                      <small>{route.selected_model_id}{route.throttled_downgraded ? " · 已降级" : ""}</small>
                     </WorkspaceRow>
                   )) : <WorkspaceReadState {...runtimeRoutes} empty="等待连接运行时路由状态。" onRetry={runtimeRoutes.refresh} />}
                 </WorkspaceItem>
@@ -650,9 +650,9 @@ function ProfilesEditor(props: { snapshot?: ConsoleLiveSnapshot }): ReactElement
 
 function RoutingRulesEditor(props: { snapshot?: ConsoleLiveSnapshot }): ReactElement {
   const ctx = useConsole();
-  const soulProfiles = props.snapshot?.soulProfiles;
-  const profiles = soulProfiles?.profiles ?? [];
-  const draft = useWorkspaceDraft<UmoRoutingRule[]>(soulProfiles?.routingRules ?? []);
+  const instanceProfiles = props.snapshot?.instanceProfiles;
+  const profiles = instanceProfiles?.profiles ?? [];
+  const draft = useWorkspaceDraft<UmoRoutingRule[]>(instanceProfiles?.routingRules ?? []);
 
   const [newLabel, setNewLabel] = useState("");
   const [newPattern, setNewPattern] = useState("");

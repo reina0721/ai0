@@ -33,7 +33,7 @@ export const MemoryTierSchema = z.enum([
   "semantic_fact",
   "relational_tacit",
   "kb_crystallized_gist",
-  "topic_taboo_seal"
+  "restricted_policy_guard"
 ]);
 export type MemoryTier = z.infer<typeof MemoryTierSchema>;
 
@@ -71,7 +71,6 @@ export type LineageRelationType = z.infer<typeof LineageRelationTypeSchema>;
 export const InteractionFrameSchema = z.enum([
   "serious_factual",
   "playful_banter",
-  "tsundere_irony",
   "roleplay_fiction",
   "gentle_support"
 ]);
@@ -116,6 +115,13 @@ const RecalledMemorySchema = z.object({
   source_event_ids: z.array(z.string())
 });
 
+export const PolicyGateVerdictSchema = z.object({
+  gate_id: z.string().min(1),
+  status: z.enum(["PASS", "INTERCEPTED_POLICY", "REDACTED", "REQUIRE_CONFIRM"]),
+  reason: z.string().optional()
+});
+export type PolicyGateVerdict = z.infer<typeof PolicyGateVerdictSchema>;
+
 const VerifiableTurnStepsSchema = z.object({
   step1_perception: z.object({
     event_id: z.string(),
@@ -126,7 +132,8 @@ const VerifiableTurnStepsSchema = z.object({
     summary_text: z.string()
   }),
   step2_gate_safety: z.object({
-    l0_sb243_crisis_check: z.enum(["PASS", "INTERCEPTED_CRISIS"]),
+    policy_gate_status: z.enum(["PASS", "INTERCEPTED_POLICY"]),
+    policy_gate_verdicts: z.array(PolicyGateVerdictSchema).default([]),
     salience_score: z.number(),
     debounce_merged_events: z.number(),
     recognized_intent: z.string()
@@ -135,10 +142,10 @@ const VerifiableTurnStepsSchema = z.object({
     sql_audience_filter_enforced: z.string(),
     recalled_memories: z.array(RecalledMemorySchema)
   }),
-  step4_homeostasis: z.object({
+  step4_continuous_state: z.object({
     pre_state: z.record(z.number()),
-    llm_proposed_impulse: z.record(z.string()),
-    code_clamped_post_state: z.record(z.number())
+    proposed_impulse: z.record(z.string()),
+    clamped_post_state: z.record(z.number())
   }),
   step5_strategy_proposal: z.object({
     chosen_strategy: z.string(),
@@ -147,12 +154,7 @@ const VerifiableTurnStepsSchema = z.object({
       authority_badge: z.literal("MODEL_SELF_REPORT_UNVERIFIED"),
       text: z.string()
     }),
-    theatrical_subtext: z.object({
-      spoiler_mask_level: z.string(),
-      drives_embodied_channel: z.boolean(),
-      masked_placeholder: z.string(),
-      raw_text: z.string()
-    }).optional()
+    extension_metadata: z.record(z.unknown()).optional()
   }),
   step6_tool_auth: z.object({
     prospective_commitment_registered: z
@@ -227,7 +229,7 @@ export type StateMutationProposal = z.infer<typeof StateMutationProposalSchema>;
 export const TelemetryFrameSchema = z.object({
   track: z.enum([
     "track1_protocol_frames",
-    "track2_mvcc_homeostasis",
+    "track2_mvcc_state",
     "track3_firewall_pragmatics",
     "track4_sql_audience_guard"
   ]),
@@ -273,7 +275,7 @@ export type SandboxInjectRequest = z.infer<typeof SandboxInjectRequestSchema>;
 
 export const HardForgetRequestSchema = z.object({
   target_instance: TargetInstanceSchema,
-  mode: z.enum(["hard_forget", "topic_seal"]),
+  mode: z.enum(["hard_forget", "restricted_topic_guard"]),
   target_event_ids: z.array(z.string()).optional(),
   target_memory_ids: z.array(z.string()).optional(),
   topic_description: z.string().optional(),
@@ -377,8 +379,8 @@ export function exportProtocolSchemaCatalog() {
       CircadianScheduleSchema: descriptor("CircadianScheduleSchema", PluginManifests.CircadianScheduleSchema),
       ProactivityPolicySchema: descriptor("ProactivityPolicySchema", PluginManifests.ProactivityPolicySchema),
       IdentityYamlSchema: descriptor("IdentityYamlSchema", PluginManifests.IdentityYamlSchema),
-      LorebookEntrySchema: descriptor("LorebookEntrySchema", PluginManifests.LorebookEntrySchema),
-      LorebookYamlSchema: descriptor("LorebookYamlSchema", PluginManifests.LorebookYamlSchema),
+      ReferenceBookEntrySchema: descriptor("ReferenceBookEntrySchema", PluginManifests.ReferenceBookEntrySchema),
+      ReferenceBookYamlSchema: descriptor("ReferenceBookYamlSchema", PluginManifests.ReferenceBookYamlSchema),
       MilestoneCategorySchema: descriptor("MilestoneCategorySchema", PluginManifests.MilestoneCategorySchema),
       PositiveMilestoneRewardsSchema: descriptor("PositiveMilestoneRewardsSchema", PluginManifests.PositiveMilestoneRewardsSchema),
       MilestoneRuleSchema: descriptor("MilestoneRuleSchema", PluginManifests.MilestoneRuleSchema),
@@ -421,7 +423,7 @@ export function exportProtocolSchemaCatalog() {
       UmoRoutingRuleSchema: descriptor("UmoRoutingRuleSchema", OrthogonalConfig.UmoRoutingRuleSchema),
       KnowledgeCapabilityConfigSchema: descriptor("KnowledgeCapabilityConfigSchema", OrthogonalConfig.KnowledgeCapabilityConfigSchema),
       MultimodalCapabilityConfigSchema: descriptor("MultimodalCapabilityConfigSchema", OrthogonalConfig.MultimodalCapabilityConfigSchema),
-      SoulProfileAndCapabilitiesConfigSchema: descriptor("SoulProfileAndCapabilitiesConfigSchema", OrthogonalConfig.SoulProfileAndCapabilitiesConfigSchema),
+      InstanceProfileAndCapabilitiesConfigSchema: descriptor("InstanceProfileAndCapabilitiesConfigSchema", OrthogonalConfig.InstanceProfileAndCapabilitiesConfigSchema),
       ResolvedSessionRouteSchema: descriptor("ResolvedSessionRouteSchema", OrthogonalConfig.ResolvedSessionRouteSchema)
     }
   } as const satisfies ProtocolSchemaCatalog;

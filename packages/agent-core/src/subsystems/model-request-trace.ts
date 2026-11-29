@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { AgentStepManifest, PreparedAgentRequest } from "@ai0/protocol";
+import { serializeMessageContentForFingerprint, type AgentStepManifest, type PreparedAgentRequest } from "@ai0/protocol";
 
 export interface PromptFragmentSource {
   id: string;
@@ -156,7 +156,9 @@ export function tracePreparedRequest(lease: ModelTraceLease, request: PreparedAg
   const logical: LogicalField[] = request.manifest.fragments.flatMap(fragment => {
     if (fragment.messageIndex === undefined) return [];
     const message = request.messages[fragment.messageIndex];
-    return message && "content" in message ? [{ id: fragment.source + "/" + fragment.id, content: message.content }] : [];
+    return message && "content" in message
+      ? [{ id: fragment.source + "/" + fragment.id, content: serializeMessageContentForFingerprint(message.content) }]
+      : [];
   });
   for (const tool of request.tools) {
     logical.push({ group: "tool", id: "tool/" + tool.name, content: tool.name },

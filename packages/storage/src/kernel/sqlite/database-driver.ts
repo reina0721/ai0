@@ -55,8 +55,8 @@ export interface MemoryInput {
   visibility_scope: AudienceScope;
   taint_level: TaintLevel;
   content_text: string;
-  emotional_valence?: number;
-  emotional_arousal?: number;
+  salience_valence?: number;
+  salience_arousal?: number;
   base_importance?: number;
   stability_half_life?: number;
   recall_count?: number;
@@ -73,8 +73,8 @@ export interface MemoryInput {
 }
 
 export interface StoredMemory extends MemoryInput {
-  emotional_valence: number;
-  emotional_arousal: number;
+  salience_valence: number;
+  salience_arousal: number;
   base_importance: number;
   stability_half_life: number;
   recall_count: number;
@@ -198,7 +198,7 @@ export interface KnowledgeChunkFtsSearchResult extends KnowledgeChunk {
   bm25_score: number;
 }
 
-export interface SoulMilestoneInput {
+export interface InstanceMilestoneInput {
   milestone_id: string;
   title: string;
   category: MilestoneCategory;
@@ -208,13 +208,62 @@ export interface SoulMilestoneInput {
   state_rev_unlocked: number;
 }
 
-export interface SoulMilestone extends SoulMilestoneInput {
+export interface InstanceMilestone extends InstanceMilestoneInput {
   unlocked_rewards_json: string;
 }
 
-export interface Sb243AnnualMetric {
+export interface PolicyAuditMetric {
   year_month: string;
-  crisis_referral_triggered_count: number;
+  policy_intervention_count: number;
+}
+
+export interface StoredSessionRecord {
+  session_id: string;
+  title: string;
+  channel_id: string;
+  audience_scope: AudienceScope;
+  parent_session_id: string | null;
+  forked_from_checkpoint: string | null;
+  head_checkpoint_id: string | null;
+  created_at_ms: number;
+  updated_at_ms: number;
+  status: "active" | "suspended" | "archived";
+  preempted_goals_json: string;
+}
+
+export interface StoredSessionCheckpointRecord {
+  checkpoint_id: string;
+  session_id: string;
+  parent_checkpoint_id: string | null;
+  turn_index: number;
+  state_rev: number;
+  created_at_ms: number;
+  user_text: string | null;
+  assistant_text: string | null;
+  rounds_json: string;
+  provenance_json: string | null;
+  taint_watermark: TaintLevel;
+  metadata_json: string | null;
+}
+
+export interface StoredStepJournalRecord {
+  run_id: string;
+  step_index: number;
+  canonical_round_json: string;
+  projected_round_json: string;
+  manifest_json: string;
+  created_virtual_ts: number;
+}
+
+export interface StoredDynamicContractLedgerRecord {
+  contract_key: string;
+  plane: string;
+  contract_id: string;
+  version: number;
+  origin_package_id: string;
+  description: string | null;
+  json_schema: string;
+  archived_at_ms: number;
 }
 
 export interface TablePragmaStatus {
@@ -247,9 +296,9 @@ export interface ReadOnlyStorageView {
     query: KnowledgeChunkFtsQuery
   ): KnowledgeChunkFtsSearchResult[];
   listCitedKnowledgeChunks(collectionId: string): KnowledgeChunk[];
-  listMilestones(limit?: number): SoulMilestone[];
-  getSb243Metrics(): Sb243AnnualMetric[];
-  getSb243Metrics(yearMonth: string): Sb243AnnualMetric | undefined;
+  listMilestones(limit?: number): InstanceMilestone[];
+  getPolicyAuditMetrics(): PolicyAuditMetric[];
+  getPolicyAuditMetrics(yearMonth: string): PolicyAuditMetric | undefined;
   getLastAliveHeartbeat(): number | null;
   getTablePragmaStatus(): TablePragmaStatus;
 }
@@ -299,7 +348,7 @@ function normalizeStorageMemoryTier(tier: string): MemoryTier {
     tier === "semantic_fact" ||
     tier === "relational_tacit" ||
     tier === "kb_crystallized_gist" ||
-    tier === "topic_taboo_seal"
+    tier === "restricted_policy_guard"
   ) {
     return tier;
   }
@@ -550,8 +599,8 @@ export class CoordinatorStorageMutator implements ReadOnlyStorageView {
         .prepare(
           `INSERT INTO memories (
             memory_id, memory_tier, epistemic_type, attributed_principal,
-            visibility_scope, taint_level, content_text, emotional_valence,
-            emotional_arousal, base_importance, stability_half_life,
+            visibility_scope, taint_level, content_text, salience_valence,
+            salience_arousal, base_importance, stability_half_life,
             recall_count, created_virtual_ts, last_recalled_ts,
             valid_from_virtual_ts, valid_until_virtual_ts, expires_virtual_ts,
             grounding_status, invalidated_at_ts, created_at_rev
@@ -565,8 +614,8 @@ export class CoordinatorStorageMutator implements ReadOnlyStorageView {
           memory.visibility_scope,
           memory.taint_level,
           memory.content_text,
-          memory.emotional_valence ?? 0,
-          memory.emotional_arousal ?? 0,
+          memory.salience_valence ?? 0,
+          memory.salience_arousal ?? 0,
           memory.base_importance ?? 0.5,
           memory.stability_half_life ?? 168,
           memory.recall_count ?? 0,
@@ -607,6 +656,10 @@ export class CoordinatorStorageMutator implements ReadOnlyStorageView {
           "INSERT INTO memories_vec (memory_id, embedding_json) VALUES (?, ?)"
         )
         .run(memory.memory_id, embeddingJson(embedding, memory.content_text));
+
+      if (embedding && embedding.length > 0) {
+        this.upsertMemoryEmbedding(memory.memory_id, "external", embedding);
+      }
 
       if (memory.premise_quantifier !== undefined || memory.min_premise_count !== undefined) {
         this.setMemoryPremisePolicy(
@@ -1048,10 +1101,11 @@ export class CoordinatorStorageMutator implements ReadOnlyStorageView {
         `INSERT INTO turn_decision_traces (
           trace_id, turn_event_id, virtual_ts_ms, state_rev_before,
           state_rev_after, step1_perception_json, step2_gate_safety_json,
-          step3_memory_recall_json, step4_homeostasis_json,
+          step3_memory_recall_json, step4_continuous_state_json,
           step5_strategy_proposal_json, step6_tool_auth_json,
-          step7_emitted_intent_json, step8_delivery_receipt_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          step7_emitted_intent_json, step8_delivery_receipt_json,
+          extension_metadata_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(trace_id) DO UPDATE SET
           turn_event_id = excluded.turn_event_id,
           virtual_ts_ms = excluded.virtual_ts_ms,
@@ -1060,11 +1114,12 @@ export class CoordinatorStorageMutator implements ReadOnlyStorageView {
           step1_perception_json = excluded.step1_perception_json,
           step2_gate_safety_json = excluded.step2_gate_safety_json,
           step3_memory_recall_json = excluded.step3_memory_recall_json,
-          step4_homeostasis_json = excluded.step4_homeostasis_json,
+          step4_continuous_state_json = excluded.step4_continuous_state_json,
           step5_strategy_proposal_json = excluded.step5_strategy_proposal_json,
           step6_tool_auth_json = excluded.step6_tool_auth_json,
           step7_emitted_intent_json = excluded.step7_emitted_intent_json,
-          step8_delivery_receipt_json = excluded.step8_delivery_receipt_json`
+          step8_delivery_receipt_json = excluded.step8_delivery_receipt_json,
+          extension_metadata_json = excluded.extension_metadata_json`
       )
       .run(
         validatedTrace.trace_id,
@@ -1075,13 +1130,14 @@ export class CoordinatorStorageMutator implements ReadOnlyStorageView {
         JSON.stringify(storedStepOne),
         JSON.stringify(validatedTrace.steps.step2_gate_safety),
         JSON.stringify(validatedTrace.steps.step3_memory_recall),
-        JSON.stringify(validatedTrace.steps.step4_homeostasis),
+        JSON.stringify(validatedTrace.steps.step4_continuous_state),
         JSON.stringify(validatedTrace.steps.step5_strategy_proposal),
         JSON.stringify(validatedTrace.steps.step6_tool_auth),
         JSON.stringify(validatedTrace.steps.step7_emitted_intent),
         validatedTrace.steps.step8_delivery_receipt === null
           ? null
-          : JSON.stringify(validatedTrace.steps.step8_delivery_receipt)
+          : JSON.stringify(validatedTrace.steps.step8_delivery_receipt),
+        JSON.stringify(validatedTrace.steps.step5_strategy_proposal.extension_metadata ?? {})
       );
     return validatedTrace;
   }
@@ -1165,10 +1221,10 @@ export class CoordinatorStorageMutator implements ReadOnlyStorageView {
     }
   }
 
-  unlockMilestone(milestone: SoulMilestoneInput): SoulMilestone {
+  unlockMilestone(milestone: InstanceMilestoneInput): InstanceMilestone {
     this.#database
       .prepare(
-        `INSERT OR IGNORE INTO soul_milestones_ledger (
+        `INSERT OR IGNORE INTO instance_milestones_ledger (
           milestone_id, title, category, unlocked_virtual_ts,
           trigger_event_id, unlocked_rewards_json, state_rev_unlocked
         ) VALUES (?, ?, ?, ?, ?, ?, ?)`
@@ -1184,26 +1240,188 @@ export class CoordinatorStorageMutator implements ReadOnlyStorageView {
       );
     const stored = this.#database
       .prepare(
-        "SELECT * FROM soul_milestones_ledger WHERE milestone_id = ?"
+        "SELECT * FROM instance_milestones_ledger WHERE milestone_id = ?"
       )
       .get(milestone.milestone_id);
     if (stored === undefined) throw new Error("Milestone could not be read back.");
-    return plainRow<SoulMilestone>(stored);
+    return plainRow<InstanceMilestone>(stored);
   }
 
-  incrementSb243CrisisCount(yearMonth: string): Sb243AnnualMetric {
+  incrementPolicyInterventionCount(yearMonth: string): PolicyAuditMetric {
     this.#database
       .prepare(
-        `INSERT INTO sb243_annual_metrics (
-          year_month, crisis_referral_triggered_count
+        `INSERT INTO policy_audit_metrics (
+          year_month, policy_intervention_count
         ) VALUES (?, 1)
         ON CONFLICT(year_month) DO UPDATE SET
-          crisis_referral_triggered_count = crisis_referral_triggered_count + 1`
+          policy_intervention_count = policy_intervention_count + 1`
       )
       .run(yearMonth);
-    const metric = this.getSb243Metrics(yearMonth);
-    if (metric === undefined) throw new Error("SB 243 metric could not be read back.");
+    const metric = this.getPolicyAuditMetrics(yearMonth);
+    if (metric === undefined) throw new Error("Policy audit metric could not be read back.");
     return metric;
+  }
+
+  saveSessionRecord(record: StoredSessionRecord): void {
+    this.#database
+      .prepare(
+        `INSERT INTO sessions (
+          session_id, title, channel_id, audience_scope,
+          parent_session_id, forked_from_checkpoint, head_checkpoint_id,
+          created_at_ms, updated_at_ms, status, preempted_goals_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(session_id) DO UPDATE SET
+          title = excluded.title,
+          channel_id = excluded.channel_id,
+          audience_scope = excluded.audience_scope,
+          parent_session_id = excluded.parent_session_id,
+          forked_from_checkpoint = excluded.forked_from_checkpoint,
+          head_checkpoint_id = excluded.head_checkpoint_id,
+          updated_at_ms = excluded.updated_at_ms,
+          status = excluded.status,
+          preempted_goals_json = excluded.preempted_goals_json`
+      )
+      .run(
+        record.session_id,
+        record.title,
+        record.channel_id,
+        record.audience_scope,
+        record.parent_session_id,
+        record.forked_from_checkpoint,
+        record.head_checkpoint_id,
+        record.created_at_ms,
+        record.updated_at_ms,
+        record.status,
+        record.preempted_goals_json
+      );
+  }
+
+  getSessionRecord(sessionId: string): StoredSessionRecord | undefined {
+    const row = this.#database.prepare("SELECT * FROM sessions WHERE session_id = ?").get(sessionId);
+    return row ? plainRow<StoredSessionRecord>(row) : undefined;
+  }
+
+  listSessionRecords(): StoredSessionRecord[] {
+    return plainRows<StoredSessionRecord>(
+      this.#database.prepare("SELECT * FROM sessions ORDER BY updated_at_ms DESC, session_id ASC").all()
+    );
+  }
+
+  saveSessionCheckpointRecord(record: StoredSessionCheckpointRecord): void {
+    this.#database
+      .prepare(
+        `INSERT OR REPLACE INTO session_checkpoints (
+          checkpoint_id, session_id, parent_checkpoint_id, turn_index,
+          state_rev, created_at_ms, user_text, assistant_text,
+          rounds_json, provenance_json, taint_watermark, metadata_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        record.checkpoint_id,
+        record.session_id,
+        record.parent_checkpoint_id,
+        record.turn_index,
+        record.state_rev,
+        record.created_at_ms,
+        record.user_text,
+        record.assistant_text,
+        record.rounds_json,
+        record.provenance_json,
+        record.taint_watermark,
+        record.metadata_json
+      );
+  }
+
+  getSessionCheckpointRecord(checkpointId: string): StoredSessionCheckpointRecord | undefined {
+    const row = this.#database.prepare("SELECT * FROM session_checkpoints WHERE checkpoint_id = ?").get(checkpointId);
+    return row ? plainRow<StoredSessionCheckpointRecord>(row) : undefined;
+  }
+
+  listSessionCheckpointRecords(sessionId: string): StoredSessionCheckpointRecord[] {
+    return plainRows<StoredSessionCheckpointRecord>(
+      this.#database
+        .prepare("SELECT * FROM session_checkpoints WHERE session_id = ? ORDER BY turn_index ASC")
+        .all(sessionId)
+    );
+  }
+
+  appendStepJournalRecord(record: StoredStepJournalRecord): void {
+    this.#database
+      .prepare(
+        `INSERT OR REPLACE INTO step_execution_journal (
+          run_id, step_index, canonical_round_json, projected_round_json,
+          manifest_json, created_virtual_ts
+        ) VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        record.run_id,
+        record.step_index,
+        record.canonical_round_json,
+        record.projected_round_json,
+        record.manifest_json,
+        record.created_virtual_ts
+      );
+  }
+
+  listStepJournalRecords(runId: string): StoredStepJournalRecord[] {
+    return plainRows<StoredStepJournalRecord>(
+      this.#database
+        .prepare("SELECT * FROM step_execution_journal WHERE run_id = ? ORDER BY step_index ASC")
+        .all(runId)
+    );
+  }
+
+  saveSuspendedTurnCheckpointJson(checkpointId: string, runId: string, payloadJson: string, createdVirtualTs: number): void {
+    this.#database
+      .prepare(
+        `INSERT OR REPLACE INTO suspended_turn_checkpoints (checkpoint_id, run_id, payload_json, created_virtual_ts)
+         VALUES (?, ?, ?, ?)`
+      )
+      .run(checkpointId, runId, payloadJson, createdVirtualTs);
+  }
+
+  getSuspendedTurnCheckpointJson(checkpointId: string): string | undefined {
+    const row = this.#database
+      .prepare("SELECT payload_json FROM suspended_turn_checkpoints WHERE checkpoint_id = ?")
+      .get(checkpointId);
+    return typeof row?.payload_json === "string" ? row.payload_json : undefined;
+  }
+
+  deleteSuspendedTurnCheckpointJson(checkpointId: string): void {
+    this.#database.prepare("DELETE FROM suspended_turn_checkpoints WHERE checkpoint_id = ?").run(checkpointId);
+  }
+
+  archiveDynamicContractRecord(record: StoredDynamicContractLedgerRecord): void {
+    this.#database
+      .prepare(
+        `INSERT OR REPLACE INTO dynamic_contract_ledger (
+          contract_key, plane, contract_id, version, origin_package_id,
+          description, json_schema, archived_at_ms
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        record.contract_key,
+        record.plane,
+        record.contract_id,
+        record.version,
+        record.origin_package_id,
+        record.description,
+        record.json_schema,
+        record.archived_at_ms
+      );
+  }
+
+  getArchivedDynamicContractRecord(contractKey: string): StoredDynamicContractLedgerRecord | undefined {
+    const row = this.#database
+      .prepare("SELECT * FROM dynamic_contract_ledger WHERE contract_key = ?")
+      .get(contractKey);
+    return row ? plainRow<StoredDynamicContractLedgerRecord>(row) : undefined;
+  }
+
+  listArchivedDynamicContractRecords(): StoredDynamicContractLedgerRecord[] {
+    return plainRows<StoredDynamicContractLedgerRecord>(
+      this.#database.prepare("SELECT * FROM dynamic_contract_ledger ORDER BY archived_at_ms DESC").all()
+    );
   }
 
   setLastAliveHeartbeat(tsMs: number): void {
@@ -1260,14 +1478,27 @@ export class CoordinatorStorageMutator implements ReadOnlyStorageView {
     return row === undefined ? undefined : plainRow<StoredEventLogEntry>(row);
   }
 
+  upsertMemoryEmbedding(memoryId: string, modelId: string, vector: ReadonlyArray<number>): void {
+    const validatedJson = embeddingJson(vector, "");
+    this.#database
+      .prepare(
+        `INSERT OR REPLACE INTO memory_embeddings (memory_id, model_id, dimensions, embedding_json)
+         VALUES (?, ?, ?, ?)`
+      )
+      .run(memoryId, modelId, vector.length, validatedJson);
+  }
+
   queryMemoriesWithAudienceGuard(
     query: MemoryAudienceQuery
   ): MemorySearchResult[] {
     const hasVectorQuery =
       query.embedding !== undefined || query.query_text !== undefined;
+    const useExternalVector = query.embedding !== undefined && query.embedding.length !== EMBEDDING_DIMENSIONS;
     const parameters: SQLInputValue[] = [];
     const selectSimilarity = hasVectorQuery
-      ? "vec_cosine_similarity(v.embedding_json, ?) AS similarity"
+      ? useExternalVector
+        ? "vec_cosine_similarity(COALESCE(me.embedding_json, v.embedding_json), ?) AS similarity"
+        : "vec_cosine_similarity(v.embedding_json, ?) AS similarity"
       : "0.0 AS similarity";
     if (hasVectorQuery) {
       parameters.push(
@@ -1276,7 +1507,9 @@ export class CoordinatorStorageMutator implements ReadOnlyStorageView {
     }
 
     const join = hasVectorQuery
-      ? "INNER JOIN memories_vec v ON v.memory_id = m.memory_id"
+      ? useExternalVector
+        ? "INNER JOIN memories_vec v ON v.memory_id = m.memory_id LEFT JOIN memory_embeddings me ON me.memory_id = m.memory_id"
+        : "INNER JOIN memories_vec v ON v.memory_id = m.memory_id"
       : "";
     const conditions = ["m.invalidated_at_ts IS NULL"];
     if (
@@ -1553,34 +1786,34 @@ export class CoordinatorStorageMutator implements ReadOnlyStorageView {
     );
   }
 
-  listMilestones(limit?: number): SoulMilestone[] {
-    return plainRows<SoulMilestone>(
+  listMilestones(limit?: number): InstanceMilestone[] {
+    return plainRows<InstanceMilestone>(
       this.#database
         .prepare(
-          `SELECT * FROM soul_milestones_ledger
+          `SELECT * FROM instance_milestones_ledger
            ORDER BY unlocked_virtual_ts DESC, milestone_id ASC LIMIT ?`
         )
         .all(clampLimit(limit))
     );
   }
 
-  getSb243Metrics(): Sb243AnnualMetric[];
-  getSb243Metrics(yearMonth: string): Sb243AnnualMetric | undefined;
-  getSb243Metrics(
+  getPolicyAuditMetrics(): PolicyAuditMetric[];
+  getPolicyAuditMetrics(yearMonth: string): PolicyAuditMetric | undefined;
+  getPolicyAuditMetrics(
     yearMonth?: string
-  ): Sb243AnnualMetric[] | Sb243AnnualMetric | undefined {
+  ): PolicyAuditMetric[] | PolicyAuditMetric | undefined {
     if (yearMonth !== undefined) {
       const row = this.#database
         .prepare(
-          "SELECT * FROM sb243_annual_metrics WHERE year_month = ?"
+          "SELECT * FROM policy_audit_metrics WHERE year_month = ?"
         )
         .get(yearMonth);
-      return row === undefined ? undefined : plainRow<Sb243AnnualMetric>(row);
+      return row === undefined ? undefined : plainRow<PolicyAuditMetric>(row);
     }
-    return plainRows<Sb243AnnualMetric>(
+    return plainRows<PolicyAuditMetric>(
       this.#database
         .prepare(
-          `SELECT * FROM sb243_annual_metrics
+          `SELECT * FROM policy_audit_metrics
            ORDER BY year_month ASC`
         )
         .all()
@@ -1660,7 +1893,7 @@ export class CoordinatorStorageMutator implements ReadOnlyStorageView {
         step1_perception: stepOneRecord,
         step2_gate_safety: JSON.parse(String(row.step2_gate_safety_json)),
         step3_memory_recall: JSON.parse(String(row.step3_memory_recall_json)),
-        step4_homeostasis: JSON.parse(String(row.step4_homeostasis_json)),
+        step4_continuous_state: JSON.parse(String(row.step4_continuous_state_json)),
         step5_strategy_proposal: JSON.parse(
           String(row.step5_strategy_proposal_json)
         ),

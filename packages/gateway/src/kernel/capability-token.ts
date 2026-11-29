@@ -8,7 +8,7 @@ export interface ScopedCapabilityClaims {
   allowed_modalities: string[];
   expires_at_ts_ms: number;
   principal_id?: string;
-  soul_id?: string;
+  instance_id?: string;
   target?: "live" | "sandbox";
   plugin_id?: string;
   generation?: string;
@@ -42,7 +42,7 @@ function validateClaims(value: unknown): ScopedCapabilityClaims {
     channel_id: value.channel_id,
     max_audience_privacy_ceiling: value.max_audience_privacy_ceiling as AudienceScope,
     allowed_modalities: [...value.allowed_modalities] as string[],
-    ...(typeof value.soul_id === "string" ? { soul_id: value.soul_id } : {}),
+    ...(typeof value.instance_id === "string" ? { instance_id: value.instance_id } : {}),
     ...(typeof value.principal_id === "string" ? { principal_id: value.principal_id } : {}),
     ...(value.target === "sandbox" || value.target === "live" ? { target: value.target } : {}),
     ...(typeof value.plugin_id === "string" ? { plugin_id: value.plugin_id } : {}),

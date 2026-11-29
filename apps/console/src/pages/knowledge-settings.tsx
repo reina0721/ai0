@@ -28,13 +28,13 @@ export function KnowledgeSettings({ back }: { back: () => void }) {
   const allProviders = snap?.infrastructure?.providers ?? [];
   const embedProviders = allProviders.filter((p) => p.capabilityKind === "embedding");
   const rerankProviders = allProviders.filter((p) => p.capabilityKind === "rerank");
-  const knowledgeSource: KnowledgeCapabilityConfig = snap?.soulProfiles?.capabilities.knowledge ?? {
+  const knowledgeSource: KnowledgeCapabilityConfig = snap?.instanceProfiles?.capabilities.knowledge ?? {
     chunkSize: studio?.ragSettings.chunkSize ?? 500,
     chunkOverlap: studio?.ragSettings.chunkOverlap ?? 80,
     topK: studio?.ragSettings.topK ?? 4,
     denseWeight: studio?.ragSettings.denseWeight ?? 0.65,
     bm25Weight: studio?.ragSettings.bm25Weight ?? 0.35,
-    honestForgetThreshold: studio?.ragSettings.honestForgetThreshold ?? 0.38
+    honestForgetThreshold: studio?.ragSettings.uncertaintyThreshold ?? 0.38
   };
   const rag = useWorkspaceDraft<KnowledgeCapabilityConfig>(knowledgeSource);
   const {

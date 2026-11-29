@@ -28,7 +28,7 @@ rules:
       all:
         - field: event_urgency
           operator: not_equals
-          value: l0_crisis
+          value: urgent_priority
         - field: metabolic_energy
           operator: less_than
           value: 0.45
@@ -52,7 +52,7 @@ rules:
     if:
       field: event_urgency
       operator: not_equals
-      value: l0_crisis
+      value: urgent_priority
     then:
       - action: set_local_cooldown
         payload:

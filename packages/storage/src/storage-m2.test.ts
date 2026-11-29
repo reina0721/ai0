@@ -5,32 +5,32 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  CALIBRATED_UNCERTAINTY_DIRECTIVE,
   CoordinatorStorageMutator,
-  HONEST_FORGETFULNESS_DIRECTIVE,
-  HYPOTHESIS_PROMPT_PREFIX,
+  HYPOTHESIS_EPISTEMIC_PREFIX,
   HardForgetEngine,
   HybridMemoryRetriever,
-  SoulArchiveManager,
-  TABOO_AVOIDANCE_DIRECTIVE,
+  InstanceArchiveManager,
+  RESTRICTED_POLICY_DIRECTIVE,
   executeHardForget,
-  executeTopicSeal,
+  executeRestrictedTopicGuard,
   extractGistCardsBeforeUnmount,
-  initializeSoulDirectory,
+  initializeInstanceDirectory,
   previewHardForgetRadius,
-  readSoulArchiveConfig
+  readInstanceArchiveConfig
 } from "./index.js";
 
 const tempDirs: string[] = [];
 
-function createTestSoulArchive() {
+function createTestInstanceArchive() {
   const dir = mkdtempSync(join(tmpdir(), "ai0-m2-audit-"));
   tempDirs.push(dir);
-  const soulPath = join(dir, "audit.soul");
-  const layout = initializeSoulDirectory(soulPath, {
+  const instancePath = join(dir, "audit.agent");
+  const layout = initializeInstanceDirectory(instancePath, {
     createdAt: "2026-11-22T00:00:00.000Z"
   });
-  const storage = new CoordinatorStorageMutator(layout.soulCoreDatabasePath);
-  return { dir, soulPath, layout, storage };
+  const storage = new CoordinatorStorageMutator(layout.instanceCoreDatabasePath);
+  return { dir, instancePath, layout, storage };
 }
 
 afterEach(() => {
@@ -39,9 +39,9 @@ afterEach(() => {
   }
 });
 
-describe("Milestone M2 Quality Audit: HybridMemoryRetriever, HardForgetEngine & SoulArchiveManager", () => {
+describe("Milestone M2 Quality Audit: HybridMemoryRetriever, HardForgetEngine & InstanceArchiveManager", () => {
   it("enforces SQL-level Audience Guard zero-leakage, Ebbinghaus decay, cooldown, hypothesis prefix, and calibrated ignorance", () => {
-    const { storage } = createTestSoulArchive();
+    const { storage } = createTestInstanceArchive();
     try {
       const baseTs = 1_800_000_000_000;
       storage.appendEvent({
@@ -70,7 +70,7 @@ describe("Milestone M2 Quality Audit: HybridMemoryRetriever, HardForgetEngine & 
           visibility_scope: "only_owner",
           taint_level: "trusted_owner",
           content_text: "Owner is secretly moving to Seattle next month.",
-          emotional_valence: 0.6,
+          salience_valence: 0.6,
           base_importance: 0.9,
           stability_half_life: 168,
           recall_count: 2,
@@ -91,7 +91,7 @@ describe("Milestone M2 Quality Audit: HybridMemoryRetriever, HardForgetEngine & 
           visibility_scope: "public_all",
           taint_level: "trusted_owner",
           content_text: "Owner seems to enjoy rhythm games and Seattle coffee.",
-          emotional_valence: 0.2,
+          salience_valence: 0.2,
           base_importance: 0.7,
           stability_half_life: 168,
           recall_count: 0,
@@ -125,7 +125,7 @@ describe("Milestone M2 Quality Audit: HybridMemoryRetriever, HardForgetEngine & 
         "mem_public_hobby"
       );
       expect(publicResult.recalled_memories[0]?.formatted_prompt_text).toContain(
-        HYPOTHESIS_PROMPT_PREFIX
+        HYPOTHESIS_EPISTEMIC_PREFIX
       );
 
       // 2. Owner private query: can recall only_owner memory, and verify Ebbinghaus decay + cooldown
@@ -164,8 +164,8 @@ describe("Milestone M2 Quality Audit: HybridMemoryRetriever, HardForgetEngine & 
         current_virtual_ts: baseTs + 100 * 3_600_000
       });
       expect(lowConfidence.calibrated_ignorance_triggered).toBe(true);
-      expect(lowConfidence.honest_forgetfulness_directive).toBe(
-        HONEST_FORGETFULNESS_DIRECTIVE
+      expect(lowConfidence.uncertainty_directive).toBe(
+        CALIBRATED_UNCERTAINTY_DIRECTIVE
       );
     } finally {
       storage.close();
@@ -173,7 +173,7 @@ describe("Milestone M2 Quality Audit: HybridMemoryRetriever, HardForgetEngine & 
   });
 
   it("supports Built-in Hybrid RAG (Dense + FTS5 BM25 + Reranker) and extractGistCardsBeforeUnmount", () => {
-    const { storage } = createTestSoulArchive();
+    const { storage } = createTestInstanceArchive();
     try {
       const now = 1_800_000_000_000;
       storage.insertKnowledgeChunk({
@@ -230,8 +230,8 @@ describe("Milestone M2 Quality Audit: HybridMemoryRetriever, HardForgetEngine & 
     }
   });
 
-  it("executes 5-table Hard Forget with topological micro-reprojection and Topic Seal", async () => {
-    const { storage, soulPath } = createTestSoulArchive();
+  it("executes 5-table Hard Forget with topological micro-reprojection and Restricted Topic Guard", async () => {
+    const { storage, instancePath } = createTestInstanceArchive();
     try {
       const ts = 1_800_000_000_000;
       // evt_101: sensitive Seattle address
@@ -344,17 +344,12 @@ describe("Milestone M2 Quality Audit: HybridMemoryRetriever, HardForgetEngine & 
         virtual_ts_ms: ts + 2000,
         caused_by_event_id: "evt_101",
         continuous_states_json: JSON.stringify({
-          instant_valence: 0.4,
-          instant_arousal: 0.2,
-          mood_baseline_val: 0.2,
-          circadian_energy: 0.8,
-          metabolic_energy: 0.9,
-          drive_social_longing: 0.1,
-          drive_curiosity: 0.5
+          focus_load: 0.4,
+          task_urgency: 0.2
         }),
         state_attributions_json: JSON.stringify({
-          mood_attribution: "Excited about My secret address is 742 Seattle Pine Street.",
-          mood_attr_scope: "only_owner"
+          focus_attribution: "Tracking My secret address is 742 Seattle Pine Street.",
+          attr_scope: "only_owner"
         }),
         relationship_json: "{}",
         user_model_json: "{}",
@@ -391,7 +386,8 @@ describe("Milestone M2 Quality Audit: HybridMemoryRetriever, HardForgetEngine & 
             summary_text: "My secret address is 742 Seattle Pine Street."
           },
           step2_gate_safety: {
-            l0_sb243_crisis_check: "PASS",
+            policy_gate_status: "PASS",
+            policy_gate_verdicts: [],
             salience_score: 0.9,
             debounce_merged_events: 1,
             recognized_intent: "share_secret"
@@ -400,10 +396,10 @@ describe("Milestone M2 Quality Audit: HybridMemoryRetriever, HardForgetEngine & 
             sql_audience_filter_enforced: "visibility_scope IN ('only_owner')",
             recalled_memories: []
           },
-          step4_homeostasis: {
-            pre_state: { mood_valence: 0.2 },
-            llm_proposed_impulse: { warmth: "+small" },
-            code_clamped_post_state: { mood_valence: 0.4 }
+          step4_continuous_state: {
+            pre_state: { focus_load: 0.2 },
+            proposed_impulse: { focus_load: "+small" },
+            clamped_post_state: { focus_load: 0.4 }
           },
           step5_strategy_proposal: {
             chosen_strategy: "keep_secret",
@@ -411,12 +407,6 @@ describe("Milestone M2 Quality Audit: HybridMemoryRetriever, HardForgetEngine & 
             model_reported_rationale: {
               authority_badge: "MODEL_SELF_REPORT_UNVERIFIED",
               text: "Note the Seattle address."
-            },
-            theatrical_subtext: {
-              spoiler_mask_level: "shy",
-              drives_embodied_channel: true,
-              masked_placeholder: "hidden",
-              raw_text: "secret"
             }
           },
           step6_tool_auth: {
@@ -466,7 +456,7 @@ describe("Milestone M2 Quality Audit: HybridMemoryRetriever, HardForgetEngine & 
       // Execute Hard Forget
       const result = await executeHardForget(storage, {
         target_event_ids: ["evt_101"],
-        soulDirPath: soulPath,
+        instanceDirPath: instancePath,
         redactedAtTsMs: ts + 5000,
         virtualTsMs: ts + 5000
       });
@@ -515,23 +505,23 @@ describe("Milestone M2 Quality Audit: HybridMemoryRetriever, HardForgetEngine & 
         recent_turns: [], unsaid_remainder: null
       });
 
-      // Topic Seal
-      const sealResult = await executeTopicSeal(storage, {
+      // Restricted Topic Guard
+      const guardResult = await executeRestrictedTopicGuard(storage, {
         topic_description: "Avoid talking about former relocation plans",
         created_virtual_ts: ts + 6000,
         created_at_rev: 3
       });
-      expect(sealResult.topic_seal_memory_id).toBeTruthy();
+      expect(guardResult.restricted_guard_memory_id).toBeTruthy();
       const retriever = new HybridMemoryRetriever(storage);
-      const sealCheck = retriever.retrieve({
+      const guardCheck = retriever.retrieve({
         query_text: "Avoid talking about former relocation plans",
         audience_scope: "only_owner",
         principal_trust: "owner_verified",
         current_virtual_ts: ts + 7000
       });
-      expect(sealCheck.triggered_taboo_seals.length).toBeGreaterThan(0);
-      expect(sealCheck.triggered_taboo_seals[0]?.avoidance_directive).toBe(
-        TABOO_AVOIDANCE_DIRECTIVE
+      expect(guardCheck.triggered_restricted_guards.length).toBeGreaterThan(0);
+      expect(guardCheck.triggered_restricted_guards[0]?.restriction_directive).toBe(
+        RESTRICTED_POLICY_DIRECTIVE
       );
     } finally {
       storage.close();
@@ -539,7 +529,7 @@ describe("Milestone M2 Quality Audit: HybridMemoryRetriever, HardForgetEngine & 
   });
 
   it("replays redaction_ledger.json automatically on snapshot rollback so forgotten secrets never resurrect, and isolates sandbox forks", async () => {
-    const { storage, soulPath } = createTestSoulArchive();
+    const { storage, instancePath } = createTestInstanceArchive();
     const ts = 1_800_000_000_000;
     storage.appendEvent({
       event_id: "evt_snap_secret",
@@ -575,17 +565,17 @@ describe("Milestone M2 Quality Audit: HybridMemoryRetriever, HardForgetEngine & 
     );
     storage.close();
 
-    const manager = new SoulArchiveManager(soulPath);
+    const manager = new InstanceArchiveManager(instancePath);
     // 1. Create snapshot BEFORE forgetting
     manager.createSnapshot("snap_before_forget");
 
     // 2. Re-open and execute Hard Forget
     const liveStorage = new CoordinatorStorageMutator(
-      manager.layout.soulCoreDatabasePath
+      manager.layout.instanceCoreDatabasePath
     );
     await new HardForgetEngine(liveStorage).execute({
       target_event_ids: ["evt_snap_secret"],
-      soulDirPath: soulPath,
+      instanceDirPath: instancePath,
       redactedAtTsMs: ts + 2000,
       virtualTsMs: ts + 2000
     });
@@ -598,7 +588,7 @@ describe("Milestone M2 Quality Audit: HybridMemoryRetriever, HardForgetEngine & 
       ts + 5000
     );
     try {
-      const ledger = readSoulArchiveConfig(soulPath).redactionLedger;
+      const ledger = readInstanceArchiveConfig(instancePath).redactionLedger;
       expect(
         ledger.some((e) => e.target_event_ids.includes("evt_snap_secret"))
       ).toBe(true);

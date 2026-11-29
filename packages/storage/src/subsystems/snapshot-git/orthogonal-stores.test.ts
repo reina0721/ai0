@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { HostInfrastructureConfigSchema } from "@ai0/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { resolveHostDefaultChatBinding } from "./soul-model-binding.js";
+import { resolveHostDefaultChatBinding } from "./instance-capability-binding.js";
 import {
   addSourceApiKey,
   deleteModelInstance,
@@ -29,7 +29,7 @@ import {
   listAgentSkills,
   saveUserAgentSkill,
   setAgentSkillEnabled
-} from "./soul-skills-store.js";
+} from "./instance-skills-store.js";
 import {
   deleteExtensionRuntimeState,
   readExtensionsState,
@@ -37,12 +37,12 @@ import {
 } from "./extension-state-store.js";
 import {
   ensureOrthogonalStoresMigrated,
-  readSoulProfileConfig
-} from "./soul-profile-store.js";
+  readInstanceProfileConfig
+} from "./instance-profile-store.js";
 
-describe("orthogonal host infrastructure & soul profile stores", () => {
+describe("orthogonal host infrastructure & instance profile stores", () => {
   it("parses the repository host infrastructure configuration directly", () => {
-    const file = new URL("../../../../../souls/host/infrastructure.json", import.meta.url);
+    const file = new URL("../../../../../agents/host/infrastructure.json", import.meta.url);
     const raw = JSON.parse(readFileSync(file, "utf8"));
     expect(HostInfrastructureConfigSchema.parse(raw)).toMatchObject({
       schemaVersion: 2,
@@ -62,12 +62,12 @@ describe("orthogonal host infrastructure & soul profile stores", () => {
   it("initializes unconfigured host profiles as unconfigured and inherits configured host default models", () => {
     const root = mkdtempSync(join(tmpdir(), "ai0-ortho-"));
     dirs.push(root);
-    const soulDir = join(root, "alpha.soul");
-    const hostDir = resolveHostInfrastructureDir(soulDir);
-    const { infrastructure, soulProfiles } = ensureOrthogonalStoresMigrated(soulDir, hostDir);
+    const instanceDir = join(root, "alpha.agent");
+    const hostDir = resolveHostInfrastructureDir(instanceDir);
+    const { infrastructure, instanceProfiles } = ensureOrthogonalStoresMigrated(instanceDir, hostDir);
     expect(resolveHostDefaultChatBinding(infrastructure)).toBeUndefined();
-    expect(soulProfiles.profiles[0]?.primaryChat).toEqual({ providerId: "unconfigured", modelId: "unconfigured" });
-    expect(ensureOrthogonalStoresMigrated(soulDir, hostDir).soulProfiles).toEqual(soulProfiles);
+    expect(instanceProfiles.profiles[0]?.primaryChat).toEqual({ providerId: "unconfigured", modelId: "unconfigured" });
+    expect(ensureOrthogonalStoresMigrated(instanceDir, hostDir).instanceProfiles).toEqual(instanceProfiles);
 
     const configuredInfra = upsertProviderInstance(
       hostDir,
@@ -87,18 +87,20 @@ describe("orthogonal host infrastructure & soul profile stores", () => {
       },
       "sk-live-key-1234567890"
     );
-    const betaSoulDir = join(root, "beta.soul");
-    const betaMigrated = ensureOrthogonalStoresMigrated(betaSoulDir, hostDir);
-    expect(betaMigrated.soulProfiles.profiles[0]?.primaryChat).toEqual(resolveHostDefaultChatBinding(configuredInfra));
+    const betaInstanceDir = join(root, "beta.agent");
+    const betaMigrated = ensureOrthogonalStoresMigrated(betaInstanceDir, hostDir);
+    expect(betaMigrated.instanceProfiles.profiles[0]?.primaryChat).toEqual(
+      resolveHostDefaultChatBinding(configuredInfra)
+    );
   });
 
   it("supports dynamic provider & platform CRUD with isolated host vault secrets", () => {
     const root = mkdtempSync(join(tmpdir(), "ai0-ortho-crud-"));
     dirs.push(root);
-    const soulDir = join(root, "alpha.soul");
-    const hostDir = resolveHostInfrastructureDir(soulDir);
+    const instanceDir = join(root, "alpha.agent");
+    const hostDir = resolveHostInfrastructureDir(instanceDir);
 
-    ensureOrthogonalStoresMigrated(soulDir, hostDir);
+    ensureOrthogonalStoresMigrated(instanceDir, hostDir);
 
     const updated = upsertProviderInstance(
       hostDir,
@@ -127,7 +129,6 @@ describe("orthogonal host infrastructure & soul profile stores", () => {
     saveHostVaultKey(hostDir, "prov_custom_openai", "sk-rotated-999999999");
     expect(readHostVaultKey(hostDir, "prov_custom_openai")).toBe("sk-rotated-999999999");
 
-    // Verify platform CRUD
     const withPlatform = upsertPlatformChannelInstance(hostDir, {
       id: "qq.napcat.main",
       label: "QQ 群聊桥接",
@@ -140,9 +141,8 @@ describe("orthogonal host infrastructure & soul profile stores", () => {
     });
     expect(withPlatform.platforms.some((p) => p.id === "qq.napcat.main")).toBe(true);
 
-    // Delete unreferenced provider cleanly removes vault secret too
-    const soulCfg = readSoulProfileConfig(soulDir);
-    expect(findProviderReferences("prov_custom_openai", soulCfg)).toHaveLength(0);
+    const instanceCfg = readInstanceProfileConfig(instanceDir);
+    expect(findProviderReferences("prov_custom_openai", instanceCfg)).toHaveLength(0);
     deleteProviderInstance(hostDir, "prov_custom_openai");
     expect(readHostInfrastructureConfig(hostDir).providers.some((p) => p.id === "prov_custom_openai")).toBe(false);
     expect(readHostVaultKey(hostDir, "prov_custom_openai")).toBeUndefined();
@@ -158,7 +158,6 @@ describe("orthogonal host infrastructure & soul profile stores", () => {
     expect(seeded.providerSources.length).toBeGreaterThanOrEqual(6);
     expect(seeded.modelInstances.length).toBeGreaterThanOrEqual(8);
 
-    // Add a multi-capability source (SiliconFlow serving both chat & embedding)
     upsertProviderSource(hostDir, {
       id: "src_sf",
       label: "SiliconFlow 硅基流动",
@@ -207,7 +206,6 @@ describe("orthogonal host infrastructure & soul profile stores", () => {
     deleteModelInstance(hostDir, "mdl_sf_qwen");
     expect(readHostInfrastructureConfig(hostDir).modelInstances.some((m) => m.id === "mdl_sf_qwen")).toBe(false);
 
-    // Import Claude Desktop / AstrBot mcpServers JSON
     const { imported } = importMcpServersFromJson(hostDir, {
       mcpServers: {
         github: {
@@ -227,51 +225,53 @@ describe("orthogonal host infrastructure & soul profile stores", () => {
     expect(imported.find((s) => s.name === "weather")?.transport).toBe("streamable_http");
   });
 
-  it("reads bundled SKILL.md, manages user .soul/skills CRUD, and persists extension runtime state", () => {
+  it("reads bundled SKILL.md, manages user .agent/skills CRUD, and persists extension runtime state", () => {
     const root = mkdtempSync(join(tmpdir(), "ai0-skills-ext-"));
     dirs.push(root);
-    const soulDir = join(root, "mio.soul");
+    const instanceDir = join(root, "atlas.agent");
     const bundledDir = resolve(
       dirname(fileURLToPath(import.meta.url)),
       "../../../../../plugins/skills-and-mcp"
     );
 
-    const created = saveUserAgentSkill(soulDir, {
-      slug: "late-night-tea",
-      displayName: "深夜热茶提醒",
-      description: "深夜提醒休息喝水",
-      requiredMcpTools: ["local.timer"],
-      inCharacterDemeanor: "轻声、温柔",
-      bodyMarkdown: "# Late Night Tea\n\nRemind softly."
+    const created = saveUserAgentSkill(instanceDir, {
+      slug: "build-diagnostics",
+      displayName: "构建诊断流程",
+      description: "自动分析构建失败根因",
+      requiredMcpTools: ["local.fs"],
+      inCharacterDemeanor: "清晰简洁",
+      bodyMarkdown: "# Build Diagnostics\n\nInspect compiler logs first."
     });
-    expect(created.source).toBe("soul_user");
+    expect(created.source).toBe("instance_user");
     expect(created.readonly).toBe(false);
 
     const imported = importUserSkillMarkdown(
-      soulDir,
-      `---\nskill_id: "soul.skill.imported-note"\ndisplay_name: "导入速记"\ndescription: "快速整理碎片想法"\nrequired_mcp_tools: ["notes.append"]\n---\n\n# Note Body\n`
+      instanceDir,
+      `---\nskill_id: "instance.skill.imported-note"\ndisplay_name: "导入速记"\ndescription: "快速整理记录"\nrequired_mcp_tools: ["notes.append"]\n---\n\n# Note Body\n`
     );
     expect(imported.displayName).toBe("导入速记");
 
-    setAgentSkillEnabled(soulDir, created.id, false);
-    const listed = listAgentSkills(soulDir, bundledDir);
+    setAgentSkillEnabled(instanceDir, created.id, false);
+    const listed = listAgentSkills(instanceDir, bundledDir);
     expect(listed.find((s) => s.id === created.id)?.enabled).toBe(false);
     expect(listed.some((s) => s.source === "plugin_bundled" && s.readonly)).toBe(true);
 
-    // Cannot delete plugin_bundled skill
     const bundled = listed.find((s) => s.source === "plugin_bundled")!;
-    expect(() => deleteUserAgentSkill(soulDir, bundled.id, bundledDir)).toThrow();
+    expect(() => deleteUserAgentSkill(instanceDir, bundled.id, bundledDir)).toThrow();
 
-    // Can delete user skill
-    deleteUserAgentSkill(soulDir, created.id, bundledDir);
-    expect(listAgentSkills(soulDir, bundledDir).some((s) => s.id === created.id)).toBe(false);
+    deleteUserAgentSkill(instanceDir, created.id, bundledDir);
+    expect(listAgentSkills(instanceDir, bundledDir).some((s) => s.id === created.id)).toBe(false);
 
-    // Extension state persistence
-    writeExtensionRuntimeConfig(soulDir, "community.organ.dream-journal", { poetic_style: "starlight", max_fragments: 4 }, { facets: ["cognition.context_contributor"] });
-    const extState = readExtensionsState(soulDir);
-    expect(extState.extensions["community.organ.dream-journal"]?.config_values.poetic_style).toBe("starlight");
-    expect(extState.extensions["community.organ.dream-journal"]?.facets).toEqual(["cognition.context_contributor"]);
-    deleteExtensionRuntimeState(soulDir, "community.organ.dream-journal");
-    expect(readExtensionsState(soulDir).extensions["community.organ.dream-journal"]).toBeUndefined();
+    writeExtensionRuntimeConfig(
+      instanceDir,
+      "community.organ.audit-journal",
+      { max_fragments: 4 },
+      { facets: ["cognition.context_contributor"] }
+    );
+    const extState = readExtensionsState(instanceDir);
+    expect(extState.extensions["community.organ.audit-journal"]?.config_values.max_fragments).toBe(4);
+    expect(extState.extensions["community.organ.audit-journal"]?.facets).toEqual(["cognition.context_contributor"]);
+    deleteExtensionRuntimeState(instanceDir, "community.organ.audit-journal");
+    expect(readExtensionsState(instanceDir).extensions["community.organ.audit-journal"]).toBeUndefined();
   });
 });

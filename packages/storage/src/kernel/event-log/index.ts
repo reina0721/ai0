@@ -13,7 +13,7 @@ export const EVENT_CATEGORIES = [
   "curiosity_exploration_run",
   "config_or_ablation_changed",
   "memory_redacted_tombstone",
-  "soul_rollback_bridge"
+  "instance_rollback_bridge"
 ] as const;
 
 export type EventCategory = (typeof EVENT_CATEGORIES)[number];

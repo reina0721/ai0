@@ -3,11 +3,11 @@ import type {
   DeploymentReadinessReport,
   ExtensionServiceRef,
   HostInfrastructureConfig,
+  InstanceProfileAndCapabilitiesConfig,
   PluginConfigField,
   PluginOrigin,
   RuntimeConsolePage,
   RuntimeConsoleUiSlot,
-  SoulProfileAndCapabilitiesConfig,
   VerifiableTurnTrace
 } from "@ai0/protocol";
 
@@ -113,7 +113,7 @@ export interface PromptCompiledPreview {
 export interface ConsoleStudioState {
   version: number;
   onboardingCompleted: boolean;
-  soulStudio: {
+  agentStudio: {
     responseContract?: string;
     displayName: string;
     avatarEmoji: string;
@@ -121,26 +121,26 @@ export interface ConsoleStudioState {
     primaryRole: string;
     autoSwitchByVenue: boolean;
     workVenueRole: string;
-    ontologicalMode: "poetic_honest" | "pure_roleplay";
-    corePersonalityPrompt: string;
-    catchphrases: string[];
+    ontologicalMode: "transparent_autonomous" | "custom_persona";
+    coreSystemPrompt: string;
+    signaturePhrases: string[];
     bannedCliches: string[];
-    goldenVoiceExemplars: Array<{ id: string; mood: string; user: string; assistant: string }>;
+    styleExemplars: Array<{ id: string; contextTag: string; user: string; assistant: string }>;
     promptBricks: PromptBrickView[];
     maxBlackboardTokens: number;
-    temperament: {
-      baseMoodValence: number;
-      emotionSensitivity: number;
-      moodHalfLifeHours: number;
+    continuousDynamicsPolicy: {
+      baselineOffset: number;
+      impulseSensitivity: number;
+      stateHalfLifeHours: number;
       tensionHalfLifeHours: number;
       maxDailyProactive: number;
-      subtextTensionIntensity: number;
-      zeroExitGuiltLocked: boolean;
+      extensionIntensity: number;
+      respectExitIntent: boolean;
     };
-    circadianAnchors: Array<{ hour: number; energy: number }>;
+    scheduleAnchors: Array<{ hour: number; energy: number }>;
     dndStartHour: number;
     dndEndHour: number;
-    lorebooks: Array<{
+    referenceBooks: Array<{
       id: string;
       title: string;
       keys: string[];
@@ -165,14 +165,14 @@ export interface ConsoleStudioState {
     lastLatencyMs: number;
     status: "ready" | "configured" | "untested" | "error";
   }>;
-  brainRouting: Record<
-    "W1_fast_dialogue" | "W2_agency_planner" | "W3_sleep_curiosity" | "W4_multimodal" | "L0_crisis_classifier",
+  computeRouting: Record<
+    "W1_fast_dialogue" | "W2_agency_planner" | "W3_background_consolidation" | "W4_multimodal" | "L0_policy_guard",
     { primaryId: string; fallbackId: string; label: string }
   >;
-  metabolicPolicy: {
+  computeBudgetPolicy: {
     dailyTokenBudget: number;
     usedTokensToday: number;
-    sleepyThresholdPct: number;
+    fallbackThresholdPct: number;
     emergencyReservePct: number;
     autoDowngradeEnabled: boolean;
   };
@@ -228,9 +228,9 @@ export interface ConsoleStudioState {
     enabled: boolean;
   }>;
   evolution: {
-    sleepFirewall: {
+    consolidationFirewall: {
       level0Only: boolean;
-      blockPlayfulBanter: boolean;
+      blockNonLiteralFrames: boolean;
       autoTriggerIdleMins: number;
       maxArchivePct: number;
     };
@@ -241,12 +241,12 @@ export interface ConsoleStudioState {
       urlOrRef: string;
       enabled: boolean;
     }>;
-    dreamJournal: Array<{
+    consolidationJournal: Array<{
       id: string;
       date: string;
       title: string;
       content: string;
-      kind: "dream" | "curiosity_note";
+      kind: "consolidation_summary" | "curiosity_note";
     }>;
     growthProposals: Array<{
       id: string;
@@ -265,7 +265,7 @@ export interface ConsoleStudioState {
     topK: number;
     denseWeight: number;
     bm25Weight: number;
-    honestForgetThreshold: number;
+    uncertaintyThreshold: number;
   };
   agency: {
     subAgents: Array<{
@@ -360,10 +360,10 @@ export interface ConsoleStudioState {
     auth2faEnabled: boolean;
     proxyUrl: string;
     codeSandboxEnabled: boolean;
-    sb243BreakMinutes: number;
-    crisisHotlineRegion: string;
+    breakReminderMinutes: number;
+    safetyContactInfo: string;
     appearance: "light" | "dark";
-    soulTheme: "sakura-pink" | "astral-blue" | "cyber-emerald";
+    accentTheme: "sakura-pink" | "astral-blue" | "cyber-emerald";
   };
 }
 
@@ -380,10 +380,10 @@ export interface LiveConversationSession {
 }
 
 export interface ConsoleLiveSnapshot {
-  sleepJournal?: Array<{ title: string; date: string; content: string }>;
-  soulId: string;
+  consolidationJournal?: Array<{ title: string; date: string; content: string }>;
+  instanceId: string;
   personaName: string;
-  soulDir: string;
+  instanceDir: string;
   targetInstance: "live" | `sandbox:${string}`;
   stateRev: number;
   virtualTsMs: number;
@@ -392,9 +392,9 @@ export interface ConsoleLiveSnapshot {
   memoriesCount: number;
   tracesCount: number;
   redactionLedgerCount: number;
-  metabolicEnergy?: number;
-  circadianEnergy?: number;
-  moodValence?: number;
+  computeEnergy?: number;
+  scheduleEnergy?: number;
+  stateValence?: number;
   socialLonging?: number;
   frictionTension: number;
   trustBond?: number;
@@ -420,21 +420,22 @@ export interface ConsoleLiveSnapshot {
   latestTrace?: VerifiableTurnTrace;
   telemetryEntries: LiveTelemetryEntry[];
   homeostasisSamples: LiveHomeostasisSample[];
-  sb243Metrics: Array<{ year_month: string; crisis_referral_triggered_count: number }>;
+  policyAuditMetrics: Array<{ year_month: string; policy_intervention_count: number }>;
   pragmaStatus: { journal_mode: string; foreign_keys: number; secure_delete: number };
   recentTranscript: Array<{ id: string; role: "user" | "assistant"; text: string; timestamp?: string }>;
   studioConfig?: ConsoleStudioState;
   infrastructure?: HostInfrastructureConfig;
-  soulProfiles?: SoulProfileAndCapabilitiesConfig;
+  instanceProfiles?: InstanceProfileAndCapabilitiesConfig;
   providerUsages?: Record<string, Array<{ scope: string; targetId: string; targetLabel: string }>>;
   modelUsages?: Record<string, Array<{ scope: string; targetId: string; targetLabel: string }>>;
   skills?: AgentSkillRecord[];
   promptPreviewPrivate?: PromptCompiledPreview;
   promptPreviewPublic?: PromptCompiledPreview;
   conversations?: LiveConversationSession[];
-  availableSouls?: Array<{ id: string; name: string; role: string; path: string; active: boolean }>;
-  hasAwakenedSoul?: boolean;
+  availableInstances?: Array<{ id: string; name: string; role: string; path: string; active: boolean }>;
+  hasActiveInstance?: boolean;
   readiness?: DeploymentReadinessReport;
+  hostBlueprints?: Array<{ blueprintId: string; name: string; description: string; creator?: string; tags: string[] }>;
   hostCards?: Array<{ cardId: string; name: string; description: string; creator?: string; tags: string[] }>;
   narrativeText?: string;
 }

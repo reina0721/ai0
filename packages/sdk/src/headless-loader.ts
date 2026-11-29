@@ -157,7 +157,7 @@ export async function discoverAndMountExtensions(
           slug: folderSlug,
           displayName: parsed.frontmatter.display_name,
           description: parsed.frontmatter.description,
-          source: "soul_user",
+          source: "instance_user",
           filePath: skillPath,
           readonly: false,
           enabled: true,

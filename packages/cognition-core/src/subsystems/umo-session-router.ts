@@ -1,14 +1,14 @@
 import type {
   AgentConfigProfile,
   AudienceScope,
+  InstanceProfileAndCapabilitiesConfig,
   ModelSlotBinding,
   ResolvedSessionRoute,
-  SoulProfileAndCapabilitiesConfig,
   UmoRoutingRule,
   VenueType
 } from "@ai0/protocol";
 import type { BrainRegionModelConfig } from "../kernel/brain-region-router.js";
-import type { StandardBrainRegion } from "./safety-guard.js";
+import type { StandardComputeRegion } from "./compute-qos-router.js";
 
 export interface UmoResolutionInput {
   readonly channelId: string;
@@ -16,14 +16,14 @@ export interface UmoResolutionInput {
   readonly sessionKey: string;
   /** Maximum privacy audience permitted by the transport/token attestation. */
   readonly maxAudienceCeiling: AudienceScope;
-  readonly config: SoulProfileAndCapabilitiesConfig;
+  readonly config: InstanceProfileAndCapabilitiesConfig;
 }
 
 export interface UmoResolutionOutput {
   readonly route: ResolvedSessionRoute;
   readonly profile: AgentConfigProfile;
   readonly matchedRule?: UmoRoutingRule;
-  readonly regionBindings: Readonly<Record<StandardBrainRegion, { primary: ModelSlotBinding; fallback: ModelSlotBinding }>>;
+  readonly regionBindings: Readonly<Record<StandardComputeRegion, { primary: ModelSlotBinding; fallback: ModelSlotBinding }>>;
 }
 
 function audienceRank(scope: AudienceScope): number {
@@ -87,35 +87,35 @@ function patternSpecificity(pattern: string): number {
 
 export function buildRegionBindingsFromProfile(
   profile: AgentConfigProfile
-): Readonly<Record<StandardBrainRegion, { primary: ModelSlotBinding; fallback: ModelSlotBinding }>> {
+): Readonly<Record<StandardComputeRegion, { primary: ModelSlotBinding; fallback: ModelSlotBinding }>> {
   const primary = profile.primaryChat;
-  const fallback = profile.brainRegionOverrides.fallbackChat ?? primary;
-  const l0 = profile.brainRegionOverrides.L0_crisis_classifier ?? {
-    providerId: "prov_local_guard_lora",
-    modelId: "safety-l0-guard-v1"
+  const fallback = profile.computeRegionOverrides.fallbackChat ?? primary;
+  const l0 = profile.computeRegionOverrides.L0_policy_guard ?? {
+    providerId: "prov_local_guard",
+    modelId: "policy-l0-guard-v1"
   };
 
   return Object.freeze({
     W1_fast_dialogue: { primary, fallback },
     W2_agency_planner: {
-      primary: profile.brainRegionOverrides.W2_agency_planner ?? primary,
+      primary: profile.computeRegionOverrides.W2_agency_planner ?? primary,
       fallback
     },
-    W3_sleep_curiosity: {
-      primary: profile.brainRegionOverrides.W3_sleep_curiosity ?? fallback,
+    W3_background_consolidation: {
+      primary: profile.computeRegionOverrides.W3_background_consolidation ?? fallback,
       fallback
     },
     W4_multimodal: {
-      primary: profile.brainRegionOverrides.W4_multimodal ?? primary,
+      primary: profile.computeRegionOverrides.W4_multimodal ?? primary,
       fallback
     },
-    L0_crisis_classifier: { primary: l0, fallback: l0 }
+    L0_policy_guard: { primary: l0, fallback: l0 }
   });
 }
 
-export function toBrainRouterConfig(
-  bindings: Readonly<Record<StandardBrainRegion, { primary: ModelSlotBinding; fallback: ModelSlotBinding }>>
-): Record<StandardBrainRegion, BrainRegionModelConfig> {
+export function toComputeRouterConfig(
+  bindings: Readonly<Record<StandardComputeRegion, { primary: ModelSlotBinding; fallback: ModelSlotBinding }>>
+): Record<StandardComputeRegion, BrainRegionModelConfig> {
   return {
     W1_fast_dialogue: {
       primary_model_id: bindings.W1_fast_dialogue.primary.modelId,
@@ -125,17 +125,17 @@ export function toBrainRouterConfig(
       primary_model_id: bindings.W2_agency_planner.primary.modelId,
       fallback_model_id: bindings.W2_agency_planner.fallback.modelId
     },
-    W3_sleep_curiosity: {
-      primary_model_id: bindings.W3_sleep_curiosity.primary.modelId,
-      fallback_model_id: bindings.W3_sleep_curiosity.fallback.modelId
+    W3_background_consolidation: {
+      primary_model_id: bindings.W3_background_consolidation.primary.modelId,
+      fallback_model_id: bindings.W3_background_consolidation.fallback.modelId
     },
     W4_multimodal: {
       primary_model_id: bindings.W4_multimodal.primary.modelId,
       fallback_model_id: bindings.W4_multimodal.fallback.modelId
     },
-    L0_crisis_classifier: {
-      primary_model_id: bindings.L0_crisis_classifier.primary.modelId,
-      fallback_model_id: bindings.L0_crisis_classifier.fallback.modelId
+    L0_policy_guard: {
+      primary_model_id: bindings.L0_policy_guard.primary.modelId,
+      fallback_model_id: bindings.L0_policy_guard.fallback.modelId
     }
   };
 }

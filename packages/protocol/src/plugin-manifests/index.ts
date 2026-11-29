@@ -36,8 +36,14 @@ export const WellKnownExtensionFacetIdSchema = z.enum([
   "agent.tool_provider",
   "agent.skill_manual",
   "agent.model_adapter",
+  "agent.embedding_adapter",
+  "agent.transcription_adapter",
+  "agent.speech_adapter",
+  "agent.image_generation_adapter",
   "agent.context_contributor",
+  "agent.context_compactor",
   "agent.execution_guard",
+  "agent.sandbox_driver",
   "perception.ingress",
   "perception.source",
   "perception.transducer",
@@ -96,7 +102,7 @@ export const ExtensionServicesSchema = z.object({
 });
 
 export const ExtensionCarrierKindSchema = z.enum([
-  "declarative_soul_asset",
+  "declarative_blueprint_asset",
   "markdown_skill_manual",
   "zero_code_protocol_bridge",
   "visual_cognitive_flow",
@@ -141,7 +147,7 @@ export type ConsoleUiSlotContribution = z.infer<
   typeof ConsoleUiSlotContributionSchema
 >;
 
-export const PluginOriginSchema = z.enum(["builtin", "soul", "external"]);
+export const PluginOriginSchema = z.enum(["builtin", "instance", "external"]);
 export type PluginOrigin = z.infer<typeof PluginOriginSchema>;
 
 export const RuntimeConsoleUiSlotSchema = ConsoleUiSlotContributionSchema.extend({
@@ -371,7 +377,7 @@ export type OrchestrationRules = z.infer<typeof OrchestrationRulesSchema>;
 
 const CustomBlackboardSlotIdSchema = z
   .string()
-  .regex(/^slot\.custom_organs\..+$/);
+  .regex(/^slot\.custom(?:_organs)?\..+$/);
 
 export const BlackboardSlotIdSchema = z.union([
   z.enum([
@@ -379,10 +385,10 @@ export const BlackboardSlotIdSchema = z.union([
     "slot.tier1_core_dna",
     "slot.tier2_narrative_self",
     "slot.embodiment_and_sensory_buckets",
-    "slot.homeostasis_and_vitality",
+    "slot.continuous_state_dynamics",
     "slot.recalled_memories_and_rag",
     "slot.prospective_commitments_and_tasks",
-    "slot.lorebook_triggered"
+    "slot.reference_context_triggered"
   ]),
   CustomBlackboardSlotIdSchema
 ]);
@@ -423,7 +429,7 @@ export const ThemeColorPresetSchema = z.union([
 export type ThemeColorPreset = z.infer<typeof ThemeColorPresetSchema>;
 
 export const VoiceSignatureSchema = z.object({
-  catchphrases: z.array(z.string()),
+  signature_phrases: z.array(z.string()).default([]),
   pronouns: z.object({ self: z.string(), owner: z.string() }),
   target_sentence_length: z.enum(["short", "medium", "expressive"]),
   forbidden_corporate_phrases: z.array(z.string())
@@ -446,7 +452,7 @@ export type ProactivityPolicy = z.infer<typeof ProactivityPolicySchema>;
 
 /** Carrier I: identity.yaml. */
 export const IdentityYamlSchema = z.object({
-  soul_id: z.string(),
+  instance_id: z.string(),
   display_name: z.string(),
   theme_color_preset: ThemeColorPresetSchema.optional(),
   ontological_contract: OntologicalContractSchema,
@@ -458,7 +464,7 @@ export const IdentityYamlSchema = z.object({
 });
 export type IdentityYaml = z.infer<typeof IdentityYamlSchema>;
 
-export const LorebookEntrySchema = z.object({
+export const ReferenceBookEntrySchema = z.object({
   entry_id: z.string(),
   keys: z.array(z.string()),
   secondary_keys: z.array(z.string()).optional(),
@@ -468,15 +474,15 @@ export const LorebookEntrySchema = z.object({
   max_token_budget: z.number(),
   enabled: z.boolean()
 });
-export type LorebookEntry = z.infer<typeof LorebookEntrySchema>;
+export type ReferenceBookEntry = z.infer<typeof ReferenceBookEntrySchema>;
 
-/** Carrier I: lorebook.yaml. */
-export const LorebookYamlSchema = z.object({
+/** Carrier I: reference_book.yaml (generalized keyword-triggered context book). */
+export const ReferenceBookYamlSchema = z.object({
   book_id: z.string(),
   title: z.string(),
-  entries: z.array(LorebookEntrySchema)
+  entries: z.array(ReferenceBookEntrySchema)
 });
-export type LorebookYaml = z.infer<typeof LorebookYamlSchema>;
+export type ReferenceBookYaml = z.infer<typeof ReferenceBookYamlSchema>;
 
 export const MilestoneCategorySchema = z.enum([
   "temporal_anniversary",
@@ -557,7 +563,7 @@ export type ScenarioStep = z.infer<typeof ScenarioStepSchema>;
 export const ScenarioPlaybookSchema = z.object({
   scenario_id: z.string(),
   description: z.string(),
-  initial_soul_snapshot: z.string(),
+  initial_instance_snapshot: z.string(),
   target_instance_mode: z.literal("sandbox_fork"),
   ablation_matrix_runs: z.array(
     z.object({ run_name: z.string(), disabled_organs: z.array(z.string()) })
@@ -578,12 +584,24 @@ export const ScopedCapabilityTokenSchema = z.object({
 });
 export type ScopedCapabilityToken = z.infer<typeof ScopedCapabilityTokenSchema>;
 
+export const ExtensionLifecycleStatusSchema = z.enum([
+  "announced",
+  "config_needed",
+  "configured",
+  "active",
+  "disabled",
+  "waiting_dependencies",
+  "faulted_isolated"
+]);
+export type ExtensionLifecycleStatus = z.infer<typeof ExtensionLifecycleStatusSchema>;
+
 export const ExtensionPersistentStateSchema = z.object({
   extension_id: z.string(),
   carrier_kind: ExtensionCarrierKindSchema,
   facets: z.array(ExtensionFacetIdSchema),
   enabled: z.boolean(),
-  status: z.enum(["active", "disabled", "waiting_dependencies", "faulted_isolated"]),
+  status: ExtensionLifecycleStatusSchema,
+  missing_config_keys: z.array(z.string()).optional(),
   active_profile: z.string().optional(),
   config_values: z.record(z.unknown()),
   permission_overrides: ExtensionPermissionsSchema,

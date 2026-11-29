@@ -41,7 +41,7 @@ const workspaces = {
   "/system/simulator": "协议模拟器",
   "/system/settings": "灵魂实例与导出",
   "/system/security": "安全认证与外观",
-  "/system/compliance": "合规护栏 (SB 243)",
+  "/system/compliance": "权限矩阵与合规护栏",
 
   // Legacy URL compatibility redirects
   "/models/providers": "服务提供商",

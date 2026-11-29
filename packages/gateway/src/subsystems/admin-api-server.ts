@@ -13,12 +13,12 @@ const ROUTES = [
   { methods: ["POST"], pattern: /^\/api\/admin\/v1\/blackboard\/compile-preview$/, operation: "blackboard.compilePreview" },
   { methods: ["GET"], pattern: /^\/api\/admin\/v1\/channels\/topology$/, operation: "channels.topology" },
   { methods: ["GET", "PATCH", "POST"], pattern: /^\/api\/admin\/v1\/channels\/thalamic-gate$/, operation: "channels.thalamicGate" },
-  { methods: ["POST"], pattern: /^\/api\/admin\/v1\/soul\/distill$/, operation: "soul.distill" },
-  { methods: ["POST"], pattern: /^\/api\/admin\/v1\/soul\/lorebooks\/simulate$/, operation: "soul.lorebooks.simulate" },
-  { methods: ["GET", "PATCH"], pattern: /^\/api\/admin\/v1\/soul\/homeostasis$/, operation: "soul.homeostasis" },
+  { methods: ["POST"], pattern: /^\/api\/admin\/v1\/instance\/distill$/, operation: "instance.distill" },
+  { methods: ["POST"], pattern: /^\/api\/admin\/v1\/instance\/reference-books\/simulate$/, operation: "instance.referenceBooks.simulate" },
+  { methods: ["GET", "PATCH"], pattern: /^\/api\/admin\/v1\/instance\/continuous-state$/, operation: "instance.continuousState" },
   { methods: ["GET"], pattern: /^\/api\/admin\/v1\/memory\/lineage$/, operation: "memory.lineage" },
   { methods: ["POST"], pattern: /^\/api\/admin\/v1\/memory\/hard-forget$/, operation: "memory.hardForget" },
-  { methods: ["POST"], pattern: /^\/api\/admin\/v1\/memory\/topic-seal$/, operation: "memory.topicSeal" },
+  { methods: ["POST"], pattern: /^\/api\/admin\/v1\/memory\/restricted-guard$/, operation: "memory.restrictedGuard" },
   { methods: ["POST"], pattern: /^\/api\/admin\/v1\/memory\/knowledge\/unmount-gist$/, operation: "memory.knowledge.unmountGist" },
   { methods: ["POST"], pattern: /^\/api\/admin\/v1\/memory\/relationship\/release-knot$/, operation: "memory.relationship.releaseKnot" },
   { methods: ["GET", "PATCH"], pattern: /^\/api\/admin\/v1\/models\/routing$/, operation: "models.routing" },
@@ -39,13 +39,17 @@ const ROUTES = [
   { methods: ["DELETE"], pattern: /^\/api\/admin\/v1\/extensions\/(?<extensionId>[^/]+)$/, operation: "extensions.uninstall" },
   { methods: ["GET"], pattern: /^\/api\/admin\/v1\/runtime\/traces$/, operation: "runtime.traces" },
   { methods: ["POST"], pattern: /^\/api\/admin\/v1\/runtime\/agent$/, operation: "runtime.agent" },
+  { methods: ["POST"], pattern: /^\/api\/admin\/v1\/runtime\/approvals\/(?<checkpointId>[^/]+)$/, operation: "runtime.approvalDecision" },
   { methods: ["GET"], pattern: /^\/api\/admin\/v1\/runtime\/model-requests\/(?<stepId>[^/]+)$/, operation: "runtime.modelRequest" },
+  { methods: ["GET", "POST"], pattern: /^\/api\/admin\/v1\/sessions$/, operation: "sessions.collection" },
+  { methods: ["POST"], pattern: /^\/api\/admin\/v1\/sessions\/(?<sessionId>[^/]+)\/fork$/, operation: "sessions.fork" },
+  { methods: ["POST"], pattern: /^\/api\/admin\/v1\/sessions\/(?<sessionId>[^/]+)\/rewind$/, operation: "sessions.rewind" },
   { methods: ["POST"], pattern: /^\/api\/admin\/v1\/clock\/advance$/, operation: "clock.advance" },
   { methods: ["POST"], pattern: /^\/api\/admin\/v1\/sandbox\/fork$/, operation: "sandbox.fork" },
   { methods: ["POST"], pattern: /^\/api\/admin\/v1\/sandbox\/inject$/, operation: "sandbox.inject" },
   { methods: ["POST"], pattern: /^\/api\/admin\/v1\/sandbox\/scenarios\/run$/, operation: "sandbox.scenarios.run" },
   { methods: ["GET", "POST"], pattern: /^\/api\/admin\/v1\/system\/snapshots\/rollback$/, operation: "system.snapshots.rollback" },
-  { methods: ["GET", "POST"], pattern: /^\/api\/admin\/v1\/system\/safety-sb243$/, operation: "system.safetySb243" },
+  { methods: ["GET", "POST"], pattern: /^\/api\/admin\/v1\/system\/policy-audit$/, operation: "system.policyAudit" },
   { methods: ["GET", "POST"], pattern: /^\/api\/admin\/v1\/integrations\/sources$/, operation: "integrations.sources" },
   { methods: ["PATCH", "DELETE"], pattern: /^\/api\/admin\/v1\/integrations\/sources\/(?<sourceId>[^/]+)$/, operation: "integrations.sourceItem" },
   { methods: ["POST"], pattern: /^\/api\/admin\/v1\/integrations\/sources\/(?<sourceId>[^/]+)\/keys$/, operation: "integrations.sourceKeys" },
@@ -68,15 +72,18 @@ const ROUTES = [
   { methods: ["GET", "PATCH"], pattern: /^\/api\/admin\/v1\/system\/settings$/, operation: "system.settings" },
   { methods: ["GET"], pattern: /^\/api\/admin\/v1\/readiness$/, operation: "system.readiness" },
   { methods: ["POST"], pattern: /^\/api\/admin\/v1\/host\/claim$/, operation: "host.claim" },
+  { methods: ["GET", "POST"], pattern: /^\/api\/admin\/v1\/blueprints$/, operation: "blueprints.collection" },
+  { methods: ["GET", "DELETE"], pattern: /^\/api\/admin\/v1\/blueprints\/(?<blueprintId>[^/]+)$/, operation: "blueprints.item" },
   { methods: ["GET", "POST"], pattern: /^\/api\/admin\/v1\/cards$/, operation: "cards.collection" },
   { methods: ["GET", "DELETE"], pattern: /^\/api\/admin\/v1\/cards\/(?<cardId>[^/]+)$/, operation: "cards.item" },
-  { methods: ["GET"], pattern: /^\/api\/admin\/v1\/souls$/, operation: "souls.collection" },
-  { methods: ["POST"], pattern: /^\/api\/admin\/v1\/souls\/awaken$/, operation: "souls.awaken" },
-  { methods: ["POST"], pattern: /^\/api\/admin\/v1\/souls\/select$/, operation: "souls.select" },
-  { methods: ["GET"], pattern: /^\/api\/admin\/v1\/souls\/(?<soulId>[^/]+)\/export-card$/, operation: "souls.exportCard" }
+  { methods: ["GET"], pattern: /^\/api\/admin\/v1\/instances$/, operation: "instances.collection" },
+  { methods: ["POST"], pattern: /^\/api\/admin\/v1\/instances\/instantiate$/, operation: "instances.instantiate" },
+  { methods: ["POST"], pattern: /^\/api\/admin\/v1\/instances\/select$/, operation: "instances.select" },
+  { methods: ["GET"], pattern: /^\/api\/admin\/v1\/instances\/(?<instanceId>[^/]+)\/export-blueprint$/, operation: "instances.exportBlueprint" },
+  { methods: ["GET"], pattern: /^\/api\/admin\/v1\/instances\/(?<instanceId>[^/]+)\/export-card$/, operation: "instances.exportCard" }
 ] as const;
 
-export type AdminOperation = (typeof ROUTES)[number]["operation"];
+export type AdminOperation = (typeof ROUTES)[number]["operation"] | `plugin.${string}`;
 export type AdminTelemetryTrack = "[EVENT]" | "[TRACE]" | "[AGENCY]" | "[SYS]";
 
 export interface AdminRequest {
@@ -87,15 +94,26 @@ export interface AdminRequest {
   query?: Record<string, string | undefined>;
   body?: unknown;
 }
-export interface AdminResponse { status: number; body: unknown }
+export interface AdminResponse {
+  status: number;
+  body: unknown;
+}
 export interface AdminRouteContext {
   operation: AdminOperation;
   target_instance: "live" | `sandbox:${string}`;
   params: Readonly<Record<string, string>>;
 }
 export type AdminRouteHandler = (
-  request: Readonly<AdminRequest>, context: Readonly<AdminRouteContext>
+  request: Readonly<AdminRequest>,
+  context: Readonly<AdminRouteContext>
 ) => unknown | AdminResponse | Promise<unknown | AdminResponse>;
+
+export interface PluginAdminRouteRegistration {
+  readonly pluginId: string;
+  readonly methods: readonly ("GET" | "POST" | "PUT" | "PATCH" | "DELETE")[];
+  readonly subPath: string;
+  readonly handler: AdminRouteHandler;
+}
 
 export interface AdminTelemetryFrame {
   sequence: number;
@@ -138,6 +156,16 @@ export class PrivilegedAdminServer {
   private readonly ownerToken: string;
   private readonly clock: IVirtualClock;
   private readonly handlers: Partial<Record<AdminOperation, AdminRouteHandler>>;
+  private readonly pluginRoutes = new Map<
+    string,
+    {
+      readonly pluginId: string;
+      readonly methods: readonly string[];
+      readonly fullPath: string;
+      readonly operation: `plugin.${string}`;
+      readonly handler: AdminRouteHandler;
+    }
+  >();
   private readonly fallbackHandler?: AdminRouteHandler;
   private readonly maxBodyBytes: number;
   private readonly telemetrySubscribers = new Set<(frame: AdminTelemetryFrame) => void>();
@@ -162,6 +190,28 @@ export class PrivilegedAdminServer {
     if (!this.ownerToken) throw new TypeError("ownerToken must not be empty.");
   }
 
+  /**
+   * Registers a plugin-owned Admin route at `/api/admin/v1/plugins/<pluginId>/<subPath>`
+   * and returns an automatic disposer for clean unmounting.
+   */
+  registerPluginAdminRoute(reg: PluginAdminRouteRegistration): () => void {
+    const cleanSubPath = reg.subPath.replace(/^\/+|\/+$/gu, "");
+    const fullPath = cleanSubPath
+      ? `${ADMIN_API_PREFIX}/plugins/${encodeURIComponent(reg.pluginId)}/${cleanSubPath}`
+      : `${ADMIN_API_PREFIX}/plugins/${encodeURIComponent(reg.pluginId)}`;
+    const key = `${reg.pluginId}::${fullPath}`;
+    this.pluginRoutes.set(key, {
+      pluginId: reg.pluginId,
+      methods: reg.methods.map((m) => m.toUpperCase()),
+      fullPath,
+      operation: `plugin.${reg.pluginId}.${cleanSubPath || "root"}`,
+      handler: reg.handler
+    });
+    return () => {
+      this.pluginRoutes.delete(key);
+    };
+  }
+
   async handleRequest(request: AdminRequest): Promise<AdminResponse> {
     if (!this.isAuthorized(request.headers)) return { status: 401, body: { error: "UNAUTHORIZED" } };
     const method = request.method.toUpperCase();
@@ -175,6 +225,35 @@ export class PrivilegedAdminServer {
         isCoreOrganAblation(request.body, path))
     ) {
       return { status: 403, body: { error: "LIVE_SOVEREIGNTY_FENCE_VIOLATION" } };
+    }
+
+    // Check dynamic plugin-registered routes first
+    const matchedPluginRoutes = [...this.pluginRoutes.values()].filter((r) => r.fullPath === path);
+    if (matchedPluginRoutes.length > 0) {
+      const selectedPluginRoute = matchedPluginRoutes.find((r) => r.methods.includes(method));
+      if (!selectedPluginRoute) {
+        return {
+          status: 405,
+          body: { error: "METHOD_NOT_ALLOWED", allowed_methods: [...matchedPluginRoutes[0]!.methods] }
+        };
+      }
+      const context: AdminRouteContext = {
+        operation: selectedPluginRoute.operation,
+        target_instance: target,
+        params: { pluginId: selectedPluginRoute.pluginId }
+      };
+      try {
+        const result = await selectedPluginRoute.handler(Object.freeze({ ...request, method, path }), Object.freeze(context));
+        const response = isAdminResponse(result) ? result : { status: 200, body: result };
+        this.broadcastTelemetry("[SYS]", { operation: selectedPluginRoute.operation, status: response.status }, target);
+        return response;
+      } catch (error) {
+        this.broadcastTelemetry("[SYS]", { operation: selectedPluginRoute.operation, error: true }, target);
+        return {
+          status: 500,
+          body: { error: "ADMIN_HANDLER_FAILURE", message: error instanceof Error ? error.message : String(error) }
+        };
+      }
     }
 
     const pathRoutes = ROUTES.map((route) => ({ route, match: route.pattern.exec(path) })).filter(

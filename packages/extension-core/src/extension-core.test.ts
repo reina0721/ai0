@@ -152,4 +152,150 @@ describe("ExtensionCoreHost", () => {
     host.setPackageEnabled("first", false);
     expect(host.allowsReadDomain("first", "D1_WORKING_TURN")).toBe(false);
   });
+
+  it("supports AIRI 5-state readiness, persistent contract archive ledger, semantic bridges, and Kits", async () => {
+    const ledgerMap = new Map<string, import("./index.js").ArchivedDynamicContractRecord>();
+    const ledger: import("./index.js").ContractArchiveLedgerPort = {
+      saveContract: (rec) => ledgerMap.set(rec.id, structuredClone(rec)),
+      getArchivedContract: (id) => ledgerMap.get(id),
+      listArchivedContracts: (kind) =>
+        [...ledgerMap.values()].filter((item) => !kind || item.kind === kind)
+    };
+    const host = new ExtensionCoreHost({ contractArchiveLedger: ledger });
+
+    const reqManifest: Ai0ExtensionManifest = {
+      ...manifest("needs.key", [other.id]),
+      console_contributions: {
+        config_fields: [{ key: "api_token", label: "API Token", type: "secret", required: true }]
+      }
+    };
+    const announced = host.announcePackage(reqManifest);
+    expect(announced.status).toBe("config_needed");
+    expect(announced.missingConfigKeys).toEqual(["api_token"]);
+
+    const stillNeeded = host.mountPackage(
+      {
+        manifest: reqManifest,
+        activate(scope) {
+          scope.contributeFacet(other, "ready");
+        }
+      },
+      {}
+    );
+    expect(stillNeeded.status).toBe("config_needed");
+    expect(host.listFacets(other)).toHaveLength(0);
+
+    host.configurePackage("needs.key", { api_token: "sk-live-123" }, stillNeeded.rev);
+    expect(host.getPackage("needs.key")?.status).toBe("active");
+    expect(host.listFacets(other)).toHaveLength(1);
+
+    // Spawn emergent contracts + bridge + Kit
+    host.mountPackage({
+      manifest: {
+        ...manifest("vision.producer", []),
+        contracts: {
+          defines: [{ kind: "perception_event", namespace: "vision", name: "frown", version: 1 }]
+        }
+      },
+      activate(scope) {
+        scope.registerDynamicContract({
+          kind: "perception_event",
+          namespace: "vision",
+          name: "frown",
+          version: 1,
+          jsonSchema: {
+            type: "object",
+            required: ["furrowDepth"],
+            properties: { furrowDepth: { type: "number", minimum: 0, maximum: 1 } }
+          },
+          parse: (raw) => {
+            const obj = raw as { furrowDepth?: unknown };
+            if (typeof obj?.furrowDepth !== "number") throw new Error("bad furrowDepth");
+            return { furrowDepth: obj.furrowDepth };
+          }
+        });
+        scope.provideKit({
+          contract: {
+            kitId: "vision:detect_cue",
+            version: 1,
+            kind: "service",
+            inputJsonSchema: { type: "object", required: ["frameId"], properties: { frameId: { type: "string" } } },
+            outputJsonSchema: { type: "object", required: ["furrowDepth"], properties: { furrowDepth: { type: "number" } } }
+          },
+          invoke: async (inp: { frameId: string }) => ({ furrowDepth: inp.frameId === "f1" ? 0.8 : 0.1 })
+        });
+      }
+    });
+
+    host.mountPackage({
+      manifest: {
+        ...manifest("affect.bridge", []),
+        contracts: {
+          defines: [{ kind: "perception_event", namespace: "affect", name: "facial_tension", version: 1 }]
+        }
+      },
+      activate(scope) {
+        scope.registerDynamicContract({
+          kind: "perception_event",
+          namespace: "affect",
+          name: "facial_tension",
+          version: 1,
+          jsonSchema: {
+            type: "object",
+            required: ["tensionScore"],
+            properties: { tensionScore: { type: "number" } }
+          },
+          parse: (raw) => raw as { tensionScore: number }
+        });
+        scope.registerDynamicContractBridge({
+          from: { kind: "perception_event", namespace: "vision", name: "frown", version: 1 },
+          to: { kind: "perception_event", namespace: "affect", name: "facial_tension", version: 1 },
+          bridge: (src: { furrowDepth: number }) => ({ tensionScore: Math.round(src.furrowDepth * 100) })
+        });
+      }
+    });
+
+    const kitOut = await host.invokeKit<{ frameId: string }, { furrowDepth: number }>("vision:detect_cue", 1, {
+      frameId: "f1"
+    });
+    expect(kitOut).toEqual({ furrowDepth: 0.8 });
+
+    const scopedDeny = host.createScopedView({ deniedPackages: ["vision.producer"] });
+    await expect(scopedDeny.invokeKit("vision:detect_cue", 1, { frameId: "f1" })).rejects.toThrow(/unavailable/i);
+
+    const bridged = host.bridgeDynamicContractPayload<{ tensionScore: number }>(
+      { kind: "perception_event", namespace: "vision", name: "frown", version: 1 },
+      { kind: "perception_event", namespace: "affect", name: "facial_tension", version: 1 },
+      { furrowDepth: 0.75 }
+    );
+    expect(bridged).toEqual({ tensionScore: 75 });
+
+    // Unmount producer -> contract transitions to dormant_archived, historical replay still validates!
+    host.unmountPackage("vision.producer");
+    expect(host.listDynamicContracts("perception_event").map((c) => c.id)).toEqual([
+      "perception_event:affect.facial_tension@1"
+    ]);
+    const withArchived = host.listDynamicContracts("perception_event", { includeArchived: true });
+    expect(withArchived.find((c) => c.name === "frown")?.lifecycleStatus).toBe("dormant_archived");
+    expect(
+      host.validateDynamicContractPayload(
+        "perception_event",
+        "vision",
+        "frown",
+        1,
+        { furrowDepth: 0.5 },
+        { allowArchived: true }
+      )
+    ).toEqual({ furrowDepth: 0.5 });
+    expect(() =>
+      host.validateDynamicContractPayload(
+        "perception_event",
+        "vision",
+        "frown",
+        1,
+        { furrowDepth: "not-a-number" },
+        { allowArchived: true }
+      )
+    ).toThrow(/archived dynamic contract/i);
+  });
 });

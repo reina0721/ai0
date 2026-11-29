@@ -33,7 +33,7 @@ const SAMPLE_MANIFEST_JSON = JSON.stringify(
     description: "在每日首次对话时附上柔和的晨间问候提示",
     version: "1.0.0",
     author: "me",
-    carrier_kind: "declarative_soul_asset",
+    carrier_kind: "declarative_blueprint_asset",
     facets: ["extension.asset_codec"],
     permissions: {
       read_blackboard_domains: ["D2_CONTINUOUS_STATES"],
@@ -290,7 +290,7 @@ export function InstalledPluginsTab(props: { snapshot?: ConsoleLiveSnapshot }): 
                     <div className="ai0-entity-card__title-row">
                       <strong>{ext.displayName}</strong>
                       <WorkspaceStatus data-tone={statusTone}>{statusText}</WorkspaceStatus>
-                      <WorkspaceTag>{isBuiltin ? "官方内置" : ext.origin === "soul" ? "灵魂目录" : "外部扩展"}</WorkspaceTag>
+                      <WorkspaceTag>{isBuiltin ? "官方内置" : ext.origin === "instance" ? "实例目录" : "外部扩展"}</WorkspaceTag>
                     </div>
                     <small>
                       <code>{ext.id}</code> · v{ext.version ?? "1.0.0"} · by {ext.author ?? "ai0"}

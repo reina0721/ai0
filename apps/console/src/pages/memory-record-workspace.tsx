@@ -85,8 +85,8 @@ export function MemoryRecordWorkspace({ eventsOnly }: { eventsOnly: boolean }) {
         await ctx.postAdmin("memory/hard-forget", targets);
         ctx.showToast("已完成级联擦除");
       } else {
-        await ctx.postAdmin("memory/topic-seal", { ...targets, topic_description: confirmation.label });
-        ctx.showToast("已封存话题并生成屏蔽记忆");
+        await ctx.postAdmin("memory/restricted-guard", { ...targets, policy_description: confirmation.label });
+        ctx.showToast("已设置策略屏蔽并生成守卫记录");
       }
       setConfirmation(undefined);
       setSelectedId(undefined);

@@ -359,4 +359,142 @@ describe("@ai0/agent-runtime universal Agent DIP & dual-loop verification", () =
     stopSource();
     agent.stop();
   });
+
+  it("unifies SessionGraph DAG fork/preemption, AmbientStimulus ReflexGate, async SubagentMailbox, HITL suspend/resume, and auto-provenance stamping", async () => {
+    const host = new ExtensionCoreHost();
+    let deployed = false;
+    host.mountPackage(
+      defineExtensionPackage({
+        manifest: {
+          ...baseManifest,
+          extension_id: "dip.highrisk",
+          display_name: "High Risk Tools",
+          facets: [agentToolProviderFacet.id]
+        },
+        activate(scope) {
+          scope.contributeFacet(agentToolProviderFacet, {
+            tools: [
+              {
+                name: "prod_deploy",
+                description: "Deploy release",
+                capabilityRisk: "high_side_effect_privileged",
+                inputSchema: stringSchema,
+                resultSchema: stringSchema,
+                execute: (call) => {
+                  deployed = true;
+                  return { status: "verified", value: `deployed:${String(call.input)}` };
+                },
+                project: (v) => v
+              }
+            ]
+          });
+        }
+      })
+    );
+
+    const agent = createUniversalAgent({
+      host,
+      enableIntrinsicTools: true,
+      suspendOnOwnerConfirm: true,
+      bypassPerception: true,
+      bypassExpression: true,
+      async *model({ rounds, messages }) {
+        const lastUser = [...messages].reverse().find((m) => m.role === "user");
+        const userText = lastUser && "content" in lastUser && typeof lastUser.content === "string" ? lastUser.content : "";
+        if (userText.startsWith("seed-mem") && rounds.length === 0) {
+          yield { kind: "tool", id: "pm1", name: "agent.propose_memory", input: { content: "API host is api.v1.local", memoryTier: "semantic_fact" } };
+          yield { kind: "finish" };
+          return;
+        }
+        if (userText.startsWith("derive-without-manual-ids") && rounds.length === 0) {
+          // Deliberately omit `basedOnMemoryIds` — Harness must auto-stamp from recalled memory provenance!
+          yield { kind: "tool", id: "pm2", name: "agent.propose_memory", input: { content: "Use https://api.v1.local/health", memoryTier: "semantic_fact" } };
+          yield { kind: "finish" };
+          return;
+        }
+        if (userText.startsWith("deploy-now") && rounds.length === 0) {
+          yield { kind: "tool", id: "dep1", name: "prod_deploy", input: "v2.0" };
+          yield { kind: "finish" };
+          return;
+        }
+        yield { kind: "delta", text: `echo:${userText} (msgs=${messages.length})` };
+        yield { kind: "finish" };
+      }
+    });
+
+    // 1. AmbientStimulus ReflexGate: sub-threshold suppressed, duplicate suppressed, opportunistic queued
+    const lowSalience = await agent.ingestAmbientStimulus({
+      source: "cpu_monitor",
+      urgency: "next_turn_opportunistic",
+      salience: 0.1,
+      summaryText: "CPU 12%",
+      nowMs: 100
+    });
+    expect(lowSalience.action).toBe("suppressed_by_reflex_gate");
+
+    const queuedOpp = await agent.ingestAmbientStimulus({
+      source: "ci_watcher",
+      urgency: "next_turn_opportunistic",
+      salience: 0.8,
+      summaryText: "PR #42 checks green",
+      nowMs: 150
+    });
+    expect(queuedOpp.action).toBe("queued_opportunity");
+
+    const dupOpp = await agent.ingestAmbientStimulus({
+      source: "ci_watcher",
+      urgency: "next_turn_opportunistic",
+      salience: 0.8,
+      summaryText: "PR #42 checks green",
+      nowMs: 200
+    });
+    expect(dupOpp.action).toBe("suppressed_by_reflex_gate");
+
+    // 2. Auto-provenance stamping without manual `basedOnMemoryIds`
+    await agent.ingest({ sessionId: "sess_main", text: "seed-mem", nowMs: 300 });
+    await agent.ingest({ sessionId: "sess_main", text: "derive-without-manual-ids for API host", nowMs: 400 });
+    const allMems = await agent.retrieveMemories({ query: "api.v1.local", audienceScope: "only_owner" });
+    const rootMem = allMems.find((m) => m.content === "API host is api.v1.local")!;
+    const derivedMem = allMems.find((m) => m.content.includes("/health"))!;
+    expect(derivedMem.basedOnMemoryIds).toContain(rootMem.memoryId);
+
+    const rev = await agent.reviseMemory({
+      targetMemoryId: rootMem.memoryId,
+      relation: "contradicts",
+      reason: "v1 host decommissioned"
+    });
+    expect(rev.invalidatedMemoryIds).toContain(derivedMem.memoryId);
+
+    // 3. SessionGraph fork & urgent preemption stack
+    const branch = agent.forkSession({ sourceSessionId: "sess_main", newSessionId: "sess_exp" });
+    expect(branch.parentSessionId).toBe("sess_main");
+    agent.preemptWithUrgentGoal({
+      sessionId: "sess_exp",
+      preemptedGoalSummary: "Finish migration benchmark",
+      reason: "urgent_alert"
+    });
+    const expTurn = await agent.ingest({ sessionId: "sess_exp", text: "handle alert", nowMs: 500 });
+    expect(expTurn.cycles[0]!.delivery.text).toContain("handle alert");
+    expect(agent.popResumedGoal("sess_exp")?.goalSummary).toBe("Finish migration benchmark");
+
+    // 4. Async background subagent + mailbox
+    const bg = agent.spawnBackgroundSubagent({ task: "background check", maxSteps: 2 }, { notifyViaAmbient: false });
+    agent.sendSubagentMessage(bg.subagentId, "ping child");
+    await expect.poll(() => agent.getBackgroundSubagent(bg.subagentId)?.status).toBe("completed");
+    expect(agent.getBackgroundSubagent(bg.subagentId)?.inbox).toHaveLength(1);
+    expect(agent.getBackgroundSubagent(bg.subagentId)?.outbox[0]?.content).toContain("echo:background check");
+
+    // 5. HITL suspendOnOwnerConfirm + resumeSuspendedTurn
+    const depTurn = await agent.ingest({ sessionId: "sess_main", text: "deploy-now", nowMs: 600 });
+    expect(depTurn.cycles[0]!.action.stopReason).toBe("suspended_for_approval");
+    expect(deployed).toBe(false);
+    const checkpoints = agent.listSuspendedCheckpoints();
+    expect(checkpoints).toHaveLength(1);
+
+    const resumed = await agent.resumeSuspendedTurn(checkpoints[0]!.checkpointId, { action: "approve" });
+    expect(deployed).toBe(true);
+    expect(resumed.action.stopReason).toBe("finished");
+
+    agent.stop();
+  });
 });

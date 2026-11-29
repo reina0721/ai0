@@ -17,10 +17,10 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
 
   it("wires Console WebUI, Channel A Protocol v0, 18 Admin APIs, SQLite Hard Forget, and 5-Step Golden Replay end-to-end over real HTTP", async () => {
     const tempRoot = mkdtempSync(join(tmpdir(), "ai0-e2e-"));
-    const soulDir = join(tempRoot, "e2e.soul");
+    const instanceDir = join(tempRoot, "e2e.agent");
     const ownerToken = "e2e-owner-secret-token";
     const runtime = createDefaultDaemonRuntime({
-      soulDir,
+      instanceDir,
       ownerMasterToken: ownerToken,
       allowDeterministicSandbox: true, capturePromptBodies: true
     });
@@ -48,7 +48,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
       runtime.storage.insertMemoryWithLineage({
         memory_id: memoryId, memory_tier: "episodic_experience", epistemic_type: "observed_firsthand",
         attributed_principal: "owner:local", visibility_scope: "only_owner", taint_level: "trusted_owner",
-        content_text: observation, emotional_valence: 0, base_importance: 0.8, stability_half_life: 168,
+        content_text: observation, base_importance: 0.8, stability_half_life: 168,
         recall_count: 0, created_virtual_ts: now, last_recalled_ts: now, valid_from_virtual_ts: now, created_at_rev: i + 1
       }, [{ parent_type: "event", parent_id: eventId }]);
     }
@@ -62,7 +62,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
     });
 
-    // 1. Live snapshot from seeded SQLite `.soul`
+    // 1. Live snapshot from seeded SQLite `.agent`
     const snapRes = await fetch(`${baseUrl}/api/admin/v1/snapshot`);
     expect(snapRes.status).toBe(200);
     const snap = (await snapRes.json()) as {
@@ -79,7 +79,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
     expect(snap.totalBlackboardTokens).toBeLessThanOrEqual(snap.maxBlackboardTokens);
     expect(snap.pragmaStatus.journal_mode.toLowerCase()).toBe("wal");
 
-    runtime.soulArchiveManager.createSnapshot("e2e-snapshot");
+    runtime.instanceArchiveManager.createSnapshot("e2e-snapshot");
     const rollbackPath = `${baseUrl}/api/admin/v1/system/snapshots/rollback`;
     const adminHeaders = { "content-type": "application/json", "x-ai0-owner-token": ownerToken };
     const snapshots = await fetch(rollbackPath, { headers: adminHeaders });
@@ -88,7 +88,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
     const badRollback = await fetch(rollbackPath, {
       method: "POST",
       headers: adminHeaders,
-      body: JSON.stringify({ snapshot_id: "../e2e.soul" })
+      body: JSON.stringify({ snapshot_id: "../e2e.agent" })
     });
     expect(badRollback.status).toBe(404);
     expect(runtime.storage.listEvents({ limit: 1 })).toHaveLength(1);
@@ -176,7 +176,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
     const bootstrap = (await bootstrapRes.json()) as {
       ok: boolean;
       ownerToken: string;
-      snapshot: { soulId: string; eventsCount: number };
+      snapshot: { instanceId: string; eventsCount: number };
     };
     expect(bootstrap.ok).toBe(true);
     expect(bootstrap.ownerToken).toBe(ownerToken);
@@ -330,10 +330,10 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
 
   it("enforces orthogonal Provider Pool -> Platform Pool -> Profile Binding -> UMO Routing end-to-end", async () => {
     const tempRoot = mkdtempSync(join(tmpdir(), "ai0-ortho-e2e-"));
-    const soulDir = join(tempRoot, "ortho.soul");
+    const instanceDir = join(tempRoot, "ortho.agent");
     const ownerToken = "ortho-e2e-owner-token";
     const runtime = createDefaultDaemonRuntime({
-      soulDir,
+      instanceDir,
       ownerMasterToken: ownerToken,
       allowDeterministicSandbox: true
     });
@@ -476,7 +476,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
   it("executes AstrBot-grade two-tier Providers (fetch/test/multi-key), Extension Config/Market/Install/Uninstall, MCP Probe, and disk SKILL.md CRUD end-to-end", async () => {
     const { createServer } = await import("node:http");
     const tempRoot = mkdtempSync(join(tmpdir(), "ai0-astrbot-e2e-"));
-    const soulDir = join(tempRoot, "astrbot.soul");
+    const instanceDir = join(tempRoot, "astrbot.agent");
     const userPluginsDir = join(tempRoot, "user-plugins");
     const ownerToken = "astrbot-e2e-token";
 
@@ -510,7 +510,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
     const upstreamPort = (mockUpstream.address() as AddressInfo).port;
 
     const runtime = createDefaultDaemonRuntime({
-      soulDir,
+      instanceDir,
       userPluginsDir,
       ownerMasterToken: ownerToken,
       allowDeterministicSandbox: true
@@ -699,7 +699,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
     });
     expect(createSkillRes.status).toBe(201);
 
-    const delSkillRes = await fetch(`${baseUrl}/api/admin/v1/extensions/skills/soul.skill.morning-coffee`, {
+    const delSkillRes = await fetch(`${baseUrl}/api/admin/v1/extensions/skills/instance.skill.morning-coffee`, {
       method: "DELETE",
       headers: adminHeaders
     });
