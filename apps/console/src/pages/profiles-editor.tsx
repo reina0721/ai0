@@ -1,8 +1,8 @@
-import type { AgentConfigProfile, RoleArchetype } from "@ai0/protocol";
+import { AgentConfigProfileSchema, type AgentConfigProfile } from "@ai0/protocol";
 import LinearProgress from "@mui/material/LinearProgress";
 import { useState, type ReactElement } from "react";
 import { useConsole } from "../context/ConsoleContext.js";
-import { CompactInput, CompactSelect, JellySwitch, RippleButton } from "../design-system/primitives/index.js";
+import { CompactInput, JellySwitch, RippleButton } from "../design-system/primitives/index.js";
 import { renderConsoleIcon } from "../design-system/tokens/index.js";
 import type { ConsoleLiveSnapshot } from "../live-snapshot.js";
 import { ModelBindingPicker, groupModelsBySource } from "./model-binding-picker.js";
@@ -13,16 +13,6 @@ interface RuntimeRoute {
   region: string;
   route: { selected_model_id: string; fallback_model_id: string; throttled_downgraded: boolean };
 }
-
-const ROLE_OPTIONS: ReadonlyArray<{ value: RoleArchetype; label: string }> = [
-  { value: "assistant", label: "通用助手" },
-  { value: "collaborator", label: "工程协作" },
-  { value: "best_friend", label: "日常挚友" },
-  { value: "romantic_partner", label: "亲密伴侣" },
-  { value: "digital_employee", label: "专业助理" },
-  { value: "study_classmate", label: "学习同伴" },
-  { value: "vtuber_partner", label: "互动搭档" }
-];
 
 export function ProfilesEditor(props: { snapshot?: ConsoleLiveSnapshot }): ReactElement {
   const ctx = useConsole();
@@ -67,11 +57,10 @@ export function ProfilesEditor(props: { snapshot?: ConsoleLiveSnapshot }): React
 
   const handleCreateProfile = () => {
     const id = `profile_${Date.now().toString(36)}`;
-    const next: AgentConfigProfile = {
+    const next = AgentConfigProfileSchema.parse({
       id,
       name: `自定义配置 ${draft.value.profiles.length + 1}`,
       description: "按场景组装的模型、门控与能力策略",
-      roleArchetype: "assistant",
       computeRegionOverrides: {},
       computeBudgetPolicy: {
         dailyTokenBudget: 300000,
@@ -99,7 +88,7 @@ export function ProfilesEditor(props: { snapshot?: ConsoleLiveSnapshot }): React
       voiceReplyEnabled: false,
       allowedExtensionIds: ["*"],
       allowExternalTools: true
-    };
+    });
     draft.setValue((prev) => ({ ...prev, profiles: [...prev.profiles, next] }));
     setSelectedId(id);
   };
@@ -190,24 +179,14 @@ export function ProfilesEditor(props: { snapshot?: ConsoleLiveSnapshot }): React
                 />
               </WorkspaceField>
               <WorkspaceField>
-                <span>关系契约定位</span>
-                <CompactSelect
-                  ariaLabel="关系契约定位"
-                  value={activeProfile.roleArchetype}
+                <label>适用场景说明</label>
+                <CompactInput
+                  value={activeProfile.description}
                   disabled={!form.canWrite}
-                  options={ROLE_OPTIONS.map((item) => ({ value: item.value, label: item.label }))}
-                  onChange={(roleArchetype) => updateActive({ roleArchetype: roleArchetype as RoleArchetype })}
+                  onInput={(description) => updateActive({ description })}
                 />
               </WorkspaceField>
             </WorkspaceGrid>
-            <WorkspaceField>
-              <label>适用场景说明</label>
-              <CompactInput
-                value={activeProfile.description}
-                disabled={!form.canWrite}
-                onInput={(description) => updateActive({ description })}
-              />
-            </WorkspaceField>
 
             <ModelBindingPicker
               label="主力对话"

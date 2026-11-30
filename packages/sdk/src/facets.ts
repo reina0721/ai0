@@ -38,6 +38,7 @@ export interface SdkDebounceInputEvent {
   lifecycle: "activity" | "interim" | "commit" | "retract";
   text?: string;
   virtual_ts_ms?: number;
+  debounceScope?: string;
 }
 
 export type SdkPerceptionFilterResult =
@@ -47,6 +48,7 @@ export type SdkPerceptionFilterResult =
 
 export interface SdkPerceptionFilter {
   priority?: number;
+  supportsScopedDebounce?: true;
   onEvent(event: SdkDebounceInputEvent, channelId: string, nowMs: number): SdkPerceptionFilterResult;
   flushDue?(nowMs: number): readonly SdkDebounceInputEvent[];
 }

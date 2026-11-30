@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { agentToolProviderFacet } from "@ai0/agent-core";
 import type { AgentModelAdapter, AgentToolResult } from "@ai0/protocol";
 import { defineExtensionPackage } from "@ai0/sdk";
+import { writeExtensionRuntimeConfig } from "@ai0/storage";
 import { expect, it } from "vitest";
 import { createDefaultDaemonRuntime } from "./index.js";
 
@@ -114,5 +115,69 @@ it("retains projected UTF-8 output across daemon restarts and revokes transitive
   } finally {
     runtime.close();
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("pages both output streams from a non-zero workspace command after Owner approval", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "ai0-command-artifact-"));
+  const instanceDir = join(directory, "command.agent");
+  const workspace = join(directory, "workspace");
+  mkdirSync(workspace);
+  writeExtensionRuntimeConfig(instanceDir, "builtin.workspace-tools", {
+    workspace_root: workspace, enable_command_execution: true
+  }, { facets: ["agent.tool_provider", "perception.source", "console.config_schema"], enabled: true });
+  const runtime = createDefaultDaemonRuntime({ instanceDir, ownerMasterToken: "command-artifact-owner" });
+  const signal = new AbortController().signal;
+  const stdout = "compiler_error ".repeat(3000);
+  const command = 'node -e "process.stdout.write(\'compiler_error \'.repeat(3000));process.stderr.write(\'experimental warning\');process.exitCode=1"';
+  const parts: string[] = [];
+  let reference: { artifactId: string; previewText: string } | undefined;
+  const commandModel: AgentModelAdapter["model"] = async function* ({ rounds }) {
+    if (!rounds.length) {
+      yield { kind: "tool", name: "workspace.run_command", id: "command", input: { command } };
+    } else {
+      const prior = rounds.at(-1)?.receipts[0]?.result;
+      if (prior?.status !== "verified") throw new Error("Missing model-projected command result");
+      reference = prior.value as { artifactId: string; previewText: string };
+      yield { kind: "delta", text: "Command settled." };
+    }
+    yield { kind: "finish" };
+  };
+  try {
+    await runtime.refreshCapabilities();
+    const initial = await runtime.liveAgent.runScopedTurn({
+      ...owner, inputs: [{ role: "user", content: "Run the command and read its complete report." }],
+      signal, model: commandModel, maxSteps: 4,
+      allowsTool: (_, name) => name === "workspace.run_command",
+      checkToolApproval: () => ({ decision: "suspend_for_approval", reason: "Test requires Owner approval" })
+    });
+    expect(initial.action?.stopReason).toBe("suspended_for_approval");
+    const resumed = await runtime.liveAgent.resumeSuspendedTurn(initial.action!.suspendedCheckpoint!.checkpointId, { action: "approve" }, signal);
+    expect(resumed.action.stopReason).toBe("finished");
+    expect(reference?.previewText).toContain('"exitCode":1');
+    const artifactId = reference!.artifactId;
+    await runtime.liveAgent.runScopedTurn({
+      ...owner, inputs: [{ role: "user", content: "Read every page of the command report." }], signal, maxSteps: 24,
+      allowsTool: (_, name) => name === reader,
+      async *model({ step, rounds }) {
+        const result = rounds.at(-1)?.receipts[0]?.result;
+        if (result?.status === "failed" || result?.status === "unverified") throw new Error("Missing command artifact page");
+        const page = result?.value as { content: string; nextCursor: string | null } | undefined;
+        if (page) parts.push(page.content);
+        if (!page || page.nextCursor) {
+          yield { kind: "tool", name: reader, id: "page-" + step, input: {
+            artifactId, ...(page?.nextCursor ? { cursor: page.nextCursor } : {})
+          } };
+        }
+        yield { kind: "finish" };
+      }
+    });
+    expect(parts.length).toBeGreaterThan(1);
+    expect(JSON.parse(parts.join(""))).toMatchObject({
+      exitCode: 1, stdout, stderr: "experimental warning", stdoutDroppedBytes: 0, stderrDroppedBytes: 0
+    });
+  } finally {
+    await runtime.close();
+    rmSync(directory, { recursive: true, force: true, maxRetries: 3 });
   }
 });

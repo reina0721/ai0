@@ -158,6 +158,7 @@ describe("SQLite storage DDL", () => {
           "session_checkpoints",
           "step_execution_journal",
           "suspended_turn_checkpoints",
+          "suspended_turn_decision_receipts",
           "dynamic_contract_ledger",
           "channel_action_intents",
           "channel_principal_bindings",

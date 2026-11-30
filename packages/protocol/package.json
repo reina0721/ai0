@@ -8,6 +8,11 @@
       "development": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./character-card": {
+      "development": "./src/character-card.ts",
+      "types": "./dist/character-card.d.ts",
+      "default": "./dist/character-card.js"
     }
   },
   "types": "./dist/index.d.ts",

@@ -64,6 +64,8 @@ export type PerceptionFilterResult =
   | { kind: "observe"; event: DebounceInputEvent };
 export interface PerceptionFilter {
   priority?: number;
+  /** Uses debounceScope to keep session and authority partitions separate. */
+  supportsScopedDebounce?: true;
   onEvent(event: DebounceInputEvent, channelId: string, nowMs: number): PerceptionFilterResult;
   flushDue?(nowMs: number): readonly DebounceInputEvent[];
 }
@@ -93,6 +95,9 @@ export interface AdmittedChannelMeta {
   readonly principalTrust: PrincipalTrust;
   readonly audienceScope: AudienceScope;
   readonly taintLevel: TaintLevel;
+  readonly sessionId?: string;
+  readonly includeSessionHistory?: boolean;
+  readonly toolScopeAuthorized?: boolean;
   readonly interactionFrame?: string;
   readonly dynamicContractId?: string;
   readonly transducedVia?: {
@@ -117,8 +122,8 @@ export interface ProvenanceFlushedEvent {
 }
 
 export class PerceptionFilterPipeline {
-  private readonly pendingByTurnId = new Map<string, { admission: AdmittedChannelMeta; filters: PerceptionFilterTrace[] }>();
-  private readonly pendingByChannelKey = new Map<string, { admission: AdmittedChannelMeta; filters: PerceptionFilterTrace[] }>();
+  private readonly pendingByTurnId = new Map<string, { admission: AdmittedChannelMeta; filters: PerceptionFilterTrace[]; groupKey: string }>();
+  private readonly pendingByChannelKey = new Map<string, { admission: AdmittedChannelMeta; filters: PerceptionFilterTrace[]; groupKey: string }>();
 
   constructor(private readonly host?: ExtensionHostView) {}
 
@@ -172,21 +177,29 @@ export class PerceptionFilterPipeline {
       }
     };
 
-    let current: DebounceInputEvent = { ...event, frame: attachedFrame };
-    const appliedFilters: PerceptionFilterTrace[] = [];
-    const channelGroupKey = JSON.stringify([
+    const channelGroupKey = createHash("sha256").update(JSON.stringify([
       admission.channelId,
       admission.principalId,
-      admission.audienceScope
-    ]);
+      admission.principalTrust,
+      admission.audienceScope,
+      admission.taintLevel,
+      admission.sessionId,
+      admission.toolScopeAuthorized ?? false,
+      admission.includeSessionHistory
+    ])).digest("hex");
+    let current: DebounceInputEvent = { ...event, frame: attachedFrame, debounceScope: channelGroupKey };
+    const appliedFilters: PerceptionFilterTrace[] = [];
 
     for (const entry of this.filters()) {
       const result = this.host?.invokeFacet(entry, filter => filter.onEvent(current, admission.channelId, nowMs));
       if (!result) continue;
       appliedFilters.push({ packageId: entry.packageId, generation: entry.generation });
       if (result.kind === "hold") {
-        this.pendingByTurnId.set(admission.eventId, { admission, filters: [...appliedFilters] });
-        this.pendingByChannelKey.set(channelGroupKey, { admission, filters: [...appliedFilters] });
+        const prior = this.pendingByChannelKey.get(channelGroupKey);
+        if (prior) this.pendingByTurnId.delete(prior.admission.eventId);
+        const held = { admission, filters: [...appliedFilters], groupKey: channelGroupKey };
+        this.pendingByTurnId.set(admission.eventId, held);
+        this.pendingByChannelKey.set(channelGroupKey, held);
         return { kind: "hold", admission, appliedFilters };
       }
       if (result.kind === "suppress") {
@@ -199,7 +212,7 @@ export class PerceptionFilterPipeline {
         this.pendingByChannelKey.delete(channelGroupKey);
         return { kind: "observe", event: result.event, admission, appliedFilters };
       }
-      current = result.event;
+      current = { ...result.event, debounceScope: channelGroupKey };
     }
 
     if (current.lifecycle === "retract") {
@@ -220,13 +233,7 @@ export class PerceptionFilterPipeline {
       const flushed = this.host?.invokeFacet(entry, filter => filter.flushDue?.(nowMs)) ?? [];
       for (const item of flushed) {
         const turnId = item.frame?.chronology.turnId;
-        const channelGroupKey = item.frame
-          ? JSON.stringify([
-              item.frame.channel.channelId,
-              item.frame.attribution.principalId,
-              item.frame.contextFrame.audienceScope
-            ])
-          : undefined;
+        const channelGroupKey = item.debounceScope;
         const soleFallbackEntry =
           !item.frame && this.pendingByChannelKey.size === 1
             ? [...this.pendingByChannelKey.entries()][0]
@@ -235,14 +242,19 @@ export class PerceptionFilterPipeline {
           (turnId ? this.pendingByTurnId.get(turnId) : undefined) ??
           (channelGroupKey ? this.pendingByChannelKey.get(channelGroupKey) : undefined) ??
           soleFallbackEntry?.[1];
-        if (turnId) this.pendingByTurnId.delete(turnId);
-        if (channelGroupKey) this.pendingByChannelKey.delete(channelGroupKey);
-        if (soleFallbackEntry) {
-          this.pendingByChannelKey.delete(soleFallbackEntry[0]);
-          this.pendingByTurnId.delete(soleFallbackEntry[1].admission.eventId);
+        if (tracked) {
+          this.pendingByChannelKey.delete(tracked.groupKey);
+          this.pendingByTurnId.delete(tracked.admission.eventId);
         }
 
-        const resolvedAdmission: AdmittedChannelMeta = tracked?.admission ?? {
+        const fallbackAdmission = tracked?.admission;
+        const holder = tracked?.filters.at(-1);
+        const exactAdmission = entry.implementation.supportsScopedDebounce === true &&
+          turnId === tracked?.admission.eventId && holder?.packageId === entry.packageId && holder.generation === entry.generation;
+        const resolvedAdmission: AdmittedChannelMeta = fallbackAdmission ? {
+          ...fallbackAdmission,
+          ...(exactAdmission ? {} : { sessionId: undefined, includeSessionHistory: undefined, toolScopeAuthorized: false })
+        } : {
           eventId: turnId ?? `evt_flushed_${nowMs}`,
           channelId: item.frame?.channel.channelId ?? "channel.unknown",
           principalId: item.frame?.attribution.principalId ?? "unknown",
@@ -472,3 +484,4 @@ export class ObservationNormalizer {
     return this.normalize(nextEnvelope, nextAdmission);
   }
 }
+import { createHash } from "node:crypto";

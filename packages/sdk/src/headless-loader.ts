@@ -1,15 +1,14 @@
 import type { ExtensionCoreHost, ExtensionPackageDefinition, PackageConfig } from "@ai0/extension-core";
-import { Ai0ExtensionManifestSchema, type AgentSkillRecord, type Ai0ExtensionManifest } from "@ai0/protocol";
+import { Ai0ExtensionManifestSchema, type Ai0ExtensionManifest } from "@ai0/protocol";
 import {
   mountCarrierProjections,
   resolveEffectiveSkillProjections,
   type MountCarrierProjectionsOptions
 } from "./carrier-projections.js";
-import { parseSkillMarkdownDocument } from "./index.js";
+import { discoverDirectorySkills, preferSkillRecords, type DirectorySkillOptions } from "./skill-files.js";
 
-export interface HeadlessLoaderOptions {
+export interface HeadlessLoaderOptions extends DirectorySkillOptions {
   readonly pluginDirs?: readonly string[];
-  readonly skillDirs?: readonly string[];
   readonly configByPackageId?: Readonly<Record<string, PackageConfig>>;
   readonly enableByDefault?: boolean;
   readonly carrierOptions?: MountCarrierProjectionsOptions;
@@ -19,6 +18,66 @@ export interface HeadlessLoadReport {
   readonly mountedPackageIds: readonly string[];
   readonly disabledPackageIds: readonly string[];
   readonly errors: readonly { location: string; error: string }[];
+}
+
+const installedSkills = new WeakMap<ExtensionCoreHost, Map<string, string>>();
+
+export function refreshHeadlessSkills(host: ExtensionCoreHost, options: HeadlessLoaderOptions): HeadlessLoadReport {
+  const mountedPackageIds: string[] = [];
+  const disabledPackageIds: string[] = [];
+  const errors: Array<{ location: string; error: string }> = [];
+  const records = preferSkillRecords(discoverDirectorySkills(options, errors));
+  const previous = installedSkills.get(host) ?? new Map();
+  installedSkills.set(host, previous);
+  const signatures = new Map(records.map(record => [record.id, JSON.stringify([
+    record.filePath, record.documentDigest, record.originTrust
+  ])]));
+  for (const [id, signature] of previous) {
+    if (signatures.get(id) === signature) continue;
+    host.unmountPackage(id);
+    previous.delete(id);
+  }
+  for (const skill of records) {
+    const id = skill.id;
+    if (host.getPackage(id)) continue;
+    try {
+      const projections = [...resolveEffectiveSkillProjections(skill)];
+      if (!projections.length) continue;
+      const manifest = Ai0ExtensionManifestSchema.parse({
+        manifest_version: "2.0.0",
+        extension_id: id,
+        display_name: skill.displayName,
+        description: skill.description,
+        version: "1.0.0",
+        author: "local-skill",
+        carrier_kind: "markdown_skill_manual",
+        default_enabled: true,
+        facets: [...new Set(projections.map(route => route.facet))],
+        projections,
+        permissions: {
+          read_blackboard_domains: [],
+          propose_mutation_domains: !skill.workspaceRoot && skill.crystallizeAsEpisodicMemory ? ["D3_MEMORY_PROJECTION"] : [],
+          max_audience_scope: skill.maxAudienceScope,
+          network_access: false
+        }
+      });
+      host.mountPackage({
+        manifest,
+        activate(scope) {
+          const issues = mountCarrierProjections(scope, manifest, { kind: "skill", skill }, options.carrierOptions);
+          if (issues.length > 0) throw new Error(issues.join("; "));
+        }
+      }, options.configByPackageId?.[id] ?? {});
+      previous.set(id, signatures.get(id)!);
+      if (options.enableByDefault === false) {
+        host.setPackageEnabled(id, false);
+        disabledPackageIds.push(id);
+      } else mountedPackageIds.push(id);
+    } catch (error) {
+      errors.push({ location: skill.filePath, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  return { mountedPackageIds, disabledPackageIds, errors };
 }
 
 function getNodeBuiltins() {
@@ -139,85 +198,10 @@ export async function discoverAndMountExtensions(
     }
   }
 
-  for (const skillDir of options.skillDirs ?? []) {
-    for (const skillPath of collectFilesNamed(skillDir, "SKILL.md")) {
-      try {
-        const rawSource = fs.readFileSync(skillPath, "utf8");
-        const parsed = parseSkillMarkdownDocument(rawSource);
-        const folderSlug =
-          path.basename(path.dirname(skillPath))
-            .toLowerCase()
-            .replace(/[^a-z0-9_-]+/gu, "-")
-            .replace(/^-+|-+$/gu, "") || "skill";
-        const extensionId = parsed.frontmatter.skill_id || `skill.${folderSlug}`;
-        if (host.getPackage(extensionId)) continue;
-
-        const skillRecord: AgentSkillRecord = {
-          id: extensionId,
-          slug: folderSlug,
-          displayName: parsed.frontmatter.display_name,
-          description: parsed.frontmatter.description,
-          source: "instance_user",
-          filePath: skillPath,
-          readonly: false,
-          enabled: true,
-          requiredMcpTools: parsed.frontmatter.required_mcp_tools,
-          requiredVaultSecrets: parsed.frontmatter.required_vault_secrets ?? [],
-          capabilityRisk: parsed.frontmatter.capability_risk,
-          maxAudienceScope: parsed.frontmatter.max_audience_scope,
-          inCharacterDemeanor: parsed.frontmatter.in_character_demeanor,
-          crystallizeAsEpisodicMemory: parsed.frontmatter.crystallize_as_episodic_memory,
-          projections: parsed.frontmatter.projections,
-          bodyMarkdown: parsed.body
-        };
-        const effectiveProjections = resolveEffectiveSkillProjections(skillRecord);
-        const facets = [...new Set(effectiveProjections.map((route) => route.facet))];
-        const manifest = Ai0ExtensionManifestSchema.parse({
-          manifest_version: "2.0.0",
-          extension_id: extensionId,
-          display_name: skillRecord.displayName,
-          description: skillRecord.description,
-          version: "1.0.0",
-          author: "local-skill",
-          carrier_kind: "markdown_skill_manual",
-          default_enabled: true,
-          facets,
-          projections: [...effectiveProjections],
-          permissions: {
-            read_blackboard_domains: [],
-            propose_mutation_domains: skillRecord.crystallizeAsEpisodicMemory ? ["D3_MEMORY_PROJECTION"] : [],
-            max_audience_scope: skillRecord.maxAudienceScope,
-            network_access: false
-          }
-        });
-
-        host.mountPackage(
-          {
-            manifest,
-            activate(scope) {
-              const routeErrors = mountCarrierProjections(
-                scope,
-                manifest,
-                { kind: "skill", skill: skillRecord },
-                options.carrierOptions
-              );
-              if (routeErrors.length > 0) {
-                throw new Error(routeErrors.join("; "));
-              }
-            }
-          },
-          options.configByPackageId?.[extensionId] ?? {}
-        );
-        mountedPackageIds.push(extensionId);
-      } catch (error) {
-        errors.push({
-          location: skillPath,
-          error: error instanceof Error ? error.message : String(error)
-        });
-      }
-    }
-  }
-
+  const skills = refreshHeadlessSkills(host, options);
+  mountedPackageIds.push(...skills.mountedPackageIds);
+  disabledPackageIds.push(...skills.disabledPackageIds);
+  errors.push(...skills.errors);
   return {
     mountedPackageIds,
     disabledPackageIds,

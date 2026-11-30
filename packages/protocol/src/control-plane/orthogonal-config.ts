@@ -9,6 +9,8 @@ import {
   ExtensionPermissionsSchema,
   ExtensionServicesSchema,
   PluginConfigFieldSchema,
+  SkillInvocationPolicySchema,
+  SkillOriginTrustSchema,
   ThemeColorPresetSchema
 } from "../plugin-manifests/index.js";
 export const ReasoningEffortSchema = z.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
@@ -82,6 +84,7 @@ export type ProviderApiKeyEntry = z.infer<typeof ProviderApiKeyEntrySchema>;
 
 export const ModelCapabilitiesSchema = z.object({
   vision: z.boolean().default(false),
+  pdf: z.boolean().optional(),
   tools: z.boolean().default(true),
   reasoning: z.boolean().default(false),
   streaming: z.boolean().default(true)
@@ -213,6 +216,12 @@ export const AgentSkillRecordSchema = z.object({
   inCharacterDemeanor: z.string().default(""),
   crystallizeAsEpisodicMemory: z.boolean().default(false),
   bodyMarkdown: z.string().default(""),
+  originTrust: SkillOriginTrustSchema.optional(),
+  invocationPolicy: SkillInvocationPolicySchema.optional(),
+  allowedTools: z.array(z.string()).optional(),
+  whenToUse: z.string().optional(),
+  workspaceRoot: z.string().optional(),
+  documentDigest: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
   updatedAt: z.string().optional()
 });
 export type AgentSkillRecord = z.infer<typeof AgentSkillRecordSchema>;
@@ -284,12 +293,28 @@ export const DaemonSystemSettingsSchema = z.object({
 });
 export type DaemonSystemSettings = z.infer<typeof DaemonSystemSettingsSchema>;
 
+export const HostWebhookSourceSchema = z.object({
+  id: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/u),
+  keyId: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/u),
+  instanceId: z.string().min(1).max(128),
+  mode: z.enum(["live", "sandbox"]).default("live"),
+  enabled: z.boolean().default(true),
+  prompt: z.string().trim().min(1).max(2000),
+  modelPackageId: z.string().min(1).max(128).optional(),
+  matches: z.array(z.object({ path: z.array(z.string().min(1).max(64)).min(1).max(8),
+    equals: z.union([z.string().max(4096), z.number().finite(), z.boolean(), z.null()]) }).strict()).max(12).default([]),
+  allowedTools: z.array(z.object({ packageId: z.string().min(1).max(128), name: z.string().min(1).max(128) }).strict()).max(32).default([])
+}).strict();
+export type HostWebhookSource = z.infer<typeof HostWebhookSourceSchema>;
+
 export const HostInfrastructureConfigSchema = z.object({
   schemaVersion: z.literal(2),
   providerSources: z.array(ProviderSourceSchema).default([]),
   modelInstances: z.array(ModelInstanceSchema).default([]),
   platforms: z.array(PlatformChannelInstanceSchema).default([]),
   mcpServers: z.array(McpServerConfigSchema).default([]),
+  webhooks: z.array(HostWebhookSourceSchema).max(100).default([]).refine(
+    sources => new Set(sources.map(source => source.id)).size === sources.length, "Webhook source IDs must be unique"),
   systemSettings: DaemonSystemSettingsSchema.default({})
 }).strict();
 export type HostInfrastructureConfig = z.infer<typeof HostInfrastructureConfigSchema>;
@@ -342,7 +367,7 @@ export const AgentConfigProfileSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   description: z.string().default(""),
-  roleArchetype: RoleArchetypeSchema.default("assistant"),
+  roleArchetype: RoleArchetypeSchema.optional(),
   /** Primary LLM binding. */
   primaryChat: ModelSlotBindingSchema.optional(),
   /** Optional progressive-disclosure overrides for heterogeneous compute regions. */

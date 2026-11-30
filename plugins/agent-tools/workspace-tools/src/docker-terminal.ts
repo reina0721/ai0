@@ -14,7 +14,7 @@ export interface WorkspaceDockerConfig {
   readonly docker_wsl_distribution?: string;
 }
 
-type DockerTerminalOptions = Pick<TerminalSpawn, "mode" | "columns" | "rows" | "output" | "exit"> & {
+type DockerTerminalOptions = Pick<TerminalSpawn, "mode" | "columns" | "rows" | "output" | "exit" | "outputBytes" | "closeInput"> & {
   sessionId: string;
   root: string;
   relativeCwd: string;

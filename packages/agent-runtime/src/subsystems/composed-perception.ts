@@ -61,6 +61,11 @@ export class ComposedPerception {
     const taintLevel: TaintLevel =
       input.taintLevel ?? (principalTrust === "owner_verified" ? "trusted_owner" : "untrusted_external");
     const eventId = input.eventId ?? `evt_${randomUUID()}`;
+    const sessionContext = {
+      ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+      ...(input.includeSessionHistory !== undefined ? { includeSessionHistory: input.includeSessionHistory } : {}),
+      toolScopeAuthorized: Boolean(input.sessionId && (boundSubject || (input.principalId && input.principalTrust)))
+    };
 
     if (this.options.bypass && input.rawPayload === undefined && !input.dynamicEventContract) {
       if (input.lifecycle === "retract") {
@@ -70,14 +75,10 @@ export class ComposedPerception {
         observations: [
           {
             eventId,
-            ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-            ...(input.includeSessionHistory !== undefined
-              ? { includeSessionHistory: input.includeSessionHistory }
-              : {}),
+            ...sessionContext,
             channelId,
             principalId,
             principalTrust,
-            toolScopeAuthorized: Boolean(input.sessionId && (boundSubject || (input.principalId && input.principalTrust))),
             audienceScope,
             taintLevel,
             ...(input.interactionFrame ? { interactionFrame: input.interactionFrame } : {}),
@@ -116,6 +117,7 @@ export class ComposedPerception {
 
     const { frame, disposition } = await this.options.core.transduceAndIngestEnvelope(envelope, {
       eventId,
+      ...sessionContext,
       channelId,
       principalId,
       principalTrust,
@@ -137,14 +139,10 @@ export class ComposedPerception {
       observations: [
         {
           eventId: disposition.admission.eventId,
-          ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-          ...(input.includeSessionHistory !== undefined
-            ? { includeSessionHistory: input.includeSessionHistory }
-            : {}),
+          ...sessionContext,
           channelId: disposition.admission.channelId,
           principalId: disposition.admission.principalId,
           principalTrust: disposition.admission.principalTrust,
-          toolScopeAuthorized: Boolean(input.sessionId && (boundSubject || (input.principalId && input.principalTrust))),
           audienceScope: disposition.admission.audienceScope,
           taintLevel: disposition.admission.taintLevel,
           ...(disposition.admission.interactionFrame
@@ -171,6 +169,9 @@ export class ComposedPerception {
       principalTrust: flushed.admission.principalTrust,
       audienceScope: flushed.admission.audienceScope,
       taintLevel: flushed.admission.taintLevel,
+      sessionId: flushed.admission.sessionId,
+      includeSessionHistory: flushed.admission.includeSessionHistory,
+      toolScopeAuthorized: flushed.admission.toolScopeAuthorized,
       ...(flushed.admission.interactionFrame ? { interactionFrame: flushed.admission.interactionFrame } : {}),
       ...(flushed.admission.dynamicContractId ? { dynamicContractId: flushed.admission.dynamicContractId } : {}),
       ...(flushed.event.frame ? { provenance: structuredClone(flushed.event.frame.provenance) } : {}),

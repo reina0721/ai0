@@ -77,8 +77,10 @@ export function queryJsonByPath(root: unknown, rawPath?: string): { found: boole
   return { found: true, value: current };
 }
 
+import { summarizeData } from "./summarize-data.js";
+
 export function createUtilityToolDefinitions(): AgentToolDefinition[] {
-  return [
+  return [summarizeData,
     {
       name: "util.datetime",
       description:

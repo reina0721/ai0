@@ -4,7 +4,6 @@ import type { ConsoleNavigationItem } from "@ai0/sdk";
 import { useCallback } from "react";
 import { ConsoleExtensions } from "./context/ExtensionContext.js";
 import Alert from "@mui/material/Alert";
-import ButtonBase from "@mui/material/ButtonBase";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
@@ -37,7 +36,6 @@ import {
 } from "./design-system/shell/index.js";
 import {
   renderConsoleIcon,
-  type ConsoleIconName,
   type ConsoleAccentTheme
 } from "./design-system/tokens/index.js";
 import { formatStateAndRhythm, taskDeliveryDescription, type ConsoleLiveSnapshot } from "./live-snapshot.js";
@@ -45,6 +43,7 @@ import { consoleMaterialThemes } from "./design-system/tokens/material-theme.js"
 import { renderRoutePageView } from "./pages/index.js";
 import { resolveConsoleRoute } from "./router/routes.js";
 import { PendingToolApprovals, usePendingToolApprovals } from "./pages/pending-tool-approvals.js";
+import { characterCardDraft, characterSourcePayload, CharacterSourcePicker, type CharacterCardSource } from "./pages/character-card-editor.js";
 
 export interface ConsoleAppOptions {
   pathname?: string;
@@ -111,36 +110,22 @@ function OnboardingWizardOverlay(props: {
   const provider = providerOptions.find(option => option.value === (selectedProviderId ?? defaultSource?.id)) ?? providerOptions[0];
   const [baseUrl, setBaseUrl] = useState<string>();
   const [apiKey, setApiKey] = useState("");
-  const [displayName, setDisplayName] = useState(studio?.agentStudio.displayName ?? "");
-  const [personaPrompt, setPersonaPrompt] = useState(studio?.agentStudio.coreSystemPrompt ?? "");
-  const [rawCard, setRawCard] = useState("");
-  const [selectedRole, setSelectedRole] = useState(studio?.agentStudio.primaryRole ?? "assistant");
+  const agent = studio?.agentStudio;
+  const initialDraft = agent ? characterCardDraft(agent.currentCharacterCard, agent.displayName, agent.coreSystemPrompt) : undefined;
+  const [character, setCharacter] = useState<CharacterCardSource>(() => ({ kind: "blank", draft: initialDraft ?? characterCardDraft() }));
   const [saving, setSaving] = useState(false);
-
-  const roles: ReadonlyArray<{ id: string; icon: ConsoleIconName; label: string; desc: string }> = [
-    { id: "assistant", icon: "briefcase", label: "通用助手", desc: "聚焦任务执行、事实查证与清晰回复的通用契约" },
-    { id: "romantic_partner", icon: "heart", label: "亲密伴侣", desc: "高情感细腻度、纪念日追踪与温和边界" },
-    { id: "best_friend", icon: "smile", label: "日常挚友", desc: "松弛自然的日常交流、留白节奏与低打扰频率" },
-    { id: "digital_employee", icon: "briefcase", label: "专业助理", desc: "侧重知识库核验、SubAgent 协作与结构化汇报" },
-    { id: "study_classmate", icon: "graduation-cap", label: "学习同伴", desc: "文献拆解、知识库归纳与学习进度协同" },
-    { id: "vtuber_partner", icon: "mic", label: "互动搭档", desc: "强喜剧节奏，公开场景默认启用 70% 社交面具" }
-  ];
+  const payload = characterSourcePayload(character);
 
   const handleSubmit = async (): Promise<void> => {
     if (!ctx || saving || ctx.mode !== "live") return;
-    if (!displayName.trim() && !rawCard.trim()) {
-      ctx.showToast("请输入实例名称或导入包含名称的蓝图/角色卡");
-      return;
-    }
+    if (!payload) return;
     if (apiKey.trim() && !provider) return;
     setSaving(true);
     try {
       await ctx.postStudio("/api/studio/onboarding", {
         ...(apiKey.trim() && provider && { providerId: provider.value, baseUrl: baseUrl ?? provider.baseUrl, modelId: provider.modelId, apiKey }),
-        ...(rawCard.trim() ? { rawCard: rawCard.trim(), instantiateNew: true } : {
-          displayName: displayName.trim(), coreSystemPrompt: personaPrompt
-        }),
-        primaryRole: selectedRole
+        ...payload,
+        ...(character.kind !== "blank" && { instantiateNew: true })
       });
       const updated = await ctx.refreshSnapshot();
       const pages = registeredPages(updated).filter(page => page.channel_id);
@@ -224,54 +209,10 @@ function OnboardingWizardOverlay(props: {
 
           <section className="ai0-onboarding-section">
             <h3>角色档案</h3>
-            <div className="ai0-onboarding-field">
-              <label htmlFor="onb-display-name">角色名称</label>
-              <CompactInput
-                id="onb-display-name"
-                type="text"
-                placeholder="例如：Nagi / 星野"
-                value={displayName}
-                onInput={setDisplayName}
-              />
-            </div>
-            <div className="ai0-onboarding-field">
-              <label htmlFor="onb-persona-prompt">核心性格定义</label>
-              <CompactInput
-                id="onb-persona-prompt"
-                multiline={true}
-                rows={4}
-                value={personaPrompt}
-                onInput={setPersonaPrompt}
-              />
-            </div>
-            <div className="ai0-onboarding-field">
-              <label htmlFor="onb-ccv3-raw">从角色卡唤醒（可选，支持 CCv3 JSON 或 Markdown）</label>
-              <CompactInput id="onb-ccv3-raw" multiline rows={3} value={rawCard} onInput={setRawCard} />
-            </div>
+            <CharacterSourcePicker source={character} onChange={setCharacter} initialDraft={initialDraft}
+              cards={props.snapshot?.hostCards} disabled={saving} />
           </section>
         </div>
-
-        <section className="ai0-onboarding-section">
-          <h3>默认关系契约</h3>
-          <div className="ai0-onboarding-roles" id="onb-role-grid">
-            {roles.map((item) => (
-              <ButtonBase
-                key={item.id}
-                type="button"
-                className={`ai0-role-card${item.id === selectedRole ? " is-selected" : ""}`}
-                data-onb-role={item.id}
-                aria-pressed={item.id === selectedRole}
-                onClick={() => setSelectedRole(item.id as typeof selectedRole)}
-              >
-                <span className="ai0-role-card__title">
-                  {renderConsoleIcon(item.icon, 15)}
-                  <span>{item.label}</span>
-                </span>
-                <small>{item.desc}</small>
-              </ButtonBase>
-            ))}
-          </div>
-        </section>
 
         <footer className="ai0-onboarding-footer">
           <small>数据严格持久化于本地 .agent 目录，零云端强制绑定。</small>
@@ -282,6 +223,7 @@ function OnboardingWizardOverlay(props: {
             <RippleButton
               variant="primary"
               data-submit-onboarding="true"
+              disabled={!payload}
               loading={saving}
               onClick={() => void handleSubmit()}
             >
@@ -354,9 +296,12 @@ function ConsoleShell(props: ConsoleAppOptions): ReactElement {
   const approvalTotal = pendingTools
     ? pendingTools.page && approvals.length + pendingTools.page.total
     : approvals.length;
-  const instances = snapshot?.availableInstances?.map((s) => ({
+  const availableInstances = snapshot?.availableInstances;
+  const instanceNames = new Map<string, number>();
+  for (const instance of availableInstances ?? []) instanceNames.set(instance.name, (instanceNames.get(instance.name) ?? 0) + 1);
+  const instances = availableInstances?.map((s) => ({
     value: s.active && snapshot?.instanceId ? snapshot.instanceId : s.id,
-    label: s.name
+    label: instanceNames.get(s.name) === 1 ? s.name : `${s.name} · ${s.id}`
   }));
   const vitalSummary = snapshot ? [
     formatStateAndRhythm(snapshot),
@@ -402,6 +347,15 @@ function ConsoleShell(props: ConsoleAppOptions): ReactElement {
     onModeChange={ctx?.closeInspector}
   />;
   const dirty = ctx?.dirtyNavigation;
+  const switchInstance = async (id: string) => {
+    if (!ctx?.ownerToken) return;
+    try {
+      await ctx.postStudio("instances/select", { id });
+      await ctx.refreshSnapshot();
+    } catch (error) {
+      ctx.showToast(`切换存档失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
 
   return (
     <div
@@ -427,14 +381,9 @@ function ConsoleShell(props: ConsoleAppOptions): ReactElement {
             activeInstanceId={snapshot?.instanceId || "unclaimed"}
             personaDisplay={snapshot?.personaName || "未就绪"}
             instances={instances}
-            onInstanceChange={mode === "live" && (instances?.length ?? 0) > 1 ? async nextId => {
-              try {
-                await ctx?.postStudio("/api/studio/instances/select", { id: nextId });
-                await ctx?.refreshSnapshot();
-              } catch (error) {
-                ctx?.showToast(`切换存档失败：${error instanceof Error ? error.message : String(error)}`);
-              }
-            } : undefined}
+            onInstanceChange={mode === "live" && (instances?.length ?? 0) > 1
+              ? nextId => ctx?.guardDirtyChange(() => { void switchInstance(nextId); })
+              : undefined}
             targetInstance={targetInstance}
             accentTheme={accentTheme}
             appearance={appearance}
@@ -506,7 +455,7 @@ function ConsoleShell(props: ConsoleAppOptions): ReactElement {
             </Drawer>
             <Dialog open={Boolean(dirty)} onClose={() => { if (!guardSaving) dirty?.stay(); }} aria-labelledby="ai0-dirty-title">
               <DialogTitle id="ai0-dirty-title">有未保存的更改</DialogTitle>
-              <DialogContent>保存当前编辑内容后再切换工作区，或放弃这次更改。</DialogContent>
+              <DialogContent>保存当前编辑内容后继续切换，或放弃这次更改。</DialogContent>
               <DialogActions>
                 <RippleButton variant="ghost" disabled={guardSaving} onClick={dirty?.stay}>继续编辑</RippleButton>
                 <RippleButton variant="danger" disabled={guardSaving} onClick={dirty?.discard}>放弃更改</RippleButton>

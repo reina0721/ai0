@@ -12,6 +12,8 @@
   "dependencies": {
     "@ai0/protocol": "workspace:*",
     "@ai0/sdk": "workspace:*",
+    "parse5": "8.1.1",
+    "undici": "7.30.2",
     "zod": "^3.24.0"
   }
 }

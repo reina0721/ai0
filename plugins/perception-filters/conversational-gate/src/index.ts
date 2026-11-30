@@ -16,9 +16,10 @@ export default defineExtensionPackage({
     const ambient = new Map<string, number>();
     scope.onDispose(() => { pending.clear(); ambient.clear(); });
     scope.contributeFacet(perceptionFilterFacet, {
+      supportsScopedDebounce: true,
       onEvent(event, channelId, nowMs) {
         const frame = event.frame;
-        const key = JSON.stringify([channelId, frame?.attribution.principalId, frame?.contextFrame.audienceScope]);
+        const key = event.debounceScope ?? JSON.stringify([channelId, frame?.attribution.principalId, frame?.contextFrame.audienceScope]);
         if (event.lifecycle === "retract") {
           pending.delete(key);
           return config.enable_retract_hesitation !== false

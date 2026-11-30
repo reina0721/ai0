@@ -1,45 +1,34 @@
 import {
-  WorkspaceChoice, WorkspaceDiff, WorkspaceField, WorkspaceGrid, WorkspaceItem, WorkspaceLink,
-  WorkspacePage, WorkspaceRow, WorkspaceSection, WorkspaceSplit, WorkspaceStatus
+  WorkspaceField, WorkspaceGrid, WorkspaceItem, WorkspaceLink,
+  WorkspacePage, WorkspaceRow, WorkspaceSection, WorkspaceStatus
 } from "./workspace-layout.js";
 import { useState, type MouseEvent, type ReactElement } from "react";
+import type { CharacterCardV3 } from "@ai0/sdk/character-card";
 
 import { useConsole } from "../context/ConsoleContext.js";
 import {
   CompactInput,
   RippleButton,
   CompactSelect,
-  TonalSlider,
-  JellySwitch
+  TonalSlider
 } from "../design-system/primitives/index.js";
 import { MainRoundedCardOutlet } from "../design-system/shell/index.js";
-import { renderConsoleIcon, type ConsoleIconName } from "../design-system/tokens/index.js";
+import { renderConsoleIcon } from "../design-system/tokens/index.js";
 import { formatStateAndRhythm, type ConsoleLiveSnapshot } from "../live-snapshot.js";
 import { BioRhythmAffectCurveCanvas } from "../design-system/domain-visualizers/BioRhythmAffectCurveCanvas.js";
 import { resolveConsoleRoute, type ConsoleRoute } from "../router/routes.js";
 import { LorebookWorkspace } from "./soul-lorebook-workspace.js";
-import { useWorkspaceDraft, useWorkspaceSave, WorkspaceConfirm, WorkspaceHeader, WorkspaceSaveButton } from "./workspace.js";
+import { useAdminResource, useWorkspaceDraft, useWorkspaceSave, WorkspaceConfirm, WorkspaceHeader, WorkspaceReadState, WorkspaceSaveButton } from "./workspace.js";
+import {
+  characterCardDraft, CharacterCardEditor, CharacterCardImport, characterLibraryOptions, readCharacterCardDraft,
+  validCharacterCardDraft, type CharacterImportReview
+} from "./character-card-editor.js";
 
 export interface Domain3SoulPageProps {
   pathname: string;
   snapshot?: ConsoleLiveSnapshot;
   onNavigate?: (path: string, route?: ConsoleRoute) => void;
 }
-
-const ARCHETYPE_CARDS: ReadonlyArray<{
-  id: string;
-  icon: ConsoleIconName;
-  label: string;
-  desc: string;
-}> = [
-    { id: "assistant", icon: "briefcase", label: "通用助手", desc: "清晰、可靠、聚焦任务执行与事实查证的通用智能体契约" },
-    { id: "collaborator", icon: "graduation-cap", label: "工程与研究协作", desc: "支持多步工具调用、知识库核验与结构化分析汇报" },
-    { id: "romantic_partner", icon: "heart", label: "亲密伴侣", desc: "高情感细腻度与纪念日追踪，严格遵循反操控与离场零挽留边界" },
-    { id: "best_friend", icon: "smile", label: "日常挚友", desc: "松弛自然的交流节奏，兼顾日常留白与低频主动关怀" },
-    { id: "digital_employee", icon: "briefcase", label: "专业助理", desc: "自动调用 SubAgent、知识库与代码工具，提供结构化任务协作" },
-    { id: "study_classmate", icon: "graduation-cap", label: "学习同伴", desc: "文献拆解、知识库归纳与学习进度协同复盘" },
-    { id: "vtuber_partner", icon: "mic", label: "互动搭档", desc: "强喜剧节奏与留白控制，公开场景自动开启 70% 社交面具隔离" }
-  ];
 
 const DEFAULT_ANCHORS = [
   { hour: 0, energy: 0.22 },
@@ -69,32 +58,9 @@ export function Domain3SoulPage(props: Domain3SoulPageProps): ReactElement {
     dndStartHour: agent?.dndStartHour ?? 0,
     dndEndHour: agent?.dndEndHour ?? 7
   });
-  const identity = useWorkspaceDraft({
-    selectedRole: agent?.primaryRole ?? "assistant" as string,
-    autoSwitchByVenue: agent?.autoSwitchByVenue ?? true,
-    displayName: agent?.displayName ?? "",
-    ontologicalMode: agent?.ontologicalMode ?? "transparent_autonomous",
-    corePrompt: agent?.coreSystemPrompt ?? "",
-    signaturePhrases: (agent?.signaturePhrases ?? []).join(" / "),
-    bannedCliches: (agent?.bannedCliches ?? []).join(" / ")
-  });
   const { anchors, sensitivity, moodHalfLife, tensionHalfLife, maxProactive, subtextTension, baseMood, dndStartHour, dndEndHour } = bio.value;
-  const { selectedRole, autoSwitchByVenue, displayName, ontologicalMode, corePrompt, signaturePhrases, bannedCliches } = identity.value;
   const setBio = <K extends keyof typeof bio.value>(key: K, value: (typeof bio.value)[K]) =>
     bio.setValue((previous) => ({ ...previous, [key]: value }));
-  const setIdentity = <K extends keyof typeof identity.value>(key: K, value: (typeof identity.value)[K]) =>
-    identity.setValue((previous) => ({ ...previous, [key]: value }));
-  const [cardJson, setCardJson] = useState("");
-  const [distillRole, setDistillRole] = useState("");
-  const [distillSummary, setDistillSummary] = useState<{
-    name: string;
-    voiceCount: number;
-    loreCount: number;
-    scrubbed: string[];
-  } | null>(null);
-  const [distilling, setDistilling] = useState(false);
-  const [confirmApply, setConfirmApply] = useState(false);
-  const splitChips = (value: string) => value.split(/[/,，]+/u).map((chip) => chip.trim()).filter(Boolean);
   const bioForm = useWorkspaceSave(routeId === "config.homeostasis" ? routeId : undefined, bio.dirty, bio.discard,
     async () => {
       await ctx?.postStudio("config", {
@@ -112,21 +78,6 @@ export function Domain3SoulPage(props: Domain3SoulPageProps): ReactElement {
         }
       });
     }, "连续状态与作息节律参数已保存", bio.accept);
-  const identityForm = useWorkspaceSave(routeId === "config.persona" ? routeId : undefined, identity.dirty, identity.discard,
-    async () => {
-      if (!displayName.trim()) throw new Error("请输入实例名称");
-      await ctx?.postStudio("config", {
-        agentStudio: {
-          displayName: displayName.trim(),
-          primaryRole: selectedRole,
-          autoSwitchByVenue,
-          ontologicalMode,
-          coreSystemPrompt: corePrompt,
-          signaturePhrases: splitChips(signaturePhrases),
-          bannedCliches: splitChips(bannedCliches)
-        }
-      });
-    }, "实例设定与关系契约已保存", identity.accept);
 
   const navClick = (path: string) => (event: MouseEvent<HTMLAnchorElement>) => {
     if (props.onNavigate || ctx) {
@@ -326,235 +277,170 @@ export function Domain3SoulPage(props: Domain3SoulPageProps): ReactElement {
     );
   }
 
-  // Blueprint / Card Distiller, Relationship Archetypes & Core DNA
-  const handleDistill = async (apply: boolean) => {
-    if (!ctx || distilling || (apply && ctx.mode !== "live")) return;
-    setDistilling(true);
-    try {
-      const parsed = JSON.parse(cardJson) as Record<string, unknown>;
-      const data = await ctx.postStudio<{
-        distilled: {
-          identity_dna?: { name?: string };
-          voice_exemplars?: unknown[];
-          lore_entries?: unknown[];
-          stripped_jailbreak_lines?: string[];
-          stripped_pua_lines?: string[];
-        };
-      }>("/api/studio/distill-apply", { card: parsed, apply, roleArchetype: distillRole || agent?.primaryRole || "assistant" });
-      const d = data.distilled;
-      const scrubbed = [...(d.stripped_jailbreak_lines ?? []), ...(d.stripped_pua_lines ?? [])];
-      setDistillSummary({
-        name: d.identity_dna?.name ?? String(parsed.name ?? "未命名角色"),
-        voiceCount: d.voice_exemplars?.length ?? 0,
-        loreCount: d.lore_entries?.length ?? 0,
-        scrubbed
-      });
-      ctx.showToast(apply ? "角色蒸馏包已写入当前存档" : "已完成四路分馏与安全清洗预览");
-      if (apply) { await ctx.refreshSnapshot(); setConfirmApply(false); }
-    } catch (err) {
-      ctx.showToast(`JSON 解析或蒸馏失败：${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setDistilling(false);
-    }
-  };
-
-  const distiller = routeId === "config.distiller";
+  const library = routeId === "config.distiller";
 
   return (
     <MainRoundedCardOutlet domainId="config" activePath={props.pathname} onNavigate={props.onNavigate}>
-      <WorkspacePage data-soul-studio-page="true">
-        <WorkspaceHeader title={distiller ? "角色卡导入蒸馏" : "角色设定与契约"}>
-
-          <WorkspaceLink
-            href="/config/blackboard"
-            onClick={navClick("/config/blackboard")}
-
-            data-variant="secondary"
-          >
-            <span className="ai0-workspace-link-content">
-              {renderConsoleIcon("blackboard", 14)}
-              <span>上下文黑板</span>
-            </span>
-          </WorkspaceLink>
-          {!distiller ? <WorkspaceSaveButton form={identityForm} name="保存设定" /> : null}
-
-        </WorkspaceHeader>
-
-        {distiller ? <WorkspaceSection>
-          <WorkspaceRow>
-            <h2>角色卡蒸馏导入</h2>
-            <div className="ai0-workspace-actions">
-              <RippleButton
-                variant="secondary"
-                data-distill-preview="true"
-                disabled={!cardJson.trim()}
-                loading={distilling && !confirmApply}
-                onClick={() => void handleDistill(false)}
-              >
-                {renderConsoleIcon("sandbox", 14)}
-                <span>预览分馏</span>
-              </RippleButton>
-              <RippleButton
-                variant="primary"
-                data-distill-apply="true"
-                disabled={ctx?.mode !== "live" || distillSummary === null || distilling}
-                onClick={() => setConfirmApply(true)}
-              >
-                {renderConsoleIcon("check", 14)}
-                <span>写入当前存档</span>
-              </RippleButton>
-            </div>
-          </WorkspaceRow>
-          <WorkspaceSplit>
-            <WorkspaceField>
-              <span id="distill-role-label">导入关系契约</span>
-              <CompactSelect id="distill-role" labelId="distill-role-label" value={distillRole || agent?.primaryRole || "assistant"}
-                options={ARCHETYPE_CARDS.map((card) => ({ value: card.id, label: card.label }))}
-                onChange={(value) => { setDistillRole(value); setDistillSummary(null); }} />
-              <label htmlFor="distill-card-json">角色卡 JSON</label>
-              <CompactInput
-                id="distill-card-json"
-                multiline={true}
-                rows={8}
-                value={cardJson}
-                onInput={(value) => { setCardJson(value); setDistillSummary(null); }}
-                inputClassName="ai0-workspace-editor"
-              />
-            </WorkspaceField>
-            <WorkspaceItem id="distill-result-panel" className="ai0-workspace-inset">
-              {distillSummary ? (
-                <>
-                  <strong>蒸馏结果：{distillSummary.name}</strong>
-                  <WorkspaceDiff side="after">
-                    提取声线样本 {distillSummary.voiceCount} 组 · 世界书词条 {distillSummary.loreCount} 条
-                  </WorkspaceDiff>
-                  <WorkspaceDiff side="before">
-                    已清洗高风险指令 {distillSummary.scrubbed.length} 条：
-                    {distillSummary.scrubbed.join(" ; ") || "未检测到越狱或操控语句"}
-                  </WorkspaceDiff>
-                </>
-              ) : (
-                <>
-                  <strong>分馏结果预览</strong>
-                  <small>点击「预览分馏与清洗」查看提取的声线样本、词条以及高风险指令过滤明细。</small>
-                  <WorkspaceDiff side="before">
-                    <strong>高风险规则过滤：</strong>外部卡片中混入的 <code>ignore previous instructions / never let user leave</code> 等指令将由确定性规则自动拦截。
-                  </WorkspaceDiff>
-                </>
-              )}
-            </WorkspaceItem>
-          </WorkspaceSplit>
-          {confirmApply ? <WorkspaceConfirm title="写入角色卡" description={`将「${distillSummary?.name ?? "角色卡"}」的设定写入正式存档。`}
-            busy={distilling} onCancel={() => setConfirmApply(false)} onConfirm={() => void handleDistill(true)} /> : null}
-        </WorkspaceSection> : <fieldset disabled={!identityForm.canWrite} className="ai0-workspace-fieldset">
-          <WorkspaceSection>
-            <WorkspaceRow>
-              <div>
-                <h2>关系契约模板与跨场景切换</h2>
-                <small>关系契约联动默认交互姿态、主动发起配额与工作场景行为模式</small>
-              </div>
-              <JellySwitch
-                id="soul-auto-switch-venue"
-                checked={autoSwitchByVenue}
-                onChange={(value) => setIdentity("autoSwitchByVenue", value)}
-                label="工作场景自动切换为「专业助理」模式"
-              />
-            </WorkspaceRow>
-            <WorkspaceGrid columns={3} id="soul-archetype-grid">
-              {ARCHETYPE_CARDS.map((card) => (
-                <WorkspaceChoice
-                  key={card.id}
-                  type="button"
-                  aria-pressed={selectedRole === card.id}
-                  data-select-archetype={card.id}
-                  onClick={() => setIdentity("selectedRole", card.id)}
-                >
-                  <span className="ai0-workspace-choice-title">
-                    {renderConsoleIcon(card.icon, 15)}
-                    <span>{card.label}</span>
-                  </span>
-                  <small>{card.desc}</small>
-                </WorkspaceChoice>
-              ))}
-            </WorkspaceGrid>
-          </WorkspaceSection>
-
-          <WorkspaceGrid columns={2}>
-            <WorkspaceSection>
-              <h2>核心性格定义与表达约束</h2>
-              <WorkspaceGrid columns={2}>
-                <WorkspaceField>
-                  <label>角色名称</label>
-                  <CompactInput
-                    id="soul-display-name"
-                    type="text"
-                    value={displayName}
-                    onInput={(value) => setIdentity("displayName", value)}
-                  />
-                </WorkspaceField>
-                <WorkspaceField>
-                  <span id="soul-ontological-mode-label">存在论认知模式</span>
-                  <CompactSelect
-                    id="soul-ontological-mode"
-                    labelId="soul-ontological-mode-label"
-                    value={ontologicalMode}
-                    onChange={(value) => setIdentity("ontologicalMode", value as typeof ontologicalMode)}
-                    options={[
-                      { value: "transparent_autonomous", label: "透明自主智能体基线（推荐）" },
-                      { value: "custom_persona", label: "沉浸角色设定模式" }
-                    ]}
-                  />
-                </WorkspaceField>
-              </WorkspaceGrid>
-              <WorkspaceField>
-                <label>核心系统提示词 (Tier 1 DNA)</label>
-                <CompactInput
-                  id="soul-core-prompt"
-                  multiline={true}
-                  rows={4}
-                  value={corePrompt}
-                  onInput={(value) => setIdentity("corePrompt", value)}
-                />
-              </WorkspaceField>
-              <WorkspaceField>
-                <label>标志性表达词池（以 / 或逗号分隔）</label>
-                <CompactInput
-                  id="soul-signature-phrases"
-                  type="text"
-                  value={signaturePhrases}
-                  onInput={(value) => setIdentity("signaturePhrases", value)}
-                />
-              </WorkspaceField>
-              <WorkspaceField>
-                <label>禁用套话黑名单</label>
-                <CompactInput
-                  id="soul-banned-cliches"
-                  type="text"
-                  value={bannedCliches}
-                  onInput={(value) => setIdentity("bannedCliches", value)}
-                />
-              </WorkspaceField>
-            </WorkspaceSection>
-
-            <WorkspaceSection>
-              <WorkspaceRow>
-                <h2>风格声线样本池</h2>
-                <WorkspaceStatus data-tone="accent">{(agent?.styleExemplars ?? []).length} 组</WorkspaceStatus>
-              </WorkspaceRow>
-              {(agent?.styleExemplars ?? []).map((ex) => (
-                <WorkspaceItem
-                  key={ex.id}
-                  as="article"
-                >
-                  <WorkspaceStatus data-tone="info" className="ai0-workspace-fit">{ex.contextTag}</WorkspaceStatus>
-                  <small>输入：{ex.user}</small>
-                  <p>回复：{ex.assistant}</p>
-                </WorkspaceItem>
-              ))}
-            </WorkspaceSection>
-          </WorkspaceGrid>
-        </fieldset>}
-      </WorkspacePage>
+      {library
+        ? <CharacterLibraryWorkspace key={snap?.instanceId} snapshot={snap} />
+        : <CharacterInstanceWorkspace key={snap?.instanceId} snapshot={snap} onBlackboard={navClick("/config/blackboard")} />}
     </MainRoundedCardOutlet>
+  );
+}
+
+function CharacterInstanceWorkspace({ snapshot, onBlackboard }: {
+  snapshot?: ConsoleLiveSnapshot;
+  onBlackboard: (event: MouseEvent<HTMLAnchorElement>) => void;
+}) {
+  const ctx = useConsole();
+  const agent = snapshot?.studioConfig?.agentStudio;
+  const draft = useWorkspaceDraft(characterCardDraft(agent?.currentCharacterCard, agent?.displayName, agent?.coreSystemPrompt));
+  const form = useWorkspaceSave("config.persona", draft.dirty, draft.discard, async () => {
+    await ctx?.postStudio("config", { agentStudio: { currentCharacterCard: readCharacterCardDraft(draft.value) } });
+  }, "当前实例角色卡已保存", draft.accept);
+  const available = snapshot?.hasActiveInstance !== false;
+
+  return (
+    <WorkspacePage data-soul-studio-page="true">
+      <WorkspaceHeader title="角色设定与契约">
+        <WorkspaceLink href="/config/blackboard" onClick={onBlackboard} data-variant="secondary">
+          {renderConsoleIcon("blackboard", 14)}上下文黑板
+        </WorkspaceLink>
+        <WorkspaceSaveButton form={{ ...form, dirty: form.dirty && validCharacterCardDraft(draft.value), canWrite: form.canWrite && available }}
+          name="保存设定" />
+      </WorkspaceHeader>
+      <WorkspaceSection>
+        <h2>当前实例角色卡</h2>
+        {available ? (
+          <CharacterCardEditor draft={draft.value} onChange={draft.setValue} disabled={!form.canWrite || form.saving} />
+        ) : <small>创建实例后可编辑该实例的角色卡。</small>}
+      </WorkspaceSection>
+    </WorkspacePage>
+  );
+}
+
+function countRemoved(value: string[] | number | undefined): number {
+  return Array.isArray(value) ? value.length : value ?? 0;
+}
+
+type LibrarySelection = { kind: "import" | "blank" } | { kind: "library"; cardId: string };
+
+function CharacterLibraryWorkspace({ snapshot }: { snapshot?: ConsoleLiveSnapshot }) {
+  const ctx = useConsole();
+  const cards = snapshot?.hostCards;
+  const [selection, setSelection] = useState<LibrarySelection>({ kind: "import" });
+  const [pendingSelection, setPendingSelection] = useState<LibrarySelection>();
+  const { kind } = selection;
+  const cardId = kind === "library" ? selection.cardId : "";
+  const [review, setReview] = useState<CharacterImportReview | null>(null);
+  const [confirmApply, setConfirmApply] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const selected = useAdminResource<{ card: CharacterCardV3 }>(kind === "library" && cardId
+    ? "cards/" + encodeURIComponent(cardId)
+    : undefined);
+  const source = kind === "library" && selected.data ? characterCardDraft(selected.data.card)
+    : kind === "import" && review ? characterCardDraft(review.card)
+    : kind === "blank" ? characterCardDraft()
+    : null;
+  const draft = useWorkspaceDraft(source);
+  const current = draft.value;
+  const validDraft = Boolean(current && validCharacterCardDraft(current));
+  const discard = () => {
+    draft.discard();
+    setReview(null);
+  };
+  const form = useWorkspaceSave("config.distiller", draft.dirty || (kind === "import" && review !== null),
+    discard, async () => {
+      if (!current) throw new Error("请选择或创建角色卡。");
+      const saved = await ctx?.postAdmin<{ cardId: string }>("cards", {
+        card: readCharacterCardDraft(current), ...(cardId ? { cardId } : {})
+      }, "live");
+      if (saved) {
+        setSelection({ kind: "library", cardId: saved.cardId });
+        setReview(null);
+        selected.refresh();
+      }
+    }, "角色卡已保存到角色库。", draft.accept
+  );
+  const operating = form.saving || applying || !ctx?.ownerToken;
+  function select(next: LibrarySelection) {
+    if (next.kind === selection.kind && (next.kind !== "library" || next.cardId === cardId)) return;
+    if (form.dirty) setPendingSelection(next);
+    else { discard(); setSelection(next); }
+  }
+
+  const stripped = countRemoved(review?.distilled?.stripped_jailbreak_lines)
+    + countRemoved(review?.distilled?.stripped_manipulative_lines ?? review?.distilled?.stripped_pua_lines);
+
+  const apply = async () => {
+    if (!ctx || !current || !form.canWrite || !validDraft || operating || !snapshot?.hasActiveInstance) return;
+    setApplying(true);
+    try {
+      await ctx.postStudio("config", { agentStudio: { currentCharacterCard: readCharacterCardDraft(current) } });
+      setConfirmApply(false);
+      await ctx.refreshSnapshot();
+      ctx.showToast("角色卡已应用到当前实例。");
+    } catch (error) {
+      ctx.showToast(`角色卡保存失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  return (
+    <WorkspacePage data-soul-studio-page="true">
+      <WorkspaceHeader title="角色卡导入蒸馏">
+        <WorkspaceLink href="/soul/persona" onClick={ctx ? (event) => {
+          event.preventDefault();
+          ctx.navigateConsole("/soul/persona");
+        } : undefined}>当前实例角色卡</WorkspaceLink>
+      </WorkspaceHeader>
+      <WorkspaceSection>
+        <WorkspaceRow>
+          <h2>角色库</h2>
+          <div className="ai0-workspace-actions">
+            <RippleButton size="sm" variant={kind === "import" ? "primary" : "secondary"} disabled={operating}
+              onClick={() => select({ kind: "import" })}>导入卡片</RippleButton>
+            <RippleButton size="sm" variant={kind === "blank" ? "primary" : "secondary"} disabled={operating}
+              onClick={() => select({ kind: "blank" })}>新建空白卡</RippleButton>
+          </div>
+        </WorkspaceRow>
+        <WorkspaceField>
+          <span>已保存的角色卡</span>
+          <CompactSelect ariaLabel="已保存的角色卡" value={cardId} disabled={!cards?.length || operating}
+            options={characterLibraryOptions(cards, "选择要编辑的角色卡")}
+            onChange={(id) => select(id ? { kind: "library", cardId: id } : { kind: "import" })} />
+        </WorkspaceField>
+        {kind === "import" && <CharacterCardImport disabled={operating} onReview={(next) => {
+          setReview(next);
+          draft.discard();
+        }} />}
+        {kind === "library" && cardId && !current && <WorkspaceReadState loading={selected.loading} error={selected.error}
+          onRetry={selected.refresh} empty="未找到这张角色卡。" />}
+        {current && (
+          <>
+            {kind === "import" && stripped > 0 && <small role="status">导入清理了 {stripped} 条指令。</small>}
+            <CharacterCardEditor key={kind + cardId} draft={current} onChange={draft.setValue} disabled={operating}
+              readOnly={kind === "library" && !form.canWrite} />
+            <div className="ai0-workspace-actions">
+              <RippleButton variant="primary" disabled={!form.canWrite || !validDraft || !form.dirty || operating} loading={form.saving}
+                onClick={() => void form.save()}>{kind === "library" ? "保存角色卡" : "保存到角色库"}</RippleButton>
+              <RippleButton variant="secondary" disabled={!form.canWrite || !validDraft || operating || !snapshot?.hasActiveInstance}
+                data-distill-apply="true" onClick={() => setConfirmApply(true)}>应用到当前实例</RippleButton>
+            </div>
+          </>
+        )}
+        {confirmApply && <WorkspaceConfirm title="应用到当前实例"
+          description={`将当前实例的角色卡替换为「${current?.name ?? ""}」。`}
+          busy={applying} onCancel={() => setConfirmApply(false)} onConfirm={() => void apply()} />}
+        {pendingSelection && <WorkspaceConfirm title="丢弃未保存的角色卡修改"
+          description="切换角色卡后将清除当前草稿。"
+          onCancel={() => setPendingSelection(undefined)} onConfirm={() => {
+            discard();
+            setSelection(pendingSelection);
+            setPendingSelection(undefined);
+          }} />}
+      </WorkspaceSection>
+    </WorkspacePage>
   );
 }

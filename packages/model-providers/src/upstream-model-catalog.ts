@@ -145,6 +145,7 @@ export async function fetchUpstreamProviderModels(
             ...(metadata.supportedReasoningEfforts ? { supportedReasoningEfforts: metadata.supportedReasoningEfforts } : {}),
             capabilities: {
               vision: metadata.capabilities?.vision ?? defaults.vision,
+              ...(metadata.capabilities?.pdf === true ? { pdf: true } : {}),
               tools: metadata.capabilities?.tools ?? defaults.tools,
               reasoning: metadata.capabilities?.reasoning ?? defaults.reasoning,
               streaming: metadata.capabilities?.streaming ?? defaults.streaming

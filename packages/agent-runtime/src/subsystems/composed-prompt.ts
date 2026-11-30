@@ -31,7 +31,6 @@ interface ComposedPromptOptions {
   host: ExtensionHostView;
   blackboardCompiler: BlackboardCompiler;
   blackboardMaxTokens: number;
-  enableSessionHistory: boolean;
 }
 
 export async function assembleComposedPromptInputs(
@@ -196,33 +195,6 @@ export async function assembleComposedPromptInputs(
         role: "untrusted_observation",
         content: slot.content
       });
-    }
-  }
-
-  // Multi-turn Session DAG lineage replay when session history is enabled or a sessionId was explicitly targeted
-  const shouldIncludeHistory =
-    obs.includeSessionHistory ?? (obs.sessionId !== undefined || options.enableSessionHistory);
-  if (shouldIncludeHistory) {
-    const lineage = options.sessionGraph.getCheckpointLineage(sessionId);
-    if (lineage.length > 0) {
-      const transcriptLines = lineage
-        .slice(-12)
-        .flatMap((cp) => {
-          const lines: string[] = [];
-          if (cp.userText) lines.push(`User: ${cp.userText}`);
-          if (cp.assistantText) lines.push(`Assistant: ${cp.assistantText}`);
-          return lines;
-        })
-        .join("\n");
-      if (transcriptLines) {
-        inputs.push({
-          id: "session_history",
-          source: "cognition.session_dag",
-          version: String(lineage.length),
-          role: "untrusted_observation",
-          content: `[Prior Session Transcript (${sessionId})]\n${transcriptLines}`
-        });
-      }
     }
   }
 

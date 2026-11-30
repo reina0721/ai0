@@ -1,22 +1,50 @@
 import { SuspendedTurnCheckpointFormatError, SuspendedTurnDependencyError } from "@ai0/agent-runtime";
-import { type ApprovalResumeDecision, type AudienceScope, type SensorModality, type SubagentMailboxResponse, type VenueType } from "@ai0/protocol";
+import { SuspendedTurnDecisionError } from "@ai0/agent-core";
+import { AgentUserQuestionAnswersSchema, HostWebhookSourceSchema, type ApprovalResumeDecision, type AudienceScope, type SensorModality, type SubagentMailboxResponse, type VenueType } from "@ai0/protocol";
+import { readHostInfrastructureConfig, readHostVaultKey, saveHostVaultKey, writeHostInfrastructureConfig } from "@ai0/storage";
+import { webhookVaultBucket } from "./webhook-ingress.js";
 import { GOLDEN_REGRESSION_SCENARIO_V1, runScenarioPlaybook } from "./scenario-runner.js";
 import { type DaemonAdminHandlers, bodyOf, finite, selected, targetMode, listRollbackSnapshots } from "./admin-handler-context.js";
-import { activeApprovalInstanceId, listPendingApprovals } from "./pending-approvals.js";
+import { compensateCheckpoint } from "./compensate-checkpoint.js";
+import { activeApprovalInstanceId, listPendingApprovals, SuspendedDecisionNotFoundError } from "./pending-approvals.js";
 import { advanceSandboxClock } from "./sandbox-state.js";
 
 const ownerSubagentTools = new Set([
   "agent.delegate_subagent", "agent.spawn_background_subagent", "agent.check_subagents",
-  "agent.send_subagent_message", "agent.cancel_subagent"
+  "agent.send_subagent_message", "agent.cancel_subagent", "agent.ask_user",
+  "agent.schedule_create", "agent.schedule_list", "agent.schedule_update", "agent.schedule_delete"
 ]);
 
 export function createRuntimeAdminHandlers(): DaemonAdminHandlers {
   return {
+    "runtime.webhooks": (runtime, request) => {
+      const infrastructure = readHostInfrastructureConfig(runtime.hostDir);
+      if (request.method === "GET") return { webhooks: infrastructure.webhooks };
+      const body = bodyOf(request.body);
+      const parsed = HostWebhookSourceSchema.safeParse(body.source);
+      if (!parsed.success) return { status: 400, body: { error: "INVALID_WEBHOOK_SOURCE" } };
+      const source = parsed.data;
+      const bucket = webhookVaultBucket(source.id);
+      const withoutPrevious = infrastructure.webhooks.filter(row => row.id !== source.id);
+      if (withoutPrevious.length >= 100) return { status: 429, body: { error: "WEBHOOK_SOURCE_LIMIT" } };
+      if (body.secret !== undefined && (typeof body.secret !== "string" || body.secret.trim().length < 16 || body.secret.length > 1024)) {
+        return { status: 400, body: { error: "INVALID_WEBHOOK_SECRET" } };
+      }
+      if (typeof body.secret === "string" && !saveHostVaultKey(runtime.hostDir, bucket, body.secret, source.keyId)) {
+        return { status: 400, body: { error: "INVALID_WEBHOOK_SECRET" } };
+      }
+      if (source.enabled && !readHostVaultKey(runtime.hostDir, bucket, source.keyId)) {
+        return { status: 400, body: { error: "WEBHOOK_SECRET_REQUIRED" } };
+      }
+      writeHostInfrastructureConfig(runtime.hostDir, { ...infrastructure, webhooks: [...withoutPrevious, source] });
+      return { source };
+    },
     "runtime.agent": async (runtime, request, context) => {
       const body = bodyOf(request.body);
       if (
         typeof body.text !== "string" ||
         !body.text.trim() ||
+        (body.maxRunTokens !== undefined && (typeof body.maxRunTokens !== "number" || !Number.isSafeInteger(body.maxRunTokens) || body.maxRunTokens < 1)) ||
         (body.sessionId !== undefined && (typeof body.sessionId !== "string" || !body.sessionId.trim() || body.sessionId.length > 256)) ||
         (body.modelPackageId !== undefined && (typeof body.modelPackageId !== "string" || !body.modelPackageId))
       ) {
@@ -25,6 +53,8 @@ export function createRuntimeAdminHandlers(): DaemonAdminHandlers {
       return runtime.runAgent({
         mode: targetMode(context.target_instance),
         ownerSessionId: typeof body.sessionId === "string" ? body.sessionId.trim() : "session:admin",
+        enableUserQuestions: true,
+        maxRunTokens: typeof body.maxRunTokens === "number" ? body.maxRunTokens : undefined,
         inputs: [{ source: "admin.owner", role: "user", content: body.text }],
         signal: request.signal ?? new AbortController().signal,
         bindings: {
@@ -33,6 +63,26 @@ export function createRuntimeAdminHandlers(): DaemonAdminHandlers {
             (meta.capabilityRisk === "read_only_safe" || meta.activeTurnTaint === "trusted_owner")
         }
       });
+    },
+    "runtime.compensate": compensateCheckpoint,
+    "runtime.closeSession": async (runtime, _request, context) => {
+      const sessionId = context.params.sessionId;
+      if (!sessionId || sessionId.length > 256) return {status:400,body:{error:"INVALID_SESSION_ID"}};
+      const {agent} = runtime.selectTarget(targetMode(context.target_instance));
+      await agent.closeSessionResources(agent.createToolScope({sessionId, principalId:"owner:local", principalTrust:"owner_verified", audience:"only_owner"}));
+      return {sessionId,status:"closed"};
+    },
+    "runtime.jobs": (runtime, request, context) => {
+      const sessionId = request.query?.sessionId?.trim();
+      if (!sessionId || sessionId.length > 256) return { status: 400, body: { error: "INVALID_SESSION_ID" } };
+      const { agent } = runtime.selectTarget(targetMode(context.target_instance));
+      const scope = agent.createToolScope({ sessionId, principalId: "owner:local", principalTrust: "owner_verified", audience: "only_owner" });
+      const jobId = request.query?.jobId;
+      if (!jobId) return { jobs: agent.backgroundJobs.list(scope) };
+      const offset = Number(request.query?.offset ?? 0);
+      if (!Number.isSafeInteger(offset) || offset < 0) return { status: 400, body: { error: "INVALID_OFFSET" } };
+      try { return agent.backgroundJobs.readAt(scope, jobId, offset); }
+      catch (error) { return { status: error instanceof RangeError ? 400 : 404, body: { error: "JOB_OUTPUT_UNAVAILABLE" } }; }
     },
     "runtime.subagents": (runtime, request, context) => {
       const sessionId = request.query?.sessionId?.trim();
@@ -43,11 +93,13 @@ export function createRuntimeAdminHandlers(): DaemonAdminHandlers {
     },
     "runtime.approvalDecision": async (runtime, request, context) => {
       const raw = bodyOf(request.body);
-      if (raw.action !== "approve" && raw.action !== "reject") {
+      if (raw.action !== "approve" && raw.action !== "reject" && raw.action !== "answer_questions") {
         return { status: 400, body: { error: "INVALID_APPROVAL_DECISION" } };
       }
-      const decision: ApprovalResumeDecision =
-        raw.action === "approve"
+      const answers = raw.action === "answer_questions" ? AgentUserQuestionAnswersSchema.safeParse(raw.answers) : undefined;
+      if (answers && !answers.success) return { status: 400, body: { error: "INVALID_USER_QUESTION_ANSWERS" } };
+      const decision: ApprovalResumeDecision = answers?.success ? { action: "answer_questions", answers: answers.data }
+        : raw.action === "approve"
           ? {
               action: "approve",
               ...(raw.modifiedInput !== undefined ? { modifiedInput: raw.modifiedInput } : {})
@@ -62,13 +114,11 @@ export function createRuntimeAdminHandlers(): DaemonAdminHandlers {
         return { status: 404, body: { error: "INSTANCE_NOT_ACTIVE" } };
       }
       const checkpointId = context.params.checkpointId ?? "";
-      if (runtime.selectTarget(mode).storage.getSuspendedTurnCheckpointJson(checkpointId) === undefined) {
-        return { status: 404, body: { error: "APPROVAL_NOT_FOUND" } };
-      }
       try {
         return await runtime.resumeChannelApproval(checkpointId, decision, mode, request.signal);
       } catch (error) {
-        if (error instanceof SuspendedTurnCheckpointFormatError || error instanceof SuspendedTurnDependencyError) {
+        if (error instanceof SuspendedDecisionNotFoundError) return { status: 404, body: { error: error.code } };
+        if (error instanceof SuspendedTurnCheckpointFormatError || error instanceof SuspendedTurnDependencyError || error instanceof SuspendedTurnDecisionError) {
           return { status: 409, body: { error: error.code, message: error.message } };
         }
         throw error;
@@ -89,6 +139,20 @@ export function createRuntimeAdminHandlers(): DaemonAdminHandlers {
         telemetry_frames: runtime.coordinatorTraces.flatMap((trace) => trace.telemetry).slice(-400),
         admin_frames: runtime.mutableState.telemetryFrames.slice(-200)
       };
+    },
+    "runtime.turnEvidence": (runtime, request, context) => {
+      const { eventId } = context.params;
+      const target = context.target_instance;
+      const unavailable = { status: 404, body: { error: "TURN_EVIDENCE_NOT_FOUND" } };
+      if (!eventId || eventId.length > 256 || (target !== "live" && target !== "sandbox:console") ||
+          !runtime.hasActiveInstance || request.query?.instanceId !== activeApprovalInstanceId(runtime)) return unavailable;
+      const { storage } = selected(runtime, target);
+      const event = storage.getEventById(eventId);
+      if (!event || event.redacted_at_ts_ms != null || JSON.parse(event.payload_json).channel_process_redacted ||
+          storage.getDecisionTraceByEvent(eventId)?.target_instance !== target) return unavailable;
+      const process = storage.getChannelRunProcess(eventId);
+      return { turnUsage: process?.turnUsage, usageCoverage: process?.usageCoverage, budgetExceeded: process?.budgetExceeded,
+        deliverables: process?.deliverables };
     },
     "sessions.collection": (runtime, request, context) => {
       const dag = selected(runtime, context.target_instance).agent.sessionGraph;

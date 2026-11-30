@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { TurnDeliverables } from "./deliverables.js";
+import { ComposedSessionInputs } from "./composed-session-inputs.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
   AgentCore,
+  agentToolProviderFacet,
   agentSkillManualFacet,
   type AgentBindings,
   type AgentOptions,
@@ -47,7 +50,10 @@ import {
   type InputLifecycle
 } from "@ai0/perception-core";
 import {
+  extractMessageText,
   sameAgentToolScope,
+  TaintLevelSchema,
+  type AgentSkillManual,
   type AgentToolExecutionContext,
   type AgentToolScope
 } from "@ai0/protocol";
@@ -56,6 +62,7 @@ import type {
   AgentModelAdapter,
   AgentOutputProfile,
   AgentPromptInput,
+  AgentReplayTurn,
   AgentRound,
   AgentStepManifest,
   AgentStreamLifecycleEvent,
@@ -75,6 +82,10 @@ import type {
   TaintLevel
 } from "@ai0/protocol";
 import { UniversalAgentLoop, type LoopCycleReport, type ToolRoutingMode } from "../kernel/agent-loop.js";
+import { ScopedBackgroundJobs, type BackgroundJobJournal } from "./background-jobs.js";
+import { createScopedControlTools, type SessionSearchPort } from "./scoped-control-tools.js";
+import { createScheduleTools } from "./schedule-tools.js";
+import type { HostScheduler } from "./host-scheduler.js";
 import { ComposedBackgroundTasks } from "./composed-background-tasks.js";
 import { ComposedCheckpoints, SuspendedTurnDependencyError, type SuspendedTurnDependencies } from "./composed-checkpoints.js";
 import { ComposedDelivery } from "./composed-delivery.js";
@@ -198,12 +209,17 @@ export interface AdmittedAgentObservation {
   readonly dynamicContractId?: string;
   readonly provenance?: Readonly<Record<string, unknown>>;
   readonly contentParts?: AgentMessageContent;
+  readonly replayUserRole?: "untrusted_observation";
   readonly text: string;
   readonly observedAtMs: number;
 }
 
 export interface SuspendedTurnResumeOptions extends SuspendedTurnDependencies {
+  readonly retainSuspendedCheckpoint?: boolean;
   readonly resolveModelInstance?: (id: string) => AgentModelAdapter | undefined;
+  readonly suppressExpression?: boolean;
+  readonly allowsTool?: AgentBindings["allowsTool"];
+  readonly checkToolApproval?: AgentBindings["checkToolApproval"];
 }
 
 export type AgentDeliveryOutcome =
@@ -229,6 +245,10 @@ export interface UniversalAgentOptions {
   readonly sessionStorage?: SessionGraphStoragePort;
   readonly idempotencyStore?: ExecutionIdempotencyStorePort;
   readonly artifactStore?: ArtifactOffloadStorePort;
+  readonly backgroundJobJournal?: BackgroundJobJournal;
+  readonly contextRole?: AgentBindings["contextRole"];
+  readonly sessionSearch?: SessionSearchPort;
+  readonly hostScheduler?: HostScheduler;
   readonly toolScopeIdentity?: () => Pick<AgentToolScope, "instanceId" | "target">;
   readonly toolScopeLifetime?: () => AbortSignal | undefined;
   readonly stepJournal?: StepJournalPort;
@@ -246,6 +266,7 @@ export interface UniversalAgentOptions {
   readonly enableSessionHistory?: boolean;
   readonly autoStampContextProvenance?: boolean;
   readonly suspendOnOwnerConfirm?: boolean;
+  readonly enableUserQuestions?: boolean;
   readonly streamingExpression?: boolean;
   readonly onStreamEvent?: (event: AgentStreamLifecycleEvent) => void;
   readonly subagentCapabilityRisk?: CapabilityRisk;
@@ -258,6 +279,7 @@ export interface UniversalAgentOptions {
   readonly highRiskOwnerApproved?: boolean;
   readonly bypassPerception?: boolean;
   readonly bypassExpression?: boolean;
+  readonly maxRunTokens?: number;
   readonly maxSteps?: number;
   readonly verifyGoal?: (rounds: readonly AgentRound[], signal: AbortSignal) => boolean | Promise<boolean>;
 }
@@ -297,12 +319,16 @@ export class ComposedAgentRuntime {
   private readonly perception: ComposedPerception;
   private readonly delivery: ComposedDelivery;
   private readonly backgroundTasks: ComposedBackgroundTasks;
+  private readonly sessionInputs = new ComposedSessionInputs();
+  readonly backgroundJobs: ScopedBackgroundJobs;
+  private readonly contextRole?: AgentBindings["contextRole"];
   private toolRoutingMode: ToolRoutingMode;
   private intrinsicToolsEnabled: boolean;
   private autoRecallMemories: boolean;
   private readonly enableSessionHistory: boolean;
   private readonly autoStampContextProvenance: boolean;
   private suspendOnOwnerConfirm: boolean;
+  private readonly enableUserQuestions: boolean;
   private streamingExpression: boolean;
   private readonly ambientCooldownMs: number;
   private readonly minAmbientSalience: number;
@@ -314,7 +340,9 @@ export class ComposedAgentRuntime {
   private profile?: AgentOutputProfile;
   private allowedTools?: readonly string[];
   private readonly activeManualIds = new Set<string>();
+  private readonly scopedSkillActivations = new Map<string, Map<string, AgentSkillManual>>();
   private highRiskOwnerApproved: boolean;
+  private readonly maxRunTokens?: number;
   private readonly maxSteps: number;
   private readonly systemInvariant: string;
   private developerInstructions?: string;
@@ -326,11 +354,14 @@ export class ComposedAgentRuntime {
   private readonly streamListeners = new Set<(event: AgentStreamLifecycleEvent) => void>();
   private readonly ambientDedupFingerprints = new Map<string, number>();
   private readonly pendingOpportunities: PendingAmbientOpportunity[] = [];
+  private readonly deliverables = new TurnDeliverables();
   private readonly suspendedCheckpoints: ComposedCheckpoints;
   private readonly storedEvents = new Map<string, ObservedMemorySourceEvent>();
   private unsubscribeHostChanges?: () => void;
 
   constructor(options: UniversalAgentOptions = {}) {
+    this.backgroundJobs = new ScopedBackgroundJobs(options.backgroundJobJournal);
+    this.contextRole = options.contextRole;
     this.host = options.host ?? new ExtensionCoreHost();
     this.identityBinder = new PrincipalIdentityBinder();
     this.clock = options.clock ?? new VirtualClock({ targetInstance: "sandbox:agent-runtime", initialVirtualTsMs: 0 });
@@ -342,6 +373,7 @@ export class ComposedAgentRuntime {
     this.enableSessionHistory = options.enableSessionHistory === true;
     this.autoStampContextProvenance = options.autoStampContextProvenance !== false;
     this.suspendOnOwnerConfirm = options.suspendOnOwnerConfirm === true;
+    this.enableUserQuestions = options.enableUserQuestions === true;
     this.streamingExpression = options.streamingExpression === true;
     this.ambientCooldownMs = Math.max(0, options.ambientCooldownMs ?? 5_000);
     this.minAmbientSalience = Math.max(0, Math.min(1, options.minAmbientSalience ?? 0.35));
@@ -352,16 +384,17 @@ export class ComposedAgentRuntime {
 
     const intrinsicTools = createIntrinsicAgentTools(
       {
-        updatePlan: (goal, steps, basedOnMemoryIds) => this.updatePlan(goal, steps, basedOnMemoryIds),
+        updatePlan: (goal, steps, basedOnMemoryIds, context) =>
+          (context?.scope && this.backgroundTasks.updateSubagentPlan(context.scope, goal, steps)) ?? this.updatePlan(goal, steps, basedOnMemoryIds),
         delegateSubagent: (params, signal, context) => this.backgroundTasks.delegateSubagent(params, signal, this.subagentParent(context)),
         spawnBackgroundSubagent: (params, context) => this.spawnBackgroundSubagent(params, this.subagentParent(context)),
         listBackgroundSubagents: scope => this.listBackgroundSubagents(scope),
-        sendSubagentMessage: (scope, subagentId, content) => this.sendSubagentMessage(scope, subagentId, content),
+        sendSubagentMessage: (_scope, subagentId, content, context) =>
+          this.backgroundTasks.sendSubagentMessage(this.subagentParent(context), subagentId, content),
         cancelBackgroundSubagent: (scope, subagentId) => this.cancelBackgroundSubagent(scope, subagentId),
-        listSkills: (query) =>
-          this.listAvailableSkills(this.currentTurnContext?.observation.audienceScope ?? "only_owner", query),
-        activateSkill: (id) =>
-          this.activateSkill(id, this.currentTurnContext?.observation.audienceScope ?? "only_owner"),
+        listSkills: (query, context) => this.listAvailableSkills(context?.audience ?? "only_owner", query, context?.scope, context?.allowsSkill),
+        activateSkill: (id, context) => this.activateSkill(id, context?.audience ?? "only_owner", context?.scope, "model", context?.allowsSkill),
+        readSkillResource: (scope, packageId, path, context) => this.readSkillResource(scope, packageId, path, context?.allowsSkill),
         dispatchBackgroundGoal: (params) => {
           const obs = this.currentTurnContext?.observation;
           const activeTaint = this.currentTurnContext?.getActiveTaint() ?? obs?.taintLevel ?? "trusted_owner";
@@ -400,7 +433,16 @@ export class ComposedAgentRuntime {
     this.executionHost = new IntrinsicToolsHostOverlay(
       this.host,
       () => this.intrinsicToolsEnabled,
-      intrinsicTools
+      [...intrinsicTools, this.deliverables.tool, ...createScopedControlTools(this.backgroundJobs, options.sessionSearch),
+        ...(options.hostScheduler ? createScheduleTools(options.hostScheduler, context => {
+          const observed = this.currentTurnContext?.observation;
+          const scope = context.scope!;
+          if (!observed || observed.sessionId !== scope.sessionId || observed.principalId !== scope.principalId || observed.audienceScope !== scope.audience) {
+            throw new Error("Schedule creation requires the original scoped conversation");
+          }
+          return { scope, sourceEventId: observed.eventId, channelId: observed.channelId, taint: context.activeTurnTaint ?? observed.taintLevel,
+            modelPackageId: this.currentTurnContext?.selection?.modelPackageId };
+        }) : [])]
     );
 
     const backingStorage: CoordinatorStorageMutator = options.coordinatorStorage
@@ -471,6 +513,7 @@ export class ComposedAgentRuntime {
       this.activeManualIds.add(id);
     }
     this.highRiskOwnerApproved = options.highRiskOwnerApproved === true;
+    this.maxRunTokens = options.maxRunTokens;
     this.maxSteps = options.maxSteps ?? 12;
     this.systemInvariant = options.systemInvariant ?? DEFAULT_SAFETY_INVARIANT;
     this.developerInstructions = options.developerInstructions;
@@ -492,19 +535,34 @@ export class ComposedAgentRuntime {
       coordinator: this.coordinator,
       sessionGraph: this.sessionGraph,
       executionHost: this.executionHost,
+      replayScope: obs => this.toolScopeForObservation(obs),
       bypass: options.bypassExpression === true
     });
 
     this.backgroundTasks = new ComposedBackgroundTasks({
       clock: this.clock,
-      host: this.host,
+      host: this.executionHost,
+      graph: this.sessionGraph,
       taskWorker: this.taskWorker,
       policyGate: this.policyGate,
       idempotencyLedger: this.agentCore.idempotencyLedger,
       artifactStore: this.agentCore.artifactStore,
+      contextRole: this.contextRole,
+      startJob: this.startScopedJob,
+      manualPackageIds: (scope, allowsSkill) => this.activeSkillsForTurn(scope.audience, scope, [], allowsSkill),
       storedEvents: this.storedEvents,
       systemInvariant: this.systemInvariant,
       maxSteps: this.maxSteps,
+      scopeIsCurrent: owner => sameAgentToolScope(owner, this.createToolScope(owner)),
+      sourceMaySend: eventId => {
+        const event = options.coordinatorStorage?.getEventById(eventId) ?? this.storedEvents.get(eventId);
+        return event ? event.redacted_at_ts_ms == null : !eventId.startsWith("evt_channel_");
+      },
+      resolveReplay: scope => this.getSessionReplay(scope, (turn, checkpoint) =>
+        checkpoint.contextProvenance?.sourceEventIds.some(eventId => {
+          const event = options.coordinatorStorage?.getEventById(eventId) ?? this.storedEvents.get(eventId);
+          return event ? event.redacted_at_ts_ms != null : eventId.startsWith("evt_channel_");
+        }) ? undefined : turn),
       getSelection: () => ({
         modelPackageId: this.currentTurnContext?.selection ? this.currentTurnContext.selection.modelPackageId : this.modelPackageId,
         modelPackageIds: this.currentTurnContext?.selection ? undefined : this.modelPackageIds,
@@ -700,11 +758,21 @@ export class ComposedAgentRuntime {
     return this.suspendedCheckpoints.list();
   }
 
+  async closeSessionResources(scope: AgentToolScope): Promise<void> {
+    this.checkOwnerInputScope(scope);
+    this.scopedSkillActivations.delete(this.skillScopeKey(scope));
+    this.backgroundJobs.close(scope);
+    await this.backgroundTasks.closeScope(scope);
+    await Promise.all(this.executionHost.listFacets(agentToolProviderFacet).filter(entry => entry.implementation.closeScope).map(entry =>
+      this.executionHost.invokeFacetAsync(entry, async provider => { await provider.closeScope?.(scope); })));
+  }
+
   clearSuspendedTurnCache(): void {
     this.suspendedCheckpoints.clearCache();
   }
 
   clearBackgroundSubagents(): void {
+    this.backgroundJobs.close();
     this.backgroundTasks.clear();
   }
 
@@ -719,7 +787,7 @@ export class ComposedAgentRuntime {
   }> {
     const { checkpoint, context, dependencies } = this.suspendedCheckpoints.load(checkpointId);
     const { sessionId, scoped } = context;
-    const obs: AdmittedAgentObservation = { ...context.observation, sessionId };
+    const obs: AdmittedAgentObservation = { ...context.observation, sessionId, toolScopeAuthorized: Boolean(context.toolScope) };
     if (context.toolScope && !sameAgentToolScope(context.toolScope, this.createToolScope({
       sessionId, principalId: obs.principalId, principalTrust: obs.principalTrust, audience: obs.audienceScope
     }))) {
@@ -727,17 +795,36 @@ export class ComposedAgentRuntime {
     }
     const effectiveSignal = signal ?? new AbortController().signal;
     effectiveSignal.throwIfAborted();
+    const currentSkills = context.skillPins?.length ? this.visibleSkillEntries(obs.audienceScope, context.toolScope) : [];
+    const restoredSkills = context.skillPins?.map(pin => {
+      const entry = currentSkills.find(({ packageId, implementation }) => packageId === pin.packageId &&
+        implementation.documentDigest === pin.documentDigest && implementation.originTrust === pin.originTrust);
+      if (!entry) throw new SuspendedTurnDependencyError("A skill manual changed after this turn was suspended");
+      return entry;
+    });
     const exposedMemoryIds = new Set(context.exposedMemoryIds);
     const selected = this.resolveSuspendedDependencies(scoped, options, dependencies);
+    for (const entry of restoredSkills ?? []) {
+      if (context.toolScope) this.rememberSkillActivation(context.toolScope, entry.packageId, entry.implementation);
+    }
 
     return this.withManagedTurn(obs, sessionId, exposedMemoryIds, async (bindings, verifyGoal) => {
+      if (options.allowsTool) {
+        const stillAllowed = bindings.allowsTool;
+        bindings.allowsTool = (id, name, meta) => stillAllowed?.(id, name, meta) === true && options.allowsTool!(id, name, meta);
+      }
+      if (options.checkToolApproval && scoped?.usesRequestApproval) {
+        bindings.checkToolApproval = options.checkToolApproval;
+      }
       try {
         this.agentCore.selectModel(bindings, selected.adapter ?? (selected.model && { model: selected.model }));
       } catch (error) {
         throw new SuspendedTurnDependencyError(error instanceof Error ? error.message : String(error));
       }
-      const action = await this.agentCore.resumeTurn(checkpoint, decision, {
+      const action = await this.sessionInputs.track(bindings.toolScope, checkpoint.runId, () => this.deliverables.run(obs.text, {
+        inputs:[...checkpoint.inputs], runId:checkpoint.runId,
         signal: effectiveSignal,
+        retainSuspendedCheckpoint: options.retainSuspendedCheckpoint || context.scoped?.channelRun === true,
         maxSteps: scoped?.maxSteps ?? this.maxSteps,
         adapter: selected.adapter,
         model: selected.model,
@@ -746,15 +833,17 @@ export class ComposedAgentRuntime {
         onLifecycleEvent: (ev) => this.emitStreamEvent(ev),
         verifyGoal,
         bindings,
-        takeStepInputs: bindings.toolScope ? () => this.backgroundTasks.takeCompletionNotices(bindings.toolScope!) : undefined,
+        takeStepInputs: bindings.toolScope ? () => this.takeManagedStepInputs(bindings.toolScope!, checkpoint.runId) : undefined,
         stepJournal: this.suspendedCheckpoints.journal(obs, sessionId, exposedMemoryIds, bindings, () => scoped, {
           ...(scoped?.usesRequestModel && !scoped.modelInstanceId ? { adapter: selected.adapter, model: selected.model } : {}),
           ...(scoped?.outputProfile ? { profile: selected.profile } : {})
         })
-      });
-      const delivery = this.delivery.observeFeedbackAndExpress(action, obs, context.activeTaint);
+      }, prepared=>this.agentCore.resumeTurn(checkpoint,decision,prepared),checkpoint));
+      const delivery = options.suppressExpression && action.stopReason === "suspended_for_approval"
+        ? { mode: "headless_passthrough" as const, text: "", output: undefined }
+        : this.delivery.observeFeedbackAndExpress(action, obs, context.activeTaint);
       return { action, delivery };
-    }, context, selected);
+    }, context, { ...selected, allowsTool: options.allowsTool });
   }
 
   private resolveSuspendedDependencies(
@@ -796,6 +885,8 @@ export class ComposedAgentRuntime {
     readonly principalId?: string;
     readonly principalTrust?: PrincipalTrust;
     readonly userText?: string;
+    readonly history?: readonly AgentReplayTurn[];
+    readonly historyCanSend?: () => boolean;
     readonly audienceScope?: AudienceScope;
     readonly taintLevel?: TaintLevel;
     readonly inputs: readonly AgentPromptInput[];
@@ -808,6 +899,7 @@ export class ComposedAgentRuntime {
     readonly modelPackageId?: string;
     readonly profile?: AgentOutputProfile;
     readonly maxSteps?: number;
+    readonly maxRunTokens?: number;
     readonly manualPackageIds?: readonly string[];
     readonly allowsTool?: AgentBindings["allowsTool"];
     readonly checkToolApproval?: AgentBindings["checkToolApproval"];
@@ -816,6 +908,9 @@ export class ComposedAgentRuntime {
     readonly onDelta?: (text: string) => void;
     readonly onReasoningDelta?: (text: string) => void;
     readonly onLifecycleEvent?: (event: AgentStreamLifecycleEvent) => void;
+    readonly enableUserQuestions?: boolean;
+    readonly suppressSuspendedExpression?: boolean;
+    readonly channelRun?: boolean;
     readonly previewOnly?: boolean;
   }): Promise<{
     readonly preview?: Awaited<ReturnType<AgentCore["preview"]>>;
@@ -825,6 +920,7 @@ export class ComposedAgentRuntime {
     const audience = options.audienceScope ?? "only_owner";
     const taint = options.taintLevel ?? "trusted_owner";
     const eventId = options.eventId ?? options.runId ?? `evt_${randomUUID()}`;
+    const runId = options.runId ?? eventId;
     const channelId = options.channelId ?? "channel.headless";
     const sessionId = options.sessionId ?? DEFAULT_SESSION_ID;
 
@@ -837,21 +933,28 @@ export class ComposedAgentRuntime {
       toolScopeAuthorized: Boolean(options.sessionId && options.principalId && options.principalTrust),
       audienceScope: audience,
       taintLevel: taint,
-      text: options.userText ?? "",
+      ...(options.userText !== undefined && !options.inputs.some(input => input.role === "user") && {
+        replayUserRole: "untrusted_observation" as const
+      }),
+      text: options.userText ?? extractMessageText(options.inputs.findLast(input => input.role === "user")?.content ?? ""),
       observedAtMs: this.clock.nowMs()
     };
 
     const toolScope = this.toolScopeForObservation(obs);
     let activeTaint = taint;
+    const activeSkillIds = () => this.activeSkillsForTurn(audience, toolScope, options.manualPackageIds);
     const bindings: AgentBindings = {
       host: this.executionHost,
       toolScope,
+      contextRole: this.contextRole,
+      startJob: this.startScopedJob,
       sourceEventId: obs.eventId,
       ...(options.modelPackageId ?? this.modelPackageId
         ? { modelPackageId: options.modelPackageId ?? this.modelPackageId }
         : {}),
-      ...(options.manualPackageIds ? { manualPackageIds: options.manualPackageIds } : {}),
+      get manualPackageIds() { return activeSkillIds(); },
       audience,
+      allowUserQuestions: options.enableUserQuestions ?? this.enableUserQuestions,
       initialTaint: taint,
       idempotencyLedger: this.agentCore.idempotencyLedger,
       idempotencyScopeId: `turn:${eventId}`,
@@ -866,17 +969,20 @@ export class ComposedAgentRuntime {
     const maxSteps = options.maxSteps ?? this.maxSteps;
     const exposedMemoryIds = new Set(options.inputs.flatMap(input => input.provenanceRefs?.memoryIds ?? []));
     const agentOpts: AgentOptions = {
-      ...(options.runId ? { runId: options.runId } : {}),
+      runId,
       inputs: options.inputs,
+      history: options.history,
+      historyCanSend: options.historyCanSend,
       ...(options.projections ? { projections: options.projections } : {}),
       signal: options.signal,
       adapter: options.adapter ?? this.adapter,
       model: options.model ?? this.modelFn,
       ...(options.modelId ? { modelId: options.modelId } : {}),
       profile: options.profile ?? this.profile,
+      maxRunTokens: options.maxRunTokens ?? this.maxRunTokens,
       maxSteps,
       bindings,
-      takeStepInputs: toolScope ? () => this.backgroundTasks.takeCompletionNotices(toolScope) : undefined,
+      takeStepInputs: toolScope ? () => this.takeManagedStepInputs(toolScope, runId) : undefined,
       ...(options.wrapFetch ? { wrapFetch: options.wrapFetch } : {}),
       onStep: manifest => {
         lastVisibleTools = manifest.tools.map(tool => ({ ...tool }));
@@ -895,13 +1001,13 @@ export class ComposedAgentRuntime {
       return { preview };
     }
 
-    const action = await this.turnContext.run({
+    const action = await this.sessionInputs.track(toolScope, runId, () => this.turnContext.run({
       observation: obs,
       sessionId,
       exposedMemoryIds,
       getActiveTaint: () => activeTaint,
       selection: { adapter: agentOpts.adapter, model: agentOpts.model, modelPackageId: bindings.modelPackageId, allowsTool: options.allowsTool }
-    }, () => this.agentCore.runTurn({
+    }, () => this.deliverables.run(obs.text, {
       ...agentOpts,
       stepJournal: this.suspendedCheckpoints.journal(obs, sessionId, exposedMemoryIds, bindings, () => ({
         maxSteps,
@@ -912,13 +1018,16 @@ export class ComposedAgentRuntime {
         outputProfile: options.profile && { id: options.profile.id, version: options.profile.version },
         manualPackageIds: bindings.manualPackageIds ? [...bindings.manualPackageIds] : undefined,
         usesRequestApproval: Boolean(options.checkToolApproval),
+        allowUserQuestions: bindings.allowUserQuestions,
+        channelRun: options.channelRun,
         tools: lastVisibleTools.map(({ packageId, name, capabilityRisk }) => ({ packageId, name, capabilityRisk }))
       }), {
         ...(options.modelInstanceId ? {} : { adapter: options.adapter, model: options.model }),
         profile: options.profile
       })
-    }));
-    const delivery = this.delivery.observeFeedbackAndExpress(action, obs);
+    }, prepared=>this.agentCore.runTurn(prepared))));
+    const delivery = options.suppressSuspendedExpression && action.stopReason === "suspended_for_approval"
+      ? undefined : this.delivery.observeFeedbackAndExpress(action, obs);
     return { action, delivery };
   }
 
@@ -962,6 +1071,10 @@ export class ComposedAgentRuntime {
     this.toolRoutingMode = mode;
   }
 
+  getToolRoutingMode(): ToolRoutingMode {
+    return this.toolRoutingMode;
+  }
+
   setIntrinsicToolsEnabled(enabled: boolean): void {
     this.intrinsicToolsEnabled = enabled;
   }
@@ -978,11 +1091,47 @@ export class ComposedAgentRuntime {
     return [...this.activeManualIds];
   }
 
-  listAvailableSkills(audienceScope: AudienceScope = "only_owner", query?: string): readonly SkillDirectoryEntry[] {
+  private skillScopeKey(scope: AgentToolScope): string {
+    return JSON.stringify([scope.instanceId, scope.target, scope.sessionId, scope.principalId, scope.principalTrust, scope.audience]);
+  }
+
+  private rememberSkillActivation(scope: AgentToolScope, packageId: string, manual: AgentSkillManual): void {
+    const key = this.skillScopeKey(scope);
+    const active = this.scopedSkillActivations.get(key) ?? new Map<string, AgentSkillManual>();
+    if (!this.scopedSkillActivations.has(key) && this.scopedSkillActivations.size >= 256) {
+      this.scopedSkillActivations.delete(this.scopedSkillActivations.keys().next().value!);
+    }
+    active.set(packageId, manual);
+    this.scopedSkillActivations.set(key, active);
+  }
+
+  private visibleSkillEntries(audience: AudienceScope, scope?: AgentToolScope, allowsSkill?: (id: string) => boolean) {
+    const ownerScope = scope && scope.audience === "only_owner" && scope.principalTrust === "owner_verified" &&
+      sameAgentToolScope(scope, this.createToolScope(scope));
+    return this.host.listFacets(agentSkillManualFacet).filter(entry => {
+      const origin = entry.implementation.originTrust;
+      return allowsSkill?.(entry.packageId) !== false && this.host.allowsAudienceScope(entry.packageId, audience, entry.facetId)
+        && entry.implementation.isCurrent?.() !== false
+        && (origin !== "trusted_workspace" && origin !== "untrusted_workspace" || ownerScope);
+    });
+  }
+
+  private activeSkillsForTurn(audience: AudienceScope, scope?: AgentToolScope, explicit?: readonly string[],
+    allowsSkill?: (id: string) => boolean): readonly string[] | undefined {
+    const scoped = scope && this.scopedSkillActivations.get(this.skillScopeKey(scope));
+    const selected = explicit ? new Set(explicit) : this.activeManualIds;
+    if (!selected.size && !scoped?.size) return;
+    const activeIds = this.visibleSkillEntries(audience, scope, allowsSkill).filter(entry =>
+      selected.has(entry.packageId) || scoped?.get(entry.packageId) === entry.implementation).map(entry => entry.packageId);
+    return activeIds.length ? [...new Set(activeIds)] : undefined;
+  }
+
+  listAvailableSkills(audienceScope: AudienceScope = "only_owner", query?: string, scope?: AgentToolScope,
+    allowsSkill?: (id: string) => boolean): readonly SkillDirectoryEntry[] {
     const q = query?.trim().toLowerCase();
-    const entries = this.host
-      .listFacets(agentSkillManualFacet)
-      .filter((entry) => this.host.allowsAudienceScope(entry.packageId, audienceScope, entry.facetId));
+    const entries = this.visibleSkillEntries(audienceScope, scope, allowsSkill)
+      .filter(entry => entry.implementation.invocationPolicy?.modelInvocable !== false);
+    const active = this.activeSkillsForTurn(audienceScope, scope);
 
     const results: SkillDirectoryEntry[] = [];
     for (const entry of entries) {
@@ -1000,7 +1149,10 @@ export class ComposedAgentRuntime {
         ...(pkg?.manifest.description ? { description: pkg.manifest.description } : {}),
         summary,
         ...(entry.implementation.allowedTools ? { allowedTools: entry.implementation.allowedTools } : {}),
-        active: this.activeManualIds.has(entry.packageId)
+        ...(entry.implementation.slug ? { slug: entry.implementation.slug } : {}),
+        ...(entry.implementation.whenToUse ? { whenToUse: entry.implementation.whenToUse.slice(0, 500) } : {}),
+        ...(entry.implementation.originTrust ? { originTrust: entry.implementation.originTrust } : {}),
+        active: active?.includes(entry.packageId) ?? false
       };
       if (q) {
         const haystack = `${item.packageId} ${item.skillId} ${item.displayName ?? ""} ${item.summary}`.toLowerCase();
@@ -1011,23 +1163,48 @@ export class ComposedAgentRuntime {
     return results;
   }
 
-  activateSkill(packageOrSkillId: string, audienceScope: AudienceScope = "only_owner"): ActivatedSkillManual {
-    const entries = this.host
-      .listFacets(agentSkillManualFacet)
-      .filter((entry) => this.host.allowsAudienceScope(entry.packageId, audienceScope, entry.facetId));
+  activateSkill(packageOrSkillId: string, audienceScope: AudienceScope = "only_owner", scope?: AgentToolScope,
+    invocation: "user" | "model" = "user", allowsSkill?: (id: string) => boolean): ActivatedSkillManual {
+    if (invocation === "model" && !scope) throw new Error("Skill activation requires a scoped turn");
+    const entries = this.visibleSkillEntries(audienceScope, scope, allowsSkill);
     const matched = entries.find(
-      (entry) => entry.packageId === packageOrSkillId || entry.implementation.id === packageOrSkillId
+      (entry) => entry.packageId === packageOrSkillId || entry.implementation.slug === packageOrSkillId || entry.implementation.id === packageOrSkillId
     );
-    if (!matched) {
+    const policy = matched?.implementation.invocationPolicy;
+    if (!matched || (invocation === "model" ? policy?.modelInvocable === false : policy?.userInvocable === false)) {
       throw new Error(`Skill manual unavailable or unauthorized: ${packageOrSkillId}`);
     }
-    this.activeManualIds.add(matched.packageId);
+    if (scope) this.rememberSkillActivation(scope, matched.packageId, matched.implementation);
+    else this.activeManualIds.add(matched.packageId);
     return {
       packageId: matched.packageId,
       skillId: matched.implementation.id,
       instructions: matched.implementation.instructions,
+      ...(matched.implementation.originTrust ? { originTrust: matched.implementation.originTrust } : {}),
+      ...(matched.implementation.resources?.length ? { resources: matched.implementation.resources } : {}),
       ...(matched.implementation.allowedTools ? { allowedTools: matched.implementation.allowedTools } : {})
     };
+  }
+
+  activateSkillCommand(text: string, scope: AgentToolScope): { packageId: string; args: string } | undefined {
+    this.checkOwnerInputScope(scope);
+    const match = /^\/([a-z0-9][a-z0-9_-]{0,63})(?:\s([\s\S]*))?$/u.exec(text);
+    if (!match) return;
+    const entry = this.visibleSkillEntries(scope.audience, scope).find(candidate => candidate.implementation.slug === match[1]);
+    if (!entry) return;
+    const { packageId } = this.activateSkill(entry.packageId, scope.audience, scope);
+    return { packageId, args: match[2] ?? "" };
+  }
+
+  readSkillResource(scope: AgentToolScope, packageId: string, path: string, allowsSkill?: (id: string) => boolean): string {
+    if (!sameAgentToolScope(scope, this.createToolScope(scope))) throw new Error("Skill resource unavailable in this scope");
+    const entry = this.visibleSkillEntries(scope.audience, scope, allowsSkill).find(candidate => candidate.packageId === packageId);
+    const active = this.scopedSkillActivations.get(this.skillScopeKey(scope));
+    if (!entry?.implementation.readResource ||
+      !(active?.get(packageId) === entry.implementation || this.activeManualIds.has(packageId))) {
+      throw new Error("Skill resource unavailable in this scope");
+    }
+    return entry.implementation.readResource(path);
   }
 
   getActivePlan(): AgentActivePlan | null {
@@ -1110,9 +1287,63 @@ export class ComposedAgentRuntime {
       ? this.createToolScope({ sessionId, principalId, principalTrust, audience }) : undefined;
   }
 
+  /** Read an admitted branch without sharing another principal's or audience's checkpoint content. */
+  getSessionReplay(scope: AgentToolScope, admit?: (
+    turn: AgentReplayTurn,
+    checkpoint: SessionCheckpointNode
+  ) => AgentReplayTurn | undefined): readonly AgentReplayTurn[] {
+    const branch = this.sessionGraph.getSession(scope.sessionId);
+    if (!branch || branch.audienceScope !== scope.audience) return [];
+    const lineage = this.sessionGraph.getCheckpointLineage(scope.sessionId, undefined, 80);
+    const positions = new Map(lineage.map((checkpoint, index) => [checkpoint.checkpointId, index]));
+    const admitted = new Map<string, AgentReplayTurn>();
+    for (const checkpoint of lineage) {
+      const replay = checkpoint.replay;
+      if (!replay || !sameAgentToolScope(replay.scope, { ...scope, sessionId: checkpoint.sessionId })) continue;
+      const origin = this.sessionGraph.getSession(checkpoint.sessionId);
+      if (origin?.channelId !== branch.channelId || origin.audienceScope !== scope.audience) continue;
+      const turn = admit ? admit(replay.turn, checkpoint) : replay.turn;
+      if (turn) admitted.set(checkpoint.checkpointId, turn);
+    }
+    let summary: AgentReplayTurn | undefined;
+    let shadowed = new Set<string>();
+    for (const checkpoint of [...lineage].reverse()) {
+      const compaction = checkpoint.replay?.compaction;
+      if (!compaction || !admitted.has(checkpoint.checkpointId) ||
+        compaction.anchorCheckpointId !== checkpoint.parentCheckpointId ||
+        !positions.has(compaction.anchorCheckpointId) || !compaction.shadowedCheckpointIds.length) continue;
+      const anchor = positions.get(compaction.anchorCheckpointId)!;
+      if (compaction.shadowedCheckpointIds.some(id => !admitted.has(id) || positions.get(id)! > anchor)) continue;
+      const covered = compaction.shadowedCheckpointIds.map(id => admitted.get(id)!);
+      const coveredSourceEventIds = covered.flatMap(turn => turn.sourceEventId ? [turn.sourceEventId] : []);
+      if (coveredSourceEventIds.length !== covered.length) continue;
+      const taint = covered.reduce<TaintLevel>((level, turn) =>
+        turn.taint && TaintLevelSchema.options.indexOf(turn.taint) > TaintLevelSchema.options.indexOf(level) ? turn.taint : level,
+      "trusted_owner");
+      summary = { user: compaction.summary, userRole: "untrusted_observation", rounds: [], coveredSourceEventIds, taint };
+      shadowed = new Set(compaction.shadowedCheckpointIds);
+      break;
+    }
+    const history = lineage.flatMap(checkpoint => {
+      const turn = admitted.get(checkpoint.checkpointId);
+      if (shadowed.has(checkpoint.checkpointId)) {
+        if (!summary) return [];
+        const first = summary;
+        summary = undefined;
+        return [first];
+      }
+      return turn ? [turn] : [];
+    });
+    return history.slice(-40);
+  }
+
   private subagentParent(context: AgentToolExecutionContext) {
     if (!context.scope || !context.activeTurnTaint) throw new Error("SUBAGENT_SCOPE_REQUIRED");
-    return { scope: context.scope, taint: context.activeTurnTaint, eventId: this.currentTurnContext?.observation.eventId };
+    const observation = this.currentTurnContext?.observation;
+    const channel = observation?.channelId;
+    return { scope: context.scope, taint: context.activeTurnTaint, eventId: observation?.eventId, channelId: channel,
+      isolateSideEffects: channel === "builtin.webchat" || channel?.startsWith("builtin.webchat.") === true,
+      lifetime: this.toolScopeLifetime(), usageLedger: context.usageLedger };
   }
 
   spawnBackgroundSubagent(
@@ -1131,7 +1362,7 @@ export class ComposedAgentRuntime {
   }
 
   sendSubagentMessage(scope: AgentToolScope, subagentId: string, content: string): BackgroundSubagentRecord {
-    return this.backgroundTasks.sendSubagentMessage(scope, subagentId, content);
+    return this.backgroundTasks.sendSubagentMessage({ scope, taint: "trusted_owner", lifetime: this.toolScopeLifetime() }, subagentId, content);
   }
 
   cancelBackgroundSubagent(scope: AgentToolScope, subagentId: string): BackgroundSubagentRecord {
@@ -1192,6 +1423,57 @@ export class ComposedAgentRuntime {
     return this.loop.ingest(event, this.clock.nowMs(), signal);
   }
 
+  steerActiveRun(runId: string, scope: AgentToolScope, content: string): string | undefined {
+    this.checkOwnerInputScope(scope);
+    return this.sessionInputs.steerRun(runId, scope, content);
+  }
+
+  async steerSession(scope: AgentToolScope, content: string, signal?: AbortSignal) {
+    this.checkOwnerInputScope(scope);
+    const [active, other] = this.sessionInputs.activeRunIds(scope);
+    if (other) throw new Error("Steering requires an explicit active run when the session has concurrent turns");
+    if (active) return { kind: "queued" as const, inputId: this.steerActiveRun(active, scope, content)! };
+    return { kind: "started" as const, result: await this.followupSession(scope, content, signal) };
+  }
+
+  followupSession(scope: AgentToolScope, content: string, signal?: AbortSignal) {
+    if (!content.trim() || content.length > 8000) throw new TypeError("Invalid followup text");
+    return this.scheduleSessionFollowup(scope, () => {
+      signal?.throwIfAborted();
+      return this.ingest({ sessionId: scope.sessionId, principalId: scope.principalId, principalTrust: scope.principalTrust,
+        audienceScope: scope.audience, text: content }, signal);
+    });
+  }
+
+  scheduleSessionFollowup<T>(scope: AgentToolScope, work: () => Promise<T>): Promise<T> {
+    this.checkOwnerInputScope(scope);
+    return this.sessionInputs.followup(scope, work);
+  }
+
+  injectSessionContext(scope: AgentToolScope, content: string): string {
+    this.checkOwnerInputScope(scope);
+    return this.sessionInputs.inject(scope, content);
+  }
+
+  private checkOwnerInputScope(scope: AgentToolScope): void {
+    if (!sameAgentToolScope(scope, this.createToolScope(scope)) || scope.principalTrust !== "owner_verified" || scope.audience !== "only_owner") {
+      throw new Error("Session input requires the current owner scope");
+    }
+  }
+
+  private takeManagedStepInputs(scope: AgentToolScope, runId: string): ReturnType<NonNullable<AgentOptions["takeStepInputs"]>> {
+    const session = this.sessionInputs.take(scope, runId);
+    const notices = [this.backgroundTasks.takeCompletionNotices(scope), this.backgroundJobs.takeCompletionNotices(scope)];
+    return {
+      inputs: [...session.inputs, ...notices.flatMap(notice => notice.inputs)],
+      persistentIds: session.persistentIds,
+      onIncluded: ids => {
+        session.onIncluded(ids);
+        for (const notice of notices) notice.onIncluded(ids);
+      }
+    };
+  }
+
   async advanceTime(nowMs: number, signal?: AbortSignal) {
     if (nowMs > this.clock.nowMs()) {
       this.clock.advanceBy(nowMs - this.clock.nowMs());
@@ -1212,12 +1494,41 @@ export class ComposedAgentRuntime {
   }
 
   executeAsyncGoalTask(
-    options: Parameters<ComposedBackgroundTasks["executeAsyncGoalTask"]>[0]
+    options: Omit<Parameters<ComposedBackgroundTasks["executeAsyncGoalTask"]>[0], "harness"> & { scope?: AgentToolScope }
   ): Promise<ToolLoopTaskExecutionResult> {
-    return this.backgroundTasks.executeAsyncGoalTask(options);
+    const { scope, ...turn } = options;
+    if (scope && !sameAgentToolScope(scope, this.createToolScope(scope))) throw new Error("Task scope belongs to another runtime");
+    return this.backgroundTasks.executeAsyncGoalTask({
+      ...turn,
+      harness: {
+        toolScope: scope,
+        artifactStore: this.agentCore.artifactStore,
+        contextRole: this.contextRole,
+        startJob: this.startScopedJob
+      },
+      takeStepInputs: scope ? (() => {
+        const inputs = turn.takeStepInputs?.();
+        const notices = this.backgroundJobs.takeCompletionNotices(scope);
+        return {
+          inputs: [...(inputs?.inputs ?? []), ...notices.inputs],
+          persistentIds: inputs?.persistentIds,
+          onIncluded: ids => { inputs?.onIncluded(ids); notices.onIncluded(ids); }
+        };
+      }) : turn.takeStepInputs
+    });
   }
 
+  private jobLifetime(signal?: AbortSignal): AbortSignal | undefined {
+    const lifetime = this.toolScopeLifetime();
+    return signal && lifetime ? AbortSignal.any([signal, lifetime]) : signal ?? lifetime;
+  }
+
+  private readonly startScopedJob: NonNullable<AgentBindings["startJob"]> =
+    (owner, spec, signal, release) => this.backgroundJobs.start(owner, spec, this.jobLifetime(signal), undefined, release);
+
   stop(): void {
+    this.sessionInputs.clear();
+    this.backgroundJobs.close();
     this.clearSuspendedTurnCache();
     this.perception.stop();
     this.backgroundTasks.stop();
@@ -1229,6 +1540,12 @@ export class ComposedAgentRuntime {
     this.expressionCore.dispose();
     this.loop.stop();
   }
+
+  drainSubagents(): Promise<void> {
+    return this.backgroundTasks.drain();
+  }
+
+  hasPendingSubagents(): boolean { return this.backgroundTasks.hasPendingSubagents(); }
 
   private updateCognitiveState(obs: AdmittedAgentObservation, _nowMs: number): ReadOnlyCognitiveSnapshot {
     this.storedEvents.set(obs.eventId, {
@@ -1268,7 +1585,6 @@ export class ComposedAgentRuntime {
       host: this.host,
       blackboardCompiler: this.blackboardCompiler,
       blackboardMaxTokens: this.blackboardMaxTokens,
-      enableSessionHistory: this.enableSessionHistory
     }, obs, snapshot);
   }
 
@@ -1296,24 +1612,21 @@ export class ComposedAgentRuntime {
     recovery?: SuspendedTurnRecoveryContext
   ) {
     const scoped = recovery?.scoped;
-    const selfHost = this.host;
-    const selfManuals = () => this.activeManualIds;
+    const activeSkillIds = () => this.activeSkillsForTurn(obs.audienceScope,
+      recovery ? recovery.toolScope : this.toolScopeForObservation(obs), scoped?.manualPackageIds);
     return {
       host: this.executionHost,
+      contextRole: this.contextRole,
       toolScope: recovery ? recovery.toolScope : this.toolScopeForObservation(obs),
+      startJob: this.startScopedJob,
       sourceEventId: obs.eventId,
       ...(scoped?.modelPackageId ?? this.modelPackageId ? { modelPackageId: scoped?.modelPackageId ?? this.modelPackageId } : {}),
       ...(this.modelPackageIds ? { modelPackageIds: this.modelPackageIds } : {}),
       get manualPackageIds(): readonly string[] | undefined {
-        if (scoped) return scoped.manualPackageIds;
-        const current = [...selfManuals()].filter((id) =>
-          selfHost
-            .listFacets(agentSkillManualFacet)
-            .some((entry) => entry.packageId === id && selfHost.allowsAudienceScope(id, obs.audienceScope, entry.facetId))
-        );
-        return current.length > 0 ? current : undefined;
+        return activeSkillIds();
       },
       audience: obs.audienceScope,
+      allowUserQuestions: scoped?.allowUserQuestions ?? this.enableUserQuestions,
       initialTaint: recovery?.activeTaint ?? obs.taintLevel,
       idempotencyLedger: this.agentCore.idempotencyLedger,
       idempotencyScopeId: `turn:${obs.eventId}`,
@@ -1370,6 +1683,9 @@ export class ComposedAgentRuntime {
     signal: AbortSignal
   ): Promise<AgentRunResult> {
     const sessionId = obs.sessionId ?? DEFAULT_SESSION_ID;
+    const scope = this.toolScopeForObservation(obs);
+    const history = (obs.includeSessionHistory ?? (obs.sessionId !== undefined || this.enableSessionHistory)) && scope
+      ? this.getSessionReplay(scope) : [];
     const exposedMemoryIds = new Set<string>();
     for (const inp of inputs) {
       for (const memId of inp.provenanceRefs?.memoryIds ?? []) {
@@ -1380,10 +1696,13 @@ export class ComposedAgentRuntime {
     const streamSession = this.delivery.createStreamingSession(obs, this.streamingExpression);
 
     return this.withManagedTurn(obs, sessionId, exposedMemoryIds, async (bindings, verifyGoal) => {
-      const result = await this.agentCore.runTurn({
+      const result = await this.sessionInputs.track(bindings.toolScope, obs.eventId, () => this.deliverables.run(obs.text, {
+        runId: obs.eventId,
         inputs,
+        history,
         signal,
         maxSteps: this.maxSteps,
+        maxRunTokens: this.maxRunTokens,
         adapter: this.adapter,
         model: this.modelFn,
         profile: this.profile,
@@ -1395,9 +1714,9 @@ export class ComposedAgentRuntime {
         },
         verifyGoal,
         bindings,
-        takeStepInputs: bindings.toolScope ? () => this.backgroundTasks.takeCompletionNotices(bindings.toolScope!) : undefined,
+        takeStepInputs: bindings.toolScope ? () => this.takeManagedStepInputs(bindings.toolScope!, obs.eventId) : undefined,
         stepJournal: this.suspendedCheckpoints.journal(obs, sessionId, exposedMemoryIds, bindings)
-      });
+      }, prepared=>this.agentCore.runTurn(prepared)));
       if (streamSession) this.delivery.finishStreaming(obs.eventId, streamSession);
       return result;
     });

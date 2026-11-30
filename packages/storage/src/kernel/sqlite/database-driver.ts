@@ -30,6 +30,7 @@ import * as events from "./event-queries.js";
 import * as memories from "./memory-queries.js";
 import * as sessions from "./session-queries.js";
 import * as archive from "./contract-archive-queries.js";
+import { createScheduleStore } from "./schedule-queries.js";
 import * as artifacts from "./artifact-queries.js";
 import { clampLimit, buildFts5MatchExpression, plainRow, plainRows, embeddingJson, registerVectorFunction, assertFiniteTimestamp } from "./sqlite-values.js";
 
@@ -233,6 +234,7 @@ export interface StoredSessionRecord {
   updated_at_ms: number;
   status: "active" | "suspended" | "archived";
   preempted_goals_json: string;
+  metadata_json?: string | null;
 }
 
 export interface StoredSessionCheckpointRecord {
@@ -355,6 +357,12 @@ export interface CoordinatorStorageOptions {
  * AuthoritativeStateCoordinator should retain this class.
  */
 export class CoordinatorStorageMutator implements ReadOnlyStorageView {
+  scheduleStore(): ReturnType<typeof createScheduleStore> { return createScheduleStore(this.#database); }
+
+  claimWebhookDelivery(sourceId: string, digest: string, sessionId: string, receivedAt: number): boolean {
+    return Number(this.#database.prepare(`INSERT OR IGNORE INTO webhook_deliveries(source_id, body_digest, received_ms, session_id) VALUES (?, ?, ?, ?)`)
+      .run(sourceId, digest, receivedAt, sessionId).changes) === 1;
+  }
   get sqlite(): DatabaseSync {
     return this.#database;
   }
@@ -764,6 +772,38 @@ export class CoordinatorStorageMutator implements ReadOnlyStorageView {
     sessions.deleteSuspendedTurnCheckpointJson(this.#database, checkpointId);
   }
 
+  claimSuspendedTurnCheckpoint(id: string, decisionJson: string, token: string, pid: number): boolean {
+    return sessions.claimSuspendedTurnCheckpoint(this.#database, id, decisionJson, token, pid);
+  }
+
+  releaseSuspendedTurnCheckpoint(id: string, token: string): void {
+    sessions.releaseSuspendedTurnCheckpoint(this.#database, id, token);
+  }
+
+  cancelSuspendedTurnCheckpoint(id: string): boolean {
+    return sessions.cancelSuspendedTurnCheckpoint(this.#database, id);
+  }
+
+  saveSuspendedTurnResultJson(id: string, token: string, resultJson: string): void {
+    sessions.saveSuspendedTurnResultJson(this.#database, id, token, resultJson);
+  }
+
+  getSuspendedTurnResultJson(id: string): string | undefined {
+    return sessions.getSuspendedTurnResultJson(this.#database, id);
+  }
+
+  getSuspendedTurnDecisionJson(id: string): string | undefined {
+    return sessions.getSuspendedTurnDecisionJson(this.#database, id);
+  }
+
+  saveSuspendedDecisionReceipt(receipt: sessions.StoredSuspendedDecisionReceipt): void {
+    sessions.saveSuspendedDecisionReceipt(this.#database, receipt);
+  }
+
+  getSuspendedDecisionReceipt(id: string, instance: string, mode: string, responder: string, audience: string): sessions.StoredSuspendedDecisionReceipt | undefined {
+    return sessions.getSuspendedDecisionReceipt(this.#database, id, instance, mode, responder, audience);
+  }
+
   listPendingApprovalSummaries(options: Parameters<typeof sessions.listPendingApprovalSummaries>[1]) {
     return sessions.listPendingApprovalSummaries(this.#database, options);
   }
@@ -878,6 +918,14 @@ export class CoordinatorStorageMutator implements ReadOnlyStorageView {
 
   getChannelRunProcess(eventId: string): ChannelRunProcess | undefined {
     return events.getChannelRunProcess(this.#database, eventId);
+  }
+
+  pauseChannelRun(channelId: string, eventId: string, checkpointId: string, suspensionKind: string): boolean {
+    return events.pauseChannelRun(this.#database, channelId, eventId, checkpointId, suspensionKind);
+  }
+
+  clearChannelSuspension(eventId: string, checkpointId: string): void {
+    events.clearChannelSuspension(this.#database, eventId, checkpointId);
   }
 
   holdChannelRunIntent(channelId: string, eventId: string, intent: import("@ai0/protocol").CommunicativeIntentEnvelope): void {

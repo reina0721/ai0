@@ -1,7 +1,13 @@
 ---
+name: systematic-code-engineering
 skill_id: "builtin.skill.systematic-code-engineering"
 display_name: "系统化代码工程与原子核验规程"
-description: "面向代码阅读、重构、缺陷修复与特性开发的标准四步工程纪律（探索 -> 规划 -> 原子补丁 -> Diff 与测试核验）"
+description: >-
+  Implement or refactor repository code, trace call sites, and fix defects with
+  targeted verification. Use for scoped code changes, multi-file patches,
+  migrations, and work that needs a diff and test evidence.
+metadata:
+  version: "2"
 required_mcp_tools: []
 capability_risk: "low_read_and_scoped_write"
 max_audience_scope: "only_owner"
@@ -21,14 +27,17 @@ Prevent blind edits, partial refactors, and unverified claims when working insid
 1. **Explore Before Mutating.**
    - Locate candidate files with `workspace.glob_files` or `workspace.list_directory`, then locate call sites with `workspace.search_files`.
    - Read surrounding definitions and imports with `workspace.read_file` before proposing any edit.
+   - Use `workspace.lsp_definition`, `workspace.lsp_references`, and `workspace.lsp_diagnostics` where configured to locate symbols, assess callers, and inspect diagnostics. Confirm the relevant source and configuration, including older data and callers.
 2. **Maintain an Explicit Plan.**
    - For multi-file or multi-step changes, call `agent.update_plan` to record ordered steps and update step status as work progresses.
    - Delegate broad read-only codebase surveys to `agent.delegate_subagent` with narrowed read-only tool scope when context is large.
 3. **Apply Minimal Atomic Edits.**
-   - Prefer `workspace.edit_file` for single-site replacements and `workspace.apply_patch` for multi-hunk updates within one file so failed matches roll back cleanly without partial corruption.
+   - Use `workspace.edit_file` for one replacement and `workspace.apply_patch` for a multi-hunk file. For a multi-file transaction, create a reviewable change set with `workspace.preview_changes` and apply the authorized change set with `workspace.apply_changes`. Rebase a stale preview against current files before applying it.
 4. **Verify Diffs and Receipts.**
    - Run `workspace.git_status_diff` (`read_only_safe`) to inspect exact working-tree changes and confirm no unintended files or debug artifacts were left behind.
    - When command execution is authorized, run targeted typecheck and unit tests via `workspace.run_command` before declaring completion.
+   - Use `runInBackground: true` for longer commands. Wait for the job, then confirm exit state and inspect any retained evidence with the job tools.
+   - When the user requested an artifact, reopen the result, verify it, and call `agent.present_deliverable` if the host exposes it. Link evidence for results that affect the conclusion.
 
 ## Safety Boundaries
 

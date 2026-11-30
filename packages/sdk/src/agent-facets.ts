@@ -6,9 +6,9 @@ import {
   agentExecutionGuardContract,
   agentImageGenerationAdapterContract,
   agentModelAdapterContract,
-  agentSandboxDriverContract,
   agentSkillManualContract,
   agentSpeechAdapterContract,
+  agentSubagentProfileContract,
   agentToolProviderContract,
   agentTranscriptionAdapterContract,
   TaskExecutorInputSchema,
@@ -26,7 +26,7 @@ export const agentContextCompactorFacet = defineFacetPoint(agentContextCompactor
 export const agentToolProviderFacet = defineFacetPoint(agentToolProviderContract);
 export const agentSkillManualFacet = defineFacetPoint(agentSkillManualContract);
 export const agentExecutionGuardFacet = defineFacetPoint(agentExecutionGuardContract);
-export const agentSandboxDriverFacet = defineFacetPoint(agentSandboxDriverContract);
+export const agentSubagentProfileFacet = defineFacetPoint(agentSubagentProfileContract);
 
 /** Publish this service under the extension's own namespace and select its provider in the sub-agent profile. */
 export function taskExecutorContract(ref: ExtensionServiceRef) {
@@ -49,8 +49,8 @@ export type {
   AgentImageGenerationAdapter,
   AgentModelAdapter,
   AgentOutputProfile,
-  AgentSandboxDriver,
   AgentSpeechAdapter,
+  AgentSubagentProfile,
   AgentToolDefinition,
   AgentTranscriptionAdapter,
   PreparedAgentRequest

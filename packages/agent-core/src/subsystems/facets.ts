@@ -6,9 +6,9 @@ import {
   agentExecutionGuardContract,
   agentImageGenerationAdapterContract,
   agentModelAdapterContract,
-  agentSandboxDriverContract,
   agentSkillManualContract,
   agentSpeechAdapterContract,
+  agentSubagentProfileContract,
   agentToolProviderContract,
   agentTranscriptionAdapterContract
 } from "@ai0/protocol";
@@ -23,7 +23,7 @@ export const agentContextCompactorFacet = defineFacetPoint(agentContextCompactor
 export const agentToolProviderFacet = defineFacetPoint(agentToolProviderContract);
 export const agentSkillManualFacet = defineFacetPoint(agentSkillManualContract);
 export const agentExecutionGuardFacet = defineFacetPoint(agentExecutionGuardContract);
-export const agentSandboxDriverFacet = defineFacetPoint(agentSandboxDriverContract);
+export const agentSubagentProfileFacet = defineFacetPoint(agentSubagentProfileContract);
 
 export type {
   AgentContextCompactor,
@@ -32,9 +32,9 @@ export type {
   AgentExecutionGuardDecision,
   AgentImageGenerationAdapter,
   AgentModelAdapter,
-  AgentSandboxDriver,
   AgentSkillManual,
   AgentSpeechAdapter,
+  AgentSubagentProfile,
   AgentToolProvider,
   AgentTranscriptionAdapter
 } from "@ai0/protocol";

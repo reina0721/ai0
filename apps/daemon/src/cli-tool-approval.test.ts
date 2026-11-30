@@ -64,3 +64,41 @@ it("shows the CLI workspace diff and waits for an operator before applying the c
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it("renders plan details and resumes a CLI question with the chosen option ID", async () => {
+  const root = mkdtempSync(join(tmpdir(), "ai0-cli-question-"));
+  const adapter: AgentModelAdapter = {
+    capabilities: { tools: true, structuredOutput: false },
+    async *model({ step, messages }) {
+      if (!step) {
+        yield { kind: "tool", id: "cli-question", name: "agent.ask_user", input: { questions: [{
+          id: "plan", header: "Review", question: "Proceed with the plan?", detail: "Read before writing",
+          options: [{ id: "yes", label: "Proceed" }, { id: "no", label: "Revise" }],
+          intent: { kind: "plan_review", approveOptionId: "yes" }
+        }] } };
+      } else {
+        expect(messages).toEqual(expect.arrayContaining([expect.objectContaining({ role: "tool", callId: "cli-question",
+          result: { status: "verified", value: { answers: [{ id: "plan", selected: ["yes"] }] } } })]));
+        yield { kind: "delta", text: "Plan decision recorded." };
+      }
+    }
+  };
+  const { runtime, host } = await createStandaloneCliAgent(parseAgentCliArgs(["--workspace", root]), { adapter, enableUserQuestions: true });
+  try {
+    const signal = new AbortController().signal;
+    const turn = (await runtime.ingest({ sessionId: "session:cli", principalId: "owner:local", principalTrust: "owner_verified", text: "Review the plan" }, signal)).cycles.at(-1);
+    expect(turn?.action.suspendedCheckpoint?.suspensionKind).toBe("user_question");
+    const output: string[] = [];
+    const io = { writeOut: (text: string) => output.push(text), writeErr: (text: string) => output.push(text) };
+    expect(await deliverCliTurn(runtime, host, turn, signal, io, async prompt => {
+      expect(prompt).toContain("Read before writing");
+      expect(prompt).toContain("1. Proceed");
+      return "1";
+    })).toBe(0);
+    expect(output.join("")).toContain("Plan decision recorded.");
+  } finally {
+    runtime.stop();
+    await host.dispose();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -102,6 +102,82 @@ function close(server: Server): Promise<void> {
   return new Promise((resolveClose) => server.close(() => resolveClose()));
 }
 
+it("sends the selected WebChat identity exactly once over streaming and structured HTTP", async (ctx) => {
+  const messages: { role: string; content: string }[][] = [];
+  const mock = createServer(async (req, res) => {
+    let text = "";
+    for await (const chunk of req) text += chunk;
+    const body = JSON.parse(text);
+    if (!body.stream) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
+      return;
+    }
+    messages.push(body.messages);
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end(makeReplyStream(goModel, false));
+  });
+  const upstream = await listen(mock);
+  ctx.onTestFinished(() => close(mock));
+  const { runtime, request } = lifecycleFixture(ctx);
+  await request("/api/admin/v1/host/claim", "POST", {});
+  const { models } = await request<{ models: ModelInstance[] }>("/api/admin/v1/integrations/sources", "POST", {
+    id: "identity-http", label: "Identity HTTP", vendor: "OpenCode Go", adapterType: "opencode_go",
+    baseUrl: upstream + "/inference/go/openai/v1", initialModels: [goModel], initialApiKey: "identity-test-local"
+  }, 201);
+  await request("/api/admin/v1/integrations/models/" + models[0]!.id + "/test", "POST", {});
+  const app = createUnifiedDaemonHttpApp(runtime);
+  const brick = { id: "style", title: "Style", enabled: true, maxTokens: 160, educationalTip: "",
+    template: "FORMAT-BRICK {{coreSystemPrompt}} END-BRICK", audienceMode: "private_only" };
+  const coreFor = (id: string) => ["SYSTEM", "DESCRIPTION", "PERSONALITY", "SCENARIO"].map(p => p + "-" + id).join("\n\n");
+  function checkWire(id: string) {
+    const latest = messages.at(-1)!;
+    const frames = latest.filter(message => message.role === "system" || message.role === "developer");
+    const authoritative = frames.map(message => message.content).join("\n");
+    expect(authoritative.split(coreFor(id))).toHaveLength(2);
+    expect(authoritative).toContain("FORMAT-BRICK");
+    const all = latest.map(message => message.content).join("\n");
+    expect(all.split("SYSTEM-" + id)).toHaveLength(2);
+    expect(all).not.toMatch(/HISTORY-ONLY|AUTHOR-ONLY|SAMPLE-ONLY|WELCOME-ONLY/);
+    if (id === "B") expect(all).not.toContain("SYSTEM-A");
+  }
+  for (const id of ["A", "B"]) {
+    const { cardId } = await request<{ cardId: string }>("/api/admin/v1/cards", "POST", { card: {
+      name: "Author " + id, system_prompt: "SYSTEM-" + id, description: "DESCRIPTION-" + id,
+      personality: "PERSONALITY-" + id, scenario: "SCENARIO-" + id,
+      post_history_instructions: "HISTORY-ONLY", creator_notes: "AUTHOR-ONLY", mes_example: "SAMPLE-ONLY", first_mes: "WELCOME-ONLY"
+    } }, 201);
+    await request("/api/admin/v1/instances/instantiate", "POST", { cardId }, 201);
+    updateStudioConfig(runtime, { agentStudio: { promptBricks: [brick] } });
+    if (id === "B") {
+      updateStudioConfig(runtime, { agentStudio: { responseContract: "companion.structured_v1" }, ecosystem: { plugins: [{
+        id: "builtin.companion-homeostasis", name: "Output format", version: "1", carrier: "native_code_plugin",
+        bus: "cognition.response_contract", description: "", enabled: true, configFields: []
+      }] } });
+      await runtime.refreshCapabilities(true);
+    }
+    const before = messages.length;
+    const run = await app.request("/protocol/v0/channel/runs", {
+      method: "POST", headers: { "x-ai0-owner-token": runtime.ownerMasterToken, "content-type": "application/json" },
+      body: JSON.stringify({ requestId: randomUUID(), thread: "identity-thread", channelId: "builtin.webchat", mode: "live", text: "testing" })
+    });
+    expect(run.status).toBe(200);
+    const frames = await run.text();
+    expect(messages.length, frames.slice(-1500)).toBe(before + 1);
+    checkWire(id);
+  }
+  // Without interactive tools a bounded contract uses the dedicated structured transport.
+  const structured = vi.spyOn(runtime.channelUpstream, "generateStructured");
+  try {
+    await request("/protocol/v0/channel/perception", "POST", { thread: "new-bounded", channel_id: "builtin.webchat", text: "format" });
+    expect(structured).toHaveBeenCalledOnce();
+    checkWire("B");
+    expect(messages.at(-1)!.map(message => message.content).join("\n")).toContain("surface_utterance");
+  } finally {
+    structured.mockRestore();
+  }
+});
+
 it("checks Vault credentials before declaring a chat model ready and uses the next available model", async (ctx) => {
   const requests: UpstreamRequest[] = [];
   const server = createServer(async (request, response) => {
@@ -758,7 +834,7 @@ it("applies a model context override to real conversation prompts and rejects in
       response.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
       return;
     }
-    const prompt = body.messages.find(message => message.role === "user")?.content ?? "";
+    const prompt = body.messages.findLast(message => message.role === "user")?.content ?? "";
     const undelivered = prompt.startsWith("{") && JSON.parse(prompt).userText === "request-undelivered-marker";
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.end(makeReplyStream(modelId, false, undelivered ? "assistant-undelivered-marker" : "正常送达的模型回复。"));
@@ -804,9 +880,10 @@ it("applies a model context override to real conversation prompts and rejects in
 
     function observedHistory(): string {
       const messages = modelRequests.at(-1)?.messages ?? [];
-      const history = JSON.parse(messages.find(message => message.role === "user")?.content ?? "{}").context?.["slot.tier1_working_turn"] ?? "";
-      expect(messages.find(message => message.role === "system")?.content).not.toContain("slot.tier1_working_turn");
-      return history;
+      const current = messages.findLastIndex(message => message.role === "user");
+      expect(JSON.parse(messages[current]?.content ?? "{}").context).not.toHaveProperty("slot.tier1_working_turn");
+      return messages.slice(0, current).filter(message => message.role === "user" || message.role === "assistant")
+        .map(message => message.content).join("\n");
     }
 
     const sourcePath = `/api/admin/v1/integrations/sources/${sourceId}`;
@@ -850,6 +927,10 @@ it("applies a model context override to real conversation prompts and rejects in
 
     for (let index = 1; index <= 26; index += 1) {
       await turn(`history-item-${index} ${"abcdef0123456789 ".repeat(60)}`);
+      if (index === 1) {
+        expect(observedHistory()).toBe("");
+        expect(modelRequests.at(-1)?.messages.filter(message => message.role === "user")).toHaveLength(1);
+      }
     }
     await turn("foreign-thread-marker", { thread: "foreign-thread" });
     updateStudioConfig(runtime, { agentStudio: { responseContract: "agent.standard_v1" } });
@@ -894,7 +975,7 @@ it("applies a model context override to real conversation prompts and rejects in
     const expanded = await turn(currentText);
     expect(modelRequests.at(-1)?.reasoning).toEqual({ effort: "medium" });
     expect(modelRequests.at(-1)?.max_tokens).toBe(upstreamOutputLimit);
-    const sentUserMessage = modelRequests.at(-1)?.messages.find((message) => message.role === "user");
+    const sentUserMessage = modelRequests.at(-1)?.messages.findLast((message) => message.role === "user");
     expect(JSON.parse(sentUserMessage!.content)).toHaveProperty("userText", currentText);
     expect(expanded.compiledBlackboard.max_total_tokens).toBeGreaterThan(8000);
     const history = observedHistory();

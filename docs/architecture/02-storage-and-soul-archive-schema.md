@@ -28,7 +28,9 @@ souls/
 │       └── assets/
 └── <soul_id>.soul/
     ├── manifest.json                  # soul_id、schema_version、origin_card_id、capability_slot_overrides
-    ├── identity.yaml                   # 人格核心、声线与行为策略
+    ├── identity.yaml                   # 旧档案的身份元数据、声线与行为策略
+    ├── character_card.ccv3.json        # 创建实例时使用的来源卡
+    ├── blueprint.agent.json            # 来源蓝图
     ├── narrative.md                    # 可演化自我叙事，带 visibility_scope
     ├── voice_exemplars.jsonl
     ├── blackboard_policy.yaml
@@ -40,6 +42,7 @@ souls/
     ├── knowledge/
     │   └── documents/
     ├── config/
+    │   ├── console_studio.json         # 当前角色卡、派生的显示名与核心提示，一次原子写入
     │   └── extensions_state.json      # 启用扩展、权限覆写与 Vault 引用
     ├── state/
     │   ├── soul_core.sqlite           # SQLite WAL、FTS5 与向量索引

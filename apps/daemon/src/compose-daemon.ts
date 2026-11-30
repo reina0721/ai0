@@ -1,7 +1,11 @@
 import { mountedCollectionIds } from "./knowledge-service.js";
 import { listKnowledgeCollections } from "@ai0/storage";
 import { ExtensionComposition, ExtensionCoreHost } from "@ai0/sdk";
-import { createUniversalAgent } from "@ai0/agent-runtime";
+import { harnessStorage } from "./harness-storage-ports.js";
+import { migrateLegacySessionReplay } from "./legacy-session-replay.js";
+import { workspaceInstructionGrant } from "./workspace-instruction-grant.js";
+import { createUniversalAgent, HostScheduler } from "@ai0/agent-runtime";
+import { wakeScheduledTurn } from "./scheduled-turn.js";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,6 +36,7 @@ import {
   initializeInstanceDirectory,
   InstanceArchiveManager,
   readConsoleStudioConfig,
+  readInstanceArchiveConfig,
   resolveHostInfrastructureDir,
   writeInstanceProfileConfig
 } from "@ai0/storage";
@@ -127,6 +132,11 @@ function composeDaemonRuntime(
   const sandboxStorage = openStorage(hasActiveInstance
     ? sandboxDatabasePath(hostDir, instanceDir)
     : join(sandboxDir, "sandbox.sqlite"));
+  if (hasActiveInstance) {
+    const archiveInstanceId = readInstanceArchiveConfig(instanceDir).manifest.instance_id;
+    migrateLegacySessionReplay(liveStorage, { archiveInstanceId, scopeInstanceId: instanceDir, target: "live", traceTarget: "live" });
+    migrateLegacySessionReplay(sandboxStorage, { archiveInstanceId, scopeInstanceId: instanceDir, target: "sandbox", traceTarget: "sandbox:console" });
+  }
 
   const instanceArchiveManager = new InstanceArchiveManager(instanceDir);
   const liveRetriever = new HybridMemoryRetriever(liveStorage);
@@ -141,6 +151,10 @@ function composeDaemonRuntime(
   let runtimeRef: Ai0DaemonRuntime | undefined;
   const getLiveStorage = () => runtimeRef?.storage ?? liveStorage;
   const getSandboxStorage = () => runtimeRef?.sandboxStorage ?? sandboxStorage;
+  const schedulers = {
+    live: new HostScheduler(() => getLiveStorage().scheduleStore(), (record, signal) => wakeScheduledTurn(runtimeRef!, "live", record, signal)),
+    sandbox: new HostScheduler(() => getSandboxStorage().scheduleStore(), (record, signal) => wakeScheduledTurn(runtimeRef!, "sandbox", record, signal))
+  };
   const coordinatorTraces: KernelTurnTrace[] = [];
 
   const extensionHost = new ExtensionCoreHost({
@@ -151,11 +165,14 @@ function composeDaemonRuntime(
   });
 
   const liveAgent = createUniversalAgent({
+    hostScheduler: schedulers.live,
     host: extensionHost,
     clock: virtualClock,
     enableIntrinsicTools: true,
     toolScopeIdentity: () => ({ instanceId: runtimeRef?.instanceDir ?? instanceDir, target: "live" }),
     toolScopeLifetime: () => runtimeRef?.targetSignal("live"),
+    ...harnessStorage(getLiveStorage),
+    contextRole: workspaceInstructionGrant(extensionHost),
     artifactStore: createArtifactStore(getLiveStorage),
     coordinatorStorage: createCoordinatorStorage(getLiveStorage, coordinatorTraces),
     sessionStorage: createSessionGraphStorage(getLiveStorage),
@@ -164,11 +181,14 @@ function composeDaemonRuntime(
   });
 
   const sandboxAgent = createUniversalAgent({
+    hostScheduler: schedulers.sandbox,
     host: sandboxExtensionHost,
     clock: sandboxClock,
     enableIntrinsicTools: true,
     toolScopeIdentity: () => ({ instanceId: runtimeRef?.instanceDir ?? instanceDir, target: "sandbox" }),
     toolScopeLifetime: () => runtimeRef?.targetSignal("sandbox"),
+    ...harnessStorage(getSandboxStorage),
+    contextRole: workspaceInstructionGrant(sandboxExtensionHost),
     artifactStore: createArtifactStore(getSandboxStorage),
     coordinatorStorage: createCoordinatorStorage(getSandboxStorage, coordinatorTraces),
     sessionStorage: createSessionGraphStorage(getSandboxStorage),
@@ -327,6 +347,7 @@ function composeDaemonRuntime(
     options.studioTaskModelAdapter
   );
 
+  runtimeRef.attachHostSchedulers(schedulers);
   mountKnowledgeTaskExecutor(extensionHost, runtimeRef);
   mountInstanceMemoryProvider(extensionHost, () => runtimeRef!.hybridMemoryRetriever, virtualClock);
   mountInstanceMemoryProvider(sandboxExtensionHost, () => runtimeRef!.selectTarget("sandbox").retriever, sandboxClock);

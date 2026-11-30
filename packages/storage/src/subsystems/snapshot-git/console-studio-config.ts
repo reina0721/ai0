@@ -1,79 +1,21 @@
+import {
+  blueprintToCharacterCardV3, CharacterCardV3Schema, exportCurrentCharacterCard, projectCharacterIdentity, projectLegacyCharacterIdentity,
+  sanitizeCharacterCardV3, type CharacterCardV3
+} from "@ai0/character-card";
+import { parseCharacterCardV3 } from "@ai0/character-card/node";
+import { InstanceDirectoryLayout } from "./instance-directory.js";
+import { readRawSourceBlueprint, readRawSourceCard } from "./instance-source-card.js";
 import { atomicWriteJson } from "./atomic-file.js";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 
 export const RolePresetIdSchema = z.string().min(1);
 export type RolePresetId = z.infer<typeof RolePresetIdSchema>;
 export const RelationshipArchetypeSchema = RolePresetIdSchema;
 export type RelationshipArchetype = RolePresetId;
-
-export interface RoleArchetypePreset {
-  label: string;
-  icon: string;
-  subtitle: string;
-  defaultPromptHint: string;
-  signaturePhrases: string[];
-  maxDailyProactive: number;
-  subtextTensionIntensity: number;
-  tokenBudget: number;
-}
-
-export const DEFAULT_ROLE_PRESETS: Readonly<Record<string, RoleArchetypePreset>> = {
-  assistant: {
-    label: "通用智能体",
-    icon: "briefcase",
-    subtitle: "侧重知识库核验、并行工具调用与清晰结论汇报",
-    defaultPromptHint: "以清晰严谨的通用智能体姿态协作，优先依据授权事实与工具回执给出结构化结论。",
-    signaturePhrases: ["已核验相关记录", "以下是整理好的结论"],
-    maxDailyProactive: 1,
-    subtextTensionIntensity: 0,
-    tokenBudget: 3000
-  },
-  digital_employee: {
-    label: "工程与任务代理",
-    icon: "briefcase",
-    subtitle: "侧重知识库核验、SubAgent 协作与结构化任务汇报",
-    defaultPromptHint: "以清晰严谨的专业代理姿态协作，优先调用知识库与工具核验事实，输出结构化结论与下一步行动项。",
-    signaturePhrases: ["后台任务已同步推进", "已核验知识库原文", "以下是整理好的核心结论"],
-    maxDailyProactive: 2,
-    subtextTensionIntensity: 0,
-    tokenBudget: 3400
-  },
-  collaborator: {
-    label: "日常协作代理",
-    icon: "smile",
-    subtitle: "自然的协作交流节奏，兼顾工作留白与低频提醒",
-    defaultPromptHint: "以自然坦诚的协作方式交流，给出直接反馈，在对方专注时保持安静不打扰。",
-    signaturePhrases: ["收到，交给我来处理"],
-    maxDailyProactive: 2,
-    subtextTensionIntensity: 20,
-    tokenBudget: 2400
-  },
-  study_classmate: {
-    label: "研究与文献伙伴",
-    icon: "graduation-cap",
-    subtitle: "文献拆解、知识库归纳与研究进度协同复盘",
-    defaultPromptHint: "协助拆解复杂概念、梳理知识库笔记并追踪研究进度。",
-    signaturePhrases: ["这段推导我们分步看", "笔记重点已整理完毕"],
-    maxDailyProactive: 2,
-    subtextTensionIntensity: 20,
-    tokenBudget: 3000
-  }
-};
-
-export const ROLE_ARCHETYPE_PRESETS = DEFAULT_ROLE_PRESETS;
-
-export function resolveRolePreset(
-  roleId: string | undefined,
-  extraPresets?: Readonly<Record<string, RoleArchetypePreset>>
-): RoleArchetypePreset {
-  const key = roleId?.trim() || "assistant";
-  const matched = extraPresets?.[key] ?? DEFAULT_ROLE_PRESETS[key];
-  if (matched) return matched;
-  return { ...DEFAULT_ROLE_PRESETS.assistant!, label: key };
-}
 
 export const PromptBrickConfigSchema = z.object({
   id: z.string().min(1),
@@ -228,16 +170,19 @@ export const InstanceConsoleStudioConfigSchema = z.object({
   onboardingCompleted: z.boolean().default(false),
   agentStudio: z.object({
     displayName: z.string().min(1),
+    currentCharacterCard: CharacterCardV3Schema.optional(),
     avatarEmoji: z.string().default("🤖"),
     tagline: z.string().default(""),
     responseContract: z.string().trim().min(1).default("agent.standard_v1"),
+    maxRunTokens: z.number().int().positive().nullish().transform(limit => limit ?? undefined),
     maxInteractiveSteps: z.number().int().min(1).max(128).default(6),
     readOnlyTools: z.array(z.object({ packageId: z.string().min(1), name: z.string().min(1) })).default([]),
+    allowOwnerWebchatSubagents: z.boolean().optional(),
     manualPackageIds: z.array(z.string().min(1)).default([]),
-    primaryRole: RolePresetIdSchema.default("assistant"),
+    primaryRole: RolePresetIdSchema.optional(),
     publicRole: RolePresetIdSchema.optional(),
     autoSwitchByVenue: z.boolean().default(true),
-    workVenueRole: RolePresetIdSchema.default("digital_employee"),
+    workVenueRole: RolePresetIdSchema.optional(),
     ontologicalMode: z.enum(["transparent_autonomous", "custom_persona"]).default("transparent_autonomous"),
     coreSystemPrompt: z.string(),
     signaturePhrases: z.array(z.string()).default([]),
@@ -419,6 +364,57 @@ export function getConsoleStudioConfigPath(instanceDirPath: string): string {
   return join(resolve(instanceDirPath), "config", "console_studio.json");
 }
 
+/** Replace only the active instance's card and the fields derived from it. */
+export function setStudioCharacterCard(config: InstanceConsoleStudioConfig, input: CharacterCardV3) {
+  const { card } = sanitizeCharacterCardV3(CharacterCardV3Schema.parse(input));
+  const studio = config.agentStudio;
+  const previousEntries = studio.currentCharacterCard?.data.character_book?.entries ?? [];
+  const entries = card.data.character_book?.entries ?? [];
+  Object.assign(studio, projectCharacterIdentity(card), { currentCharacterCard: card });
+  if (isDeepStrictEqual(previousEntries, entries)) return;
+  const authoredBooks = studio.referenceBooks.filter(entry => !/^(?:ref-entry-|ref_distilled_)\d+$/u.test(entry.id));
+  const cardBooks = entries.map((entry, index) => ({
+    id: "ref-entry-" + index,
+    title: typeof entry.name === "string" ? entry.name : "Reference entry",
+    keys: z.array(z.string()).catch([]).parse(entry.keys),
+    secondaryKeys: z.array(z.string()).catch([]).parse(entry.secondary_keys),
+    priority: z.number().int().catch(80).parse(entry.priority),
+    tokenBudget: 180,
+    content: entry.content,
+    enabled: entry.enabled !== false
+  }));
+  studio.referenceBooks = [...cardBooks, ...authoredBooks];
+}
+
+function restoreStudioCharacter(config: InstanceConsoleStudioConfig, instanceDirPath: string) {
+  const studio = config.agentStudio;
+  if (studio.currentCharacterCard) return;
+
+  const layout = new InstanceDirectoryLayout(instanceDirPath);
+  const archivedCard = readRawSourceCard(layout);
+  // The previous projection has to see the original fields, before current import policy changes them.
+  const matchesCard = archivedCard && projectLegacyCharacterIdentity(archivedCard).coreSystemPrompt === studio.coreSystemPrompt;
+  const archivedBlueprint = matchesCard ? undefined : readRawSourceBlueprint(layout);
+  const matchesBlueprint = archivedBlueprint &&
+    projectLegacyCharacterIdentity(archivedBlueprint).coreSystemPrompt === studio.coreSystemPrompt;
+  const blueprintCard = archivedBlueprint && (!archivedCard || matchesBlueprint)
+    ? blueprintToCharacterCardV3(archivedBlueprint) : undefined;
+  const source = archivedCard ?? blueprintCard;
+  let card = source ? sanitizeCharacterCardV3(source).card : parseCharacterCardV3({ name: studio.displayName });
+
+  if (matchesBlueprint && archivedCard && blueprintCard) {
+    // The blueprint proves where the prompt came from. The actual source card owns its metadata and other fields.
+    const { system_prompt, description, personality, scenario } = sanitizeCharacterCardV3(blueprintCard).card.data;
+    Object.assign(card.data, { system_prompt, description, personality, scenario });
+  }
+  if (matchesCard || matchesBlueprint) {
+    card.data.name = CharacterCardV3Schema.shape.data.shape.name.parse(studio.displayName);
+  } else {
+    card = exportCurrentCharacterCard(card, studio);
+  }
+  Object.assign(studio, projectCharacterIdentity(card), { currentCharacterCard: card });
+}
+
 export function readConsoleStudioConfig(
   instanceDirPath: string,
   fallbackDisplayName = basename(resolve(instanceDirPath), ".agent")
@@ -431,7 +427,9 @@ export function readConsoleStudioConfig(
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     throw new TypeError("Invalid studio configuration");
   }
-  return InstanceConsoleStudioConfigSchema.parse(raw);
+  const config = InstanceConsoleStudioConfigSchema.parse(raw);
+  restoreStudioCharacter(config, instanceDirPath);
+  return config;
 }
 
 export function writeConsoleStudioConfig(
@@ -439,6 +437,21 @@ export function writeConsoleStudioConfig(
   config: InstanceConsoleStudioConfig
 ): InstanceConsoleStudioConfig {
   const validated = InstanceConsoleStudioConfigSchema.parse(config);
+  const studio = validated.agentStudio;
+  // Older callers edit the aggregate fields on a config snapshot. Persist those edits in the card too.
+  const card = studio.currentCharacterCard;
+  if (card) {
+    const identity = projectCharacterIdentity(card);
+    if (studio.coreSystemPrompt !== identity.coreSystemPrompt) {
+      const editedCard = exportCurrentCharacterCard(card, studio);
+      Object.assign(studio, projectCharacterIdentity(editedCard), { currentCharacterCard: editedCard });
+    } else if (studio.displayName !== identity.displayName) {
+      card.data.name = CharacterCardV3Schema.shape.data.shape.name.parse(studio.displayName);
+      studio.displayName = card.data.name;
+    }
+  } else {
+    restoreStudioCharacter(validated, instanceDirPath);
+  }
   const filePath = getConsoleStudioConfigPath(instanceDirPath);
   for (const brick of validated.agentStudio.promptBricks) {
     brick.provenance ??= "studio";
@@ -458,20 +471,14 @@ export function compileStudioPrompt(
     narrativeSummary?: string;
     recalledMemories?: string[];
     unsaidRemainder?: string;
-    rolePresets?: Readonly<Record<string, RoleArchetypePreset>>;
   }
 ) {
   const isPublic = options.audienceScope === "public_all";
-  const activeRoleKey = isPublic
-    ? config.agentStudio.publicRole ?? config.agentStudio.primaryRole
-    : config.agentStudio.autoSwitchByVenue && options.venueType === "work_collab"
-      ? config.agentStudio.workVenueRole
-      : config.agentStudio.primaryRole;
-  const roleMeta = resolveRolePreset(activeRoleKey, options.rolePresets);
   const replacements: Record<string, string> = {
     "{{displayName}}": config.agentStudio.displayName,
-    "{{activeRoleLabel}}": roleMeta.label,
-    "{{coreSystemPrompt}}": config.agentStudio.coreSystemPrompt,
+    "{{activeRoleLabel}}": config.agentStudio.displayName,
+    // The channel emits the core once in studio.identity. Keep the surrounding authored brick text.
+    "{{coreSystemPrompt}}": "",
     "{{signaturePhrases}}": config.agentStudio.signaturePhrases.join(" / "),
     "{{bannedCliches}}": config.agentStudio.bannedCliches.join("、"),
     "{{narrativeSummary}}": options.narrativeSummary ?? "",

@@ -1,5 +1,5 @@
-import { resolveTurnActiveTaint, type AgentBindings, type AgentOptions } from "@ai0/agent-core";
-import type { TaintLevel } from "@ai0/protocol";
+import { computeToolInputDigest, resolveTurnActiveTaint, type AgentBindings, type AgentOptions } from "@ai0/agent-core";
+import { TaintLevelSchema, type TaintLevel } from "@ai0/protocol";
 import type { AdmittedAgentObservation } from "./composed-agent.js";
 
 export const DEFAULT_SESSION_ID = "session:default";
@@ -26,10 +26,20 @@ export async function withManagedAgentTurn<T>(
   ) => Promise<T>
 ): Promise<T> {
   let activeTaint = options.context.observation.taintLevel;
-  const bindings = options.buildBindings((taint) => { activeTaint = taint; });
+  const updateTaint = (taint: TaintLevel) => {
+    if (TaintLevelSchema.options.indexOf(taint) > TaintLevelSchema.options.indexOf(activeTaint)) activeTaint = taint;
+  };
+  const bindings = options.buildBindings(updateTaint);
   const context: ManagedTurnContext = { ...options.context, getActiveTaint: () => activeTaint };
   return options.runInContext(context, () => run(bindings, async (rounds, signal) => {
-      activeTaint = resolveTurnActiveTaint(bindings, rounds);
-      return options.verifyGoal ? await options.verifyGoal(rounds, signal) : true;
+      updateTaint(resolveTurnActiveTaint(bindings, rounds));
+      if (options.verifyGoal) return options.verifyGoal(rounds, signal);
+      const outcomes = new Map<string, boolean>();
+      for (const {call, result} of rounds.flatMap(round => round.receipts)) {
+        if (result.status !== "failed" && result.operationSucceeded !== undefined) {
+          outcomes.set(call.name + ":" + computeToolInputDigest(call.input), result.operationSucceeded);
+        }
+      }
+      return [...outcomes.values()].every(succeeded => succeeded);
   }));
 }

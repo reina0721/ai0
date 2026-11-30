@@ -10,6 +10,7 @@ import { registerStudioHttpRoutes } from "./studio-http-routes.js";
 import { registerPluginHttpRoutes } from "./plugin-http-routes.js";
 import { registerAdminHttpRoutes } from "./admin-http-routes.js";
 import { registerChannelHttpRoutes } from "./channel-http-routes.js";
+import { registerWebhookIngress } from "./webhook-ingress.js";
 
 export interface DaemonHttpServerOptions {
   consoleDistDir?: string;
@@ -70,6 +71,7 @@ export function createUnifiedDaemonHttpApp(
   registerPluginHttpRoutes(app, runtime);
   registerAdminHttpRoutes(app, runtime);
   registerChannelHttpRoutes(app, runtime);
+  registerWebhookIngress(app, runtime);
 
   // ---------------------------------------------------------------------------
   // Production Console SPA Static Hosting + History Fallback

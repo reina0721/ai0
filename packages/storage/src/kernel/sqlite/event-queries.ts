@@ -209,7 +209,7 @@ export function listChannelRunEvents(db: DatabaseSync, channelId: string, audien
      AND (? IS NULL OR e.principal_id=?) AND json_extract(e.payload_json,'$.thread') IS ?
      AND e.redacted_at_ts_ms IS NULL AND (
        EXISTS (SELECT 1 FROM turn_decision_traces t WHERE t.turn_event_id=e.event_id) OR
-       json_extract(e.payload_json,'$.channel_run_status') IN ('cancelled','failed','held_pending_compliant_channel'))
+       json_extract(e.payload_json,'$.channel_run_status') IN ('cancelled','failed','held_pending_compliant_channel','suspended_for_approval'))
      ORDER BY e.event_seq DESC LIMIT 50`
   ).all(channelId, audience, principal ?? null, principal ?? null, thread ?? null));
 }
@@ -244,10 +244,26 @@ export function markChannelRunEnded(
   status: "cancelled" | "failed"
 ): void {
   db.prepare(
-    `UPDATE event_log SET payload_json = json_set(json_remove(payload_json, '$.pending_intent'), '$.channel_run_status', ?)
+    `UPDATE event_log SET payload_json = json_set(json_remove(payload_json, '$.pending_intent', '$.channel_suspension'), '$.channel_run_status', ?)
      WHERE event_id = ? AND source_channel_id = ?
        AND redacted_at_ts_ms IS NULL`
   ).run(status, eventId, channelId);
+}
+
+export function pauseChannelRun(db: DatabaseSync, channelId: string, eventId: string, checkpointId: string, suspensionKind: string): boolean {
+  const result = db.prepare(`UPDATE event_log
+    SET payload_json = json_set(payload_json, '$.channel_run_status', 'suspended_for_approval', '$.channel_suspension', json(?))
+    WHERE event_id = ? AND source_channel_id = ? AND redacted_at_ts_ms IS NULL
+      AND json_extract(payload_json, '$.channel_process_redacted') IS NULL
+      AND COALESCE(json_extract(payload_json, '$.channel_run_status'), '') <> 'cancelled'`)
+    .run(JSON.stringify({ checkpointId, suspensionKind }), eventId, channelId);
+  return result.changes === 1;
+}
+
+export function clearChannelSuspension(db: DatabaseSync, eventId: string, checkpointId: string): void {
+  db.prepare(`UPDATE event_log SET payload_json = json_remove(payload_json, '$.channel_run_status', '$.channel_suspension')
+    WHERE event_id = ? AND redacted_at_ts_ms IS NULL AND json_extract(payload_json, '$.channel_suspension.checkpointId') = ?`)
+    .run(eventId, checkpointId);
 }
 
 export function getDecisionTraceByEvent(db: DatabaseSync, eventId: string): VerifiableTurnTrace | undefined {

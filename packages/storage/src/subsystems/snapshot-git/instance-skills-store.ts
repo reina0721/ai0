@@ -1,15 +1,17 @@
 import { atomicWriteText } from "./atomic-file.js";
+import { createHash } from "node:crypto";
 import {
-  existsSync, readdirSync,
-  readFileSync, rmSync,
-  statSync
+  existsSync, lstatSync, readdirSync,
+  readFileSync, rmSync
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
 
 import {
   AgentSkillRecordSchema,
+  assertSafeSkillFrontmatter,
   CarrierProjectionSchema,
+  SkillMarkdownFrontmatterSchema,
   type AgentSkillRecord,
   type AudienceScope,
   type CapabilityRisk,
@@ -65,98 +67,21 @@ function writeSkillsState(instanceDirPath: string, state: SkillsStateFile): void
   atomicWriteText(getInstanceSkillsStatePath(instanceDirPath), `${JSON.stringify(state, null, 2)}\n`);
 }
 
-function unquoteYamlString(raw: string): string {
-  const trimmed = raw.trim();
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
-    try {
-      return trimmed.startsWith('"') ? (JSON.parse(trimmed) as string) : trimmed.slice(1, -1);
-    } catch {
-      return trimmed.slice(1, -1);
-    }
-  }
-  return trimmed;
-}
-
-function parseYamlStringArray(raw: string): string[] {
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed === "[]") return [];
-  if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
-    try {
-      const parsed = JSON.parse(trimmed) as unknown;
-      if (Array.isArray(parsed)) {
-        return parsed.map((item) => String(item).trim()).filter(Boolean);
-      }
-    } catch {
-      return trimmed
-        .slice(1, -1)
-        .split(",")
-        .map((s) => unquoteYamlString(s))
-        .filter(Boolean);
-    }
-  }
-  return [unquoteYamlString(trimmed)].filter(Boolean);
-}
-
 export interface ParsedSkillMarkdown {
   readonly frontmatter: Record<string, unknown>;
   readonly bodyMarkdown: string;
 }
 
 export function parseSkillMarkdown(rawText: string): ParsedSkillMarkdown {
-  const normalized = rawText.replace(/\r\n/gu, "\n");
-  const match = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/u.exec(normalized);
+  const normalized = rawText.replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n");
+  const match = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)([\s\S]*)$/u.exec(normalized);
   if (!match) {
     return { frontmatter: {}, bodyMarkdown: normalized.trim() };
   }
 
-  const fmText = match[1]!;
-  const bodyMarkdown = match[2]!.trim();
-  const frontmatter: Record<string, unknown> = {};
-  if (fmText.trimStart().startsWith("{") || /^projections\s*:/mu.test(fmText)) {
-    return { frontmatter: parseYaml(fmText), bodyMarkdown };
-  }
-  let activeArrayKey: string | undefined;
-
-  for (const line of fmText.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-
-    if (activeArrayKey && /^-\s+(.+)$/u.test(trimmed)) {
-      const itemMatch = /^-\s+(.+)$/u.exec(trimmed);
-      if (itemMatch) {
-        const list = (frontmatter[activeArrayKey] as string[] | undefined) ?? [];
-        list.push(unquoteYamlString(itemMatch[1]!));
-        frontmatter[activeArrayKey] = list;
-      }
-      continue;
-    }
-
-    const kv = /^([a-zA-Z0-9_-]+)\s*:\s*(.*)$/u.exec(trimmed);
-    if (!kv) {
-      activeArrayKey = undefined;
-      continue;
-    }
-    const key = kv[1]!;
-    const rawVal = kv[2]!.trim();
-    if (rawVal === "") {
-      frontmatter[key] = [];
-      activeArrayKey = key;
-      continue;
-    }
-    activeArrayKey = undefined;
-    if (rawVal === "true" || rawVal === "false") {
-      frontmatter[key] = rawVal === "true";
-    } else if (rawVal.startsWith("[") && rawVal.endsWith("]")) {
-      frontmatter[key] = parseYamlStringArray(rawVal);
-    } else {
-      frontmatter[key] = unquoteYamlString(rawVal);
-    }
-  }
-
-  return { frontmatter, bodyMarkdown };
+  const frontmatter: unknown = parseYaml(match[1]!, { maxAliasCount: 0, merge: false, uniqueKeys: true });
+  assertSafeSkillFrontmatter(frontmatter);
+  return { frontmatter, bodyMarkdown: match[2]!.trim() };
 }
 
 export function serializeSkillMarkdown(record: {
@@ -170,6 +95,9 @@ export function serializeSkillMarkdown(record: {
   inCharacterDemeanor: string;
   crystallizeAsEpisodicMemory: boolean;
   requiredVaultSecrets: readonly string[];
+  invocationPolicy?: AgentSkillRecord["invocationPolicy"];
+  allowedTools?: readonly string[];
+  whenToUse?: string;
   bodyMarkdown: string;
 }): string {
   const lines = [
@@ -184,6 +112,12 @@ export function serializeSkillMarkdown(record: {
     `in_character_demeanor: ${JSON.stringify(record.inCharacterDemeanor)}`,
     `crystallize_as_episodic_memory: ${record.crystallizeAsEpisodicMemory ? "true" : "false"}`,
     `required_vault_secrets: ${JSON.stringify([...record.requiredVaultSecrets])}`,
+    ...(record.allowedTools ? [`allowed-tools: ${JSON.stringify(record.allowedTools)}`] : []),
+    ...(record.invocationPolicy ? [
+      `disable-model-invocation: ${!record.invocationPolicy.modelInvocable}`,
+      `user-invocable: ${record.invocationPolicy.userInvocable}`
+    ] : []),
+    ...(record.whenToUse !== undefined ? [`when-to-use: ${JSON.stringify(record.whenToUse)}`] : []),
     "---",
     "",
     record.bodyMarkdown.trim(),
@@ -207,9 +141,13 @@ function scanSkillsDirectory(
     const skillPath = join(rootDir, entry.name, "SKILL.md");
     if (!existsSync(skillPath)) continue;
     try {
-      const content = readFileSync(skillPath, "utf8");
-      const stats = statSync(skillPath);
+      const stats = lstatSync(skillPath);
+      if (!stats.isFile() || stats.size > 128 * 1024) continue;
+      const bytes = readFileSync(skillPath);
+      const content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
       const { frontmatter, bodyMarkdown } = parseSkillMarkdown(content);
+      const open = SkillMarkdownFrontmatterSchema.safeParse(frontmatter);
+      if (frontmatter.name !== undefined && (!open.success || open.data.name !== entry.name)) continue;
       const id =
         typeof frontmatter.skill_id === "string" && frontmatter.skill_id.trim()
           ? frontmatter.skill_id.trim()
@@ -254,6 +192,11 @@ function scanSkillsDirectory(
             ? frontmatter.in_character_demeanor
             : "",
         crystallizeAsEpisodicMemory: Boolean(frontmatter.crystallize_as_episodic_memory),
+        originTrust: "trusted_host",
+        invocationPolicy: open.success ? open.data.invocation_policy : undefined,
+        allowedTools: open.success ? open.data.allowed_tools : undefined,
+        whenToUse: open.success ? open.data.when_to_use : undefined,
+        documentDigest: createHash("sha256").update(bytes).digest("hex"),
         bodyMarkdown,
         updatedAt: stats.mtime.toISOString()
       });
@@ -296,6 +239,9 @@ export interface SaveUserSkillInput {
   description?: string;
   requiredMcpTools?: readonly string[];
   requiredVaultSecrets?: readonly string[];
+  invocationPolicy?: AgentSkillRecord["invocationPolicy"];
+  allowedTools?: readonly string[];
+  whenToUse?: string;
   capabilityRisk?: CapabilityRisk;
   maxAudienceScope?: AudienceScope;
   inCharacterDemeanor?: string;
@@ -320,6 +266,9 @@ export function saveUserAgentSkill(
     description: input.description?.trim() ?? "",
     requiredMcpTools: input.requiredMcpTools ?? [],
     requiredVaultSecrets: input.requiredVaultSecrets ?? [],
+    invocationPolicy: input.invocationPolicy,
+    allowedTools: input.allowedTools,
+    whenToUse: input.whenToUse,
     capabilityRisk: input.capabilityRisk ?? "read_only_safe",
     maxAudienceScope: input.maxAudienceScope ?? "only_owner",
     inCharacterDemeanor: input.inCharacterDemeanor?.trim() ?? "",
@@ -360,6 +309,8 @@ export function importUserSkillMarkdown(
   preferredSlug?: string
 ): AgentSkillRecord {
   const { frontmatter, bodyMarkdown } = parseSkillMarkdown(rawMarkdown);
+  const open = SkillMarkdownFrontmatterSchema.safeParse(frontmatter);
+  if (frontmatter.name !== undefined && !open.success) throw open.error;
   const displayName =
     typeof frontmatter.display_name === "string" && frontmatter.display_name.trim()
       ? frontmatter.display_name.trim()
@@ -390,6 +341,9 @@ export function importUserSkillMarkdown(
         : `instance.skill.${slug}`,
     displayName,
     description: typeof frontmatter.description === "string" ? frontmatter.description : "",
+    invocationPolicy: open.success ? open.data.invocation_policy : undefined,
+    allowedTools: open.success ? open.data.allowed_tools : undefined,
+    whenToUse: open.success ? open.data.when_to_use : undefined,
     requiredMcpTools: Array.isArray(frontmatter.required_mcp_tools)
       ? frontmatter.required_mcp_tools.map(String)
       : [],

@@ -1,3 +1,4 @@
+import { AgentUsageCoverageSchema, AgentTokenUsageSchema, TurnDeliverablesSummarySchema } from "./agent/index.js";
 import { z } from "zod";
 import { ChannelKnowledgeReferencesSchema } from "./control-plane/knowledge.js";
 
@@ -17,6 +18,7 @@ export type ChannelRunStage = z.infer<typeof ChannelRunStageSchema>;
 
 export const ChannelStageEventSchema = z.object({
   stage: ChannelRunStageSchema,
+  canSteer: z.boolean().optional(),
   elapsedMs: z.number().optional()
 });
 export type ChannelStageEvent = z.infer<typeof ChannelStageEventSchema>;
@@ -45,6 +47,10 @@ export const ChannelRunProcessSchema = z.object({
   reasoning: z.string().optional(),
   provider: z.object({ name: z.string(), model: z.string() }).optional(),
   usage: ChannelTokenUsageSchema.optional(),
+  turnUsage: AgentTokenUsageSchema.optional(),
+  usageCoverage: AgentUsageCoverageSchema.optional(),
+  budgetExceeded: z.boolean().optional(),
+  deliverables: TurnDeliverablesSummarySchema.optional(),
   /** Resolved under the current viewer's permissions at read time. */
   memories: z.array(z.object({ id: z.string(), text: z.string() })).optional()
 });
@@ -53,6 +59,7 @@ export type ChannelRunProcess = z.infer<typeof ChannelRunProcessSchema>;
 /** Shared by run snapshots, history entries and data-turn notifications. */
 export const ChannelRunPresentationSchema = ChannelKnowledgeReferencesSchema.extend({
   process: ChannelRunProcessSchema.optional(),
+  suspensionKind: z.enum(["tool_approval", "user_question"]).optional(),
   error: ChannelRunErrorSchema.optional()
 });
 export type ChannelRunPresentation = z.infer<typeof ChannelRunPresentationSchema>;

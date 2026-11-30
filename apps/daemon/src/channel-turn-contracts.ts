@@ -1,4 +1,4 @@
-import { type AudienceScope, type ChannelRunStage, type SensorModality, type VenueType } from "@ai0/protocol";
+import { type AgentToolScope, type ApprovalResumeDecision, type AudienceScope, type ChannelRunStage, type SensorModality, type SuspendedTurnCheckpoint, type TaintLevel, type VenueType } from "@ai0/protocol";
 import { type InstanceConsoleStudioConfig } from "@ai0/storage";
 
 export class InstanceNotAwakenedError extends Error {
@@ -9,12 +9,24 @@ export class InstanceNotAwakenedError extends Error {
   }
 }
 
+export class ChannelTurnSuspended extends Error {
+  constructor(readonly checkpoint: SuspendedTurnCheckpoint) {
+    super("Channel turn is waiting for a human response");
+  }
+}
+
 export interface ChannelTurnExecutionOptions {
   eventId?: string;
   signal?: AbortSignal;
   onStage?: (stage: ChannelRunStage) => void;
+  onToolScope?: (scope: AgentToolScope) => void;
   onReasoning?: (delta: string | null) => void;
   deferDeliveryReceipt?: boolean;
+  enableUserQuestions?: boolean;
+  enableOwnerWorkspaceTools?: boolean;
+  scheduledOrigin?: { taint: TaintLevel; sourceEventId: string; scheduleId: string };
+  replayScheduledEvent?: boolean;
+  resume?: { checkpointId: string; decision: ApprovalResumeDecision };
   preview?: InstanceConsoleStudioConfig;
 }
 

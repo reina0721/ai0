@@ -18,9 +18,15 @@ describe("builtin.web-tools SSRF protection, web.search, and untrusted_external 
     expect(isBlockedIpAddress("fd00::1234")).toBe(true);
     expect(isBlockedIpAddress("::ffff:127.0.0.1")).toBe(true);
     expect(isBlockedIpAddress("::ffff:169.254.169.254")).toBe(true);
+    expect(isBlockedIpAddress("0:0:0:0:0:ffff:7f00:1")).toBe(true);
+    expect(isBlockedIpAddress("0000:0000:0000:0000:0000:0000:0000:0001")).toBe(true);
+    expect(isBlockedIpAddress("64:ff9b::a9fe:a9fe")).toBe(true);
+    expect(isBlockedIpAddress("2002:a00:1::")).toBe(true);
+    expect(isBlockedIpAddress("3fff:fff::1")).toBe(true);
 
     expect(isBlockedIpAddress("93.184.216.34")).toBe(false);
     expect(isBlockedIpAddress("2606:2800:220:1:248:1893:25c8:1946")).toBe(false);
+    expect(isBlockedIpAddress("::ffff:93.184.216.34")).toBe(false);
 
     await expect(
       assertSafePublicUrl("http://localhost:4174/api/studio/bootstrap")
@@ -28,6 +34,12 @@ describe("builtin.web-tools SSRF protection, web.search, and untrusted_external 
     await expect(
       assertSafePublicUrl("https://evil.example.com/secret", async () => [{ address: "169.254.169.254", family: 4 }])
     ).rejects.toThrow(/169\.254\.169\.254/u);
+    await expect(
+      assertSafePublicUrl("https://fixture.example.test/", async () => [
+        { address: "93.184.216.34", family: 4 },
+        { address: "0:0:0:0:0:ffff:7f00:1", family: 6 }
+      ])
+    ).rejects.toThrow(/Blocked SSRF target/u);
   });
 
   it("executes web.search (DuckDuckGo HTML & SearXNG SSRF guard) and web.fetch_url with untrusted_external taint", async () => {
@@ -114,8 +126,45 @@ describe("builtin.web-tools SSRF protection, web.search, and untrusted_external 
         status: 200,
         contentType: "text/html; charset=utf-8",
         truncated: false,
-        content: "Docs\nHello world"
+        links: [], sectionFound: true,
+        content: expect.stringMatching(/^# Docs\s+Hello world$/u)
       }
     });
+  });
+
+  it("keeps UTF-8 code points intact at raw and rendered byte limits", async () => {
+    const url = "https://public.example.com/" + "a".repeat(301) + "/page";
+    const [firstByte, emoji] = ["a", "😀"];
+    let body: string;
+    let type: string;
+    const fetchTool = createWebToolDefinitions({
+      lookupFn: async () => [{ address: "1.1.1.1", family: 4 }],
+      fetchFn: async () => new Response(body, { headers: { "content-type": type } })
+    }).find(tool => tool.name === "web.fetch_url")!;
+    const read = async () => {
+      const response = await fetchTool.execute(
+        { kind: "tool", id: "bytes", name: "web.fetch_url", input: { url, maxBytes: 512 } },
+        new AbortController().signal
+      );
+      expect(response.status).toBe("verified");
+      if (response.status !== "verified") throw new Error("Expected verified web response");
+      return response.value as { content: string; links?: unknown[]; truncated: boolean };
+    };
+    type = "text/plain";
+    body = firstByte.repeat(511) + emoji + "tail";
+    expect(await read()).toMatchObject({ content: firstByte.repeat(511), truncated: true });
+    body = emoji.repeat(128);
+    expect(await read()).toMatchObject({ content: body, truncated: false });
+
+    type = "text/html";
+    body = '<a href="#topic">Link</a>' + emoji.repeat(96);
+    expect(Buffer.byteLength(body)).toBeLessThan(512);
+    const expanded = await read();
+    expect(expanded.content).toContain(`[Link](<${url}#topic>)`);
+    expect(expanded.content).toContain(emoji);
+    expect(expanded.content).not.toContain("\uFFFD");
+    expect(Buffer.byteLength(expanded.content)).toBeLessThanOrEqual(512);
+    expect(Buffer.byteLength(JSON.stringify(expanded.links))).toBeLessThanOrEqual(512);
+    expect(expanded.truncated).toBe(true);
   });
 });

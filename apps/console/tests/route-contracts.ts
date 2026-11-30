@@ -17,7 +17,7 @@ export const ROUTE_CONTRACTS: Record<string, RouteContract> = {
   "config.profiles": { heading: "配置文件 (Profiles)", probe: { selector: "[data-create-profile]", enabled: true } },
   "config.routing": { heading: "会话路由规则 (UMO)", probe: { selector: "[data-test-umo-route]", enabled: true } },
   "config.blackboard": { heading: "上下文黑板编排", probe: { selector: "[data-budget-preset]", enabled: true } },
-  "config.persona": { heading: "角色设定与契约", probe: { selector: "[data-select-archetype]", enabled: true } },
+  "config.persona": { heading: "角色设定与契约", probe: { selector: "[data-character-name]", enabled: true } },
   "config.distiller": { heading: "角色卡导入蒸馏", probe: { selector: "[data-distill-preview]" } },
   "config.lorebooks": { heading: "世界书", probe: { selector: 'input[aria-label="模拟对话文本"]', enabled: true } },
   "config.homeostasis": { heading: "作息与情绪特征", probe: { role: "heading", name: "24 小时作息活力曲线" } },

@@ -1,8 +1,6 @@
 import { inferModelCapabilities, PROVIDER_VENDOR_TEMPLATES } from "@ai0/model-providers/metadata";
 import type { DaemonAdminHandler, DaemonAdminHandlers } from "./admin-handler-context.js";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
-
 import { CapabilitySlotOverridesSchema, ModelInstanceSchema, ProviderSourceSchema } from "@ai0/protocol";
 import {
   addSourceApiKey,
@@ -12,23 +10,18 @@ import {
   exportInstanceToCharacterCardV3,
   getHostBlueprint,
   getHostCharacterCard,
-  InstanceDirectoryLayout,
   instantiateAgentFromBlueprint,
   isPlaceholderSecret,
   listHostBlueprints,
   listHostCharacterCards,
   makeDefaultModelInstanceId,
-  parseAgentBlueprint,
   parseCharacterCardV3,
-  readConsoleStudioConfig,
   readHostInfrastructureConfig,
   readHostOwnerClaim,
   readInstanceArchiveConfig,
   readInstanceProfileConfig,
   resolveEffectiveSourceApiKeys,
   RolePresetIdSchema,
-  sanitizeAgentBlueprint,
-  sanitizeCharacterCardV3,
   saveHostBlueprint,
   saveHostCharacterCard,
   upsertModelInstance,
@@ -47,7 +40,7 @@ function trimmed(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-class LifecycleRequestError extends Error {
+export class LifecycleRequestError extends Error {
   constructor(readonly status: 400 | 404 | 409, message: string) {
     super(message);
   }
@@ -95,7 +88,6 @@ function instantiateInstance(runtime: Ai0DaemonRuntime, body: Body) {
       instancesDirPath: runtime.instancesRoot,
       hostDirPath: runtime.hostDir,
       blueprintId,
-      blueprint,
       slug: trimmed(body.slug) || undefined,
       capabilitySlotOverrides: CapabilitySlotOverridesSchema.optional().parse(body.capabilitySlotOverrides),
       onboardingCompleted: true
@@ -109,7 +101,7 @@ function instantiateInstance(runtime: Ai0DaemonRuntime, body: Body) {
   const layout = instantiateAgentFromBlueprint({
     instancesDirPath: runtime.instancesRoot,
     hostDirPath: runtime.hostDir,
-    blueprintId: cardId,
+    cardId,
     card,
     slug: trimmed(body.slug) || undefined,
     capabilitySlotOverrides: CapabilitySlotOverridesSchema.optional().parse(body.capabilitySlotOverrides),
@@ -147,7 +139,8 @@ export function createLifecycleAdminHandlers(): DaemonAdminHandlers {
         runtime: Ai0DaemonRuntime,
         body: Body,
         method: string,
-        params: Record<string, string>
+        params: Record<string, string>,
+        query: Readonly<Record<string, string | undefined>>
       ) => unknown
     ): DaemonAdminHandler =>
     (runtime, request, context) => {
@@ -155,7 +148,7 @@ export function createLifecycleAdminHandlers(): DaemonAdminHandlers {
         return { status: 403, body: { error: "LIVE_SOVEREIGNTY_FENCE_VIOLATION" } };
       }
       try {
-        return operation(runtime, isObject(request.body) ? request.body : {}, request.method, context.params);
+        return operation(runtime, isObject(request.body) ? request.body : {}, request.method, context.params, request.query ?? {});
       } catch (error) {
         return lifecycleErrorResponse(error);
       }
@@ -222,38 +215,14 @@ export function createLifecycleAdminHandlers(): DaemonAdminHandlers {
       runtime.activateInstanceDirectory(findInstance(runtime, body.id ?? body.instanceId));
       return activeInstance(runtime);
     }),
-    "instances.exportBlueprint": handle((runtime, _body, _method, { instanceId }) => {
-      const path = findInstance(runtime, instanceId);
-      if (existsSync(new InstanceDirectoryLayout(path).blueprintPath)) {
-        return { blueprint: exportInstanceToBlueprint(path) };
+    "instances.exportBlueprint": handle((runtime, _body, _method, { instanceId }) => ({
+      blueprint: exportInstanceToBlueprint(findInstance(runtime, instanceId))
+    })),
+    "instances.exportCard": handle((runtime, _body, _method, { instanceId }, { view }) => {
+      if (view !== undefined && view !== "source" && view !== "current") {
+        throw new LifecycleRequestError(400, "INVALID_CARD_EXPORT_VIEW");
       }
-      const { identity } = readInstanceArchiveConfig(path);
-      return {
-        blueprint: sanitizeAgentBlueprint(
-          parseAgentBlueprint({
-            schema: "ai0.agent_blueprint.v1",
-            name: identity.display_name,
-            description: identity.core_values.join("\n"),
-            core_system_prompt: identity.core_values.join("\n")
-          })
-        ).blueprint
-      };
-    }),
-    "instances.exportCard": handle((runtime, _body, _method, { instanceId }) => {
-      const path = findInstance(runtime, instanceId);
-      if (existsSync(new InstanceDirectoryLayout(path).characterCardPath)) {
-        return { card: exportInstanceToCharacterCardV3(path) };
-      }
-      const { identity } = readInstanceArchiveConfig(path);
-      return {
-        card: sanitizeCharacterCardV3(
-          parseCharacterCardV3({
-            spec: "chara_card_v3",
-            spec_version: "3.0",
-            data: { name: identity.display_name, description: identity.core_values.join("\n") }
-          })
-        ).card
-      };
+      return { card: exportInstanceToCharacterCardV3(findInstance(runtime, instanceId), { view }) };
     })
   };
 }
@@ -308,50 +277,42 @@ export function completeOnboarding(runtime: Ai0DaemonRuntime, body: Body) {
   const displayName = trimmed(body.displayName);
   const prompt = trimmed(body.coreSystemPrompt);
   const rawCard = isObject(body.card) || typeof body.card === "string" ? body.card : trimmed(body.rawCard);
-  const card = shouldInstantiate
-    ? rawCard
-      ? parseCharacterCardV3(rawCard)
-      : undefined
-    : undefined;
-  const blueprint =
-    shouldInstantiate && !card
-      ? parseAgentBlueprint({
-          schema: "ai0.agent_blueprint.v1",
-          name: displayName || "Agent",
-          description: prompt,
-          core_system_prompt: prompt
-        })
-      : undefined;
+  const selectedId = trimmed(body.cardId);
+  if (selectedId && rawCard) throw new LifecycleRequestError(400, "MULTIPLE_CARD_SOURCES");
+  const card = selectedId ? getHostCharacterCard(runtime.hostDir, selectedId) : rawCard ? parseCharacterCardV3(rawCard) : undefined;
+  if (selectedId && !card) throw new LifecycleRequestError(404, "CARD_NOT_FOUND");
+  if (shouldInstantiate && !card && !displayName) throw new LifecycleRequestError(400, "CHARACTER_NAME_REQUIRED");
   const role = RolePresetIdSchema.optional().parse(body.primaryRole);
   claimHost(runtime, "local_sovereign");
   const apiKey = trimmed(body.apiKey);
   const binding = apiKey ? configureOnboardingModel(runtime.hostDir, body, apiKey) : undefined;
-  if (card) {
-    const { cardId } = saveHostCharacterCard(runtime.hostDir, card);
-    try {
-      instantiateInstance(runtime, { cardId });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException)?.code === "EEXIST") deleteHostCharacterCard(runtime.hostDir, cardId);
-      throw error;
-    }
-  } else if (blueprint) {
-    const { blueprintId } = saveHostBlueprint(runtime.hostDir, blueprint);
-    try {
-      instantiateInstance(runtime, { blueprintId });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException)?.code === "EEXIST") deleteHostBlueprint(runtime.hostDir, blueprintId);
-      throw error;
+  if (shouldInstantiate) {
+    const slug = trimmed(body.slug) || undefined;
+    if (selectedId) {
+      instantiateInstance(runtime, { cardId: selectedId, slug });
+    } else if (card) {
+      const { cardId } = saveHostCharacterCard(runtime.hostDir, card);
+      try {
+        instantiateInstance(runtime, { cardId, slug });
+      } catch (error) {
+        deleteHostCharacterCard(runtime.hostDir, cardId);
+        throw error;
+      }
+    } else {
+      const layout = instantiateAgentFromBlueprint({
+        instancesDirPath: runtime.instancesRoot, hostDirPath: runtime.hostDir, slug,
+        card: { name: displayName, system_prompt: prompt }, onboardingCompleted: true
+      });
+      runtime.activateInstanceDirectory(layout.rootPath);
     }
   }
-  const current = readConsoleStudioConfig(runtime.instanceDir);
-  const primaryRole = role ?? current.agentStudio.primaryRole;
   if (binding || role) {
     const profiles = readInstanceProfileConfig(runtime.instanceDir);
     writeInstanceProfileConfig(runtime.instanceDir, {
       ...profiles,
       profiles: profiles.profiles.map((profile) =>
         profile.id === profiles.defaultProfileId
-          ? { ...profile, roleArchetype: primaryRole, ...(binding && { primaryChat: binding }) }
+          ? { ...profile, ...(role && { roleArchetype: role }), ...(binding && { primaryChat: binding }) }
           : profile
       )
     });
@@ -359,9 +320,10 @@ export function completeOnboarding(runtime: Ai0DaemonRuntime, body: Body) {
   const saved = updateStudioConfig(runtime, {
     onboardingCompleted: true,
     agentStudio: {
-      primaryRole,
-      displayName: card?.data.name || blueprint?.display_name || displayName || current.agentStudio.displayName,
-      ...(!card && prompt ? { coreSystemPrompt: prompt } : {})
+      ...(role && { primaryRole: role }),
+      ...(!shouldInstantiate && card ? { currentCharacterCard: card } : {}),
+      ...(!shouldInstantiate && !card && displayName ? { displayName } : {}),
+      ...(!shouldInstantiate && !card && typeof body.coreSystemPrompt === "string" ? { coreSystemPrompt: prompt } : {})
     }
   });
   return { ...activeInstance(runtime), config: saved };

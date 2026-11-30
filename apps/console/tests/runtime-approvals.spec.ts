@@ -125,3 +125,53 @@ test("ignores tool approval data for a target that is no longer active", async (
     releaseSandbox();
   }
 });
+
+test("reviews a plan and submits structured answers with option IDs", async ({ page }) => {
+  const endpoint = "/api/admin/v1/runtime/approvals";
+  const pending: PendingApprovalSummary = {
+    checkpointId: "cp-plan-review", sessionId: "session-planning", toolName: "agent.ask_user", createdAtMs: 1700000000000,
+    suspensionKind: "user_question",
+    questions: [
+      { id: "review", question: "Proceed with the plan?", detail: "Read the project configuration before writing any files.",
+        options: [{ id: "accept-plan", label: "Proceed" }, { id: "revise-plan", label: "Revise" }],
+        intent: { kind: "plan_review", approveOptionId: "accept-plan" } },
+      { id: "checks", question: "Run which checks?", multiSelect: true,
+        options: [{ id: "types", label: "Typecheck" }, { id: "unit", label: "Unit tests" }] },
+      { id: "constraint", question: "Any other constraint?" }
+    ]
+  };
+  let submitted = false;
+  let decision: unknown;
+  await page.route(url => url.pathname === endpoint || url.pathname === `${endpoint}/${pending.checkpointId}`, async route => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({ json: { approvals: submitted ? [] : [pending], total: submitted ? 0 : 1 } });
+      return;
+    }
+    expect(route.request().method()).toBe("POST");
+    expect(new URL(route.request().url()).pathname).toBe(`${endpoint}/${pending.checkpointId}`);
+    decision = route.request().postDataJSON();
+    submitted = true;
+    await route.fulfill({ json: { action: { stopReason: "finished" } } });
+  });
+
+  await page.goto("/dashboard?mode=live");
+  await page.getByRole("button", { name: "查看待审批" }).click();
+  const approvals = page.getByRole("region", { name: "工具调用审批" });
+  await expect(approvals.getByText("方案评审", { exact: true })).toBeVisible();
+  await expect(approvals.getByText("Read the project configuration before writing any files.")).toBeVisible();
+  await expect(approvals.getByRole("button", { name: "批准调用" })).toHaveCount(0);
+  const send = approvals.getByRole("button", { name: "提交回答" });
+  await expect(send).toBeDisabled();
+  await approvals.getByRole("radio", { name: "Proceed", exact: true }).check();
+  await approvals.getByRole("checkbox", { name: "Unit tests", exact: true }).check();
+  await approvals.getByRole("checkbox", { name: "Typecheck", exact: true }).check();
+  await approvals.getByRole("textbox", { name: "Any other constraint? 自由回答" }).fill("Keep the exported API stable");
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect(approvals.getByText("方案评审", { exact: true })).toHaveCount(0);
+  expect(decision).toEqual({ action: "answer_questions", answers: [
+    { id: "review", selected: ["accept-plan"] },
+    { id: "checks", selected: ["types", "unit"] },
+    { id: "constraint", selected: [], custom: "Keep the exported API stable" }
+  ] });
+});

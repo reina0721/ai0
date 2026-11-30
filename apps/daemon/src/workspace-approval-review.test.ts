@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { agentModelAdapterFacet } from "@ai0/sdk";
@@ -119,9 +119,14 @@ it("reviews the saved agent change set after restart and applies it once in its 
     expect(existsSync(join(workspace, "notes.txt"))).toBe(false);
     const decision = { method: "POST", headers, body: JSON.stringify({ action: "approve" }) };
     const result = await app.request(path + "?instanceId=" + instance, decision);
-    expect(result.status, await result.text()).toBe(200);
-    expect(readFileSync(join(workspace, "notes.txt"), "utf8")).toBe("Reviewed draft\n");
-    expect((await app.request(path + "?instanceId=" + instance, decision)).status).toBe(404);
+    expect(result.status, await result.clone().text()).toBe(200);
+    const notes = join(workspace, "notes.txt");
+    expect(readFileSync(notes, "utf8")).toBe("Reviewed draft\n");
+    writeFileSync(notes, "Updated after approval\n");
+    const replay = await app.request(path + "?instanceId=" + instance, decision);
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toEqual(await result.json());
+    expect(readFileSync(notes, "utf8")).toBe("Updated after approval\n");
   } finally {
     await runtime.close();
     rmSync(root, { recursive: true, force: true, maxRetries: 3 });

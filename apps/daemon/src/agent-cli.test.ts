@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -10,6 +11,103 @@ import { describe, expect, it, vi } from "vitest";
 import { createStandaloneCliAgent, parseAgentCliArgs, runAgentCli } from "./agent-cli.js";
 
 describe("standalone pnpm agent CLI (apps/daemon/src/agent-cli.ts)", () => {
+  it("persists native history and searches it from another CLI session only when an external database is supplied", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "ai0-cli-history-"));
+    const workspace = join(directory, "workspace");
+    const otherWorkspace = join(directory, "other-workspace");
+    const db = join(directory, "private", "history.sqlite");
+    mkdirSync(workspace);
+    mkdirSync(otherWorkspace);
+    const needle = "aquamarine build primer";
+    const previous: unknown[] = [];
+    const results: unknown[] = [];
+    const adapter: AgentModelAdapter = {
+      capabilities: { tools: true, structuredOutput: false },
+      async *model({ messages, rounds, tools, prompt }) {
+        const latest = prompt.users.at(-1);
+        if (latest === needle) expect(messages.map(message => message.role)).toEqual(["system_invariant", "user"]);
+        if (latest === "Find the earlier memo" && !rounds.length) {
+          expect(tools.map(tool => tool.name)).toContain("agent.search_sessions");
+          yield { kind: "tool", id: "search", name: "agent.search_sessions", input: { query: needle } };
+        } else {
+          if (latest === "Find the earlier memo") results.push(rounds.at(-1)?.receipts[0]?.result);
+          else if (latest === "Continue this earlier session") previous.push(...messages);
+          yield { kind: "delta", text: latest === needle ? "Recorded the project memo." : "Checked." };
+        }
+        yield { kind: "finish" };
+      }
+    };
+    const open = (name: string, root: string, history?: string) => createStandaloneCliAgent(parseAgentCliArgs([
+      "--workspace", root, "--session", name, ...(history ? ["--history-db", history] : [])
+    ]), { adapter });
+    const send = async (name: string, root: string, text: string, history?: string) => {
+      const cli = await open(name, root, history);
+      try { return await cli.submit(text); } finally { await cli.close(); }
+    };
+    try {
+      await send("ephemeral", workspace, "No disk write");
+      expect(readdirSync(workspace)).toEqual([]);
+      const forbidden = join(workspace, "assistant.sqlite");
+      await expect(open("deny", workspace, forbidden)).rejects.toThrow("outside the workspace");
+      expect(existsSync(forbidden)).toBe(false);
+      const alias = join(directory, "workspace-link");
+      symlinkSync(workspace, alias, process.platform === "win32" ? "junction" : "dir");
+      await expect(open("deny", workspace, join(alias, "assistant.sqlite"))).rejects.toThrow("outside the workspace");
+      await send("notes", workspace, needle, db);
+      await send("notes", workspace, "Continue this earlier session", db);
+      expect(previous).toEqual(expect.arrayContaining([
+        expect.objectContaining({ role: "user", content: needle }),
+        expect.objectContaining({ role: "assistant", content: "Recorded the project memo." })
+      ]));
+      await send("review", workspace, "Find the earlier memo", db);
+      expect(results.at(-1)).toMatchObject({ status: "verified", value: { matches: [expect.objectContaining({ excerpt: expect.stringContaining(needle) })] } });
+      await send("review", otherWorkspace, "Find the earlier memo", db);
+      expect(results.at(-1)).toMatchObject({ status: "verified", value: { matches: [] } });
+      const held = await open("notes", workspace, db);
+      try {
+        await expect(open("review", workspace, db)).rejects.toThrow("already in use");
+      } finally {
+        await held.close();
+      }
+      expect(readdirSync(workspace)).toEqual([]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("binds external LSP configuration and trusts a root instruction only at the Owner-pinned version", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "ai0-cli-owner-config-"));
+    const workspace = join(directory, "workspace");
+    const config = join(directory, "lsp.json");
+    mkdirSync(workspace);
+    const instructions = "Follow the Owner's recorded workflow.";
+    const path = join(workspace, "AGENTS.md");
+    writeFileSync(path, instructions);
+    writeFileSync(config, "[]");
+    const hash = createHash("sha256").update(instructions).digest("hex");
+    const messages: Array<Parameters<AgentModelAdapter["model"]>[0]["messages"]> = [];
+    const cli = await createStandaloneCliAgent(parseAgentCliArgs([
+      "--workspace", workspace, "--lsp-config", config, "--trust-root-instructions=AGENTS.md:" + hash
+    ]), {
+      adapter: { async *model(request) {
+        messages.push(request.messages);
+        yield { kind: "delta", text: "Received." };
+        yield { kind: "finish" };
+      } }
+    });
+    try {
+      expect(cli.host.getPackage("builtin.workspace-tools")?.config).toMatchObject({ lsp_servers_json: "[]" });
+      await cli.submit("Read the instructions");
+      expect(messages.at(-1)).toContainEqual(expect.objectContaining({ role: "developer_frame", content: instructions }));
+      writeFileSync(path, "Changed within the workspace.");
+      await cli.submit("Check instruction version");
+      expect(messages.at(-1)).toContainEqual(expect.objectContaining({ role: "untrusted_observation", content: "Changed within the workspace." }));
+    } finally {
+      await cli.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("cancels an in-flight local model request and removes its SIGINT handler", async () => {
     const directory = mkdtempSync(join(tmpdir(), "ai0-agent-cli-interrupt-"));
     const originalListeners = process.listenerCount("SIGINT");

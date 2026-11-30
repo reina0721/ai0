@@ -9,7 +9,7 @@ import { readWorkspaceImage, resolveWorkspaceMutationPath, tryLstat, type FileIm
 
 const previewLifetimeMs = 30 * 60 * 1000;
 const previewLimit = 24;
-const sharingRetryDelays = [16, 32, 64, 128, 256];
+const sharingRetryDelays = [16, 32, 64, 128, 256, 512];
 const sharingRetrySignals = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
 
 interface StoredPreview {

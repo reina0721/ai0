@@ -17,6 +17,7 @@ import { taskDeliveryDescription, type ConsoleLiveSnapshot, type ConsoleStudioSt
 import { resolveConsoleRoute, type ConsoleRoute } from "../router/routes.js";
 import { RuntimeTerminalWorkspace, SandboxLabWorkspace } from "./runtime-observation-workspace.js";
 import { ChannelControlWorkspace } from "./channel-control-workspace.js";
+import { BackgroundJobsPanel } from "./background-jobs.js";
 import { SubagentMail } from "./subagent-mail.js";
 import { WorkspaceHeader } from "./workspace.js";
 
@@ -103,6 +104,7 @@ export function Domain7RuntimePage(props: Domain7RuntimePageProps): ReactElement
 
           </WorkspaceHeader>
           <SubagentMail />
+          <BackgroundJobsPanel />
 
           <WorkspaceSection>
             <WorkspaceRow>

@@ -41,3 +41,15 @@ export function terminateChildTree(pid: number | undefined, killChild: () => voi
   }
   return Promise.resolve();
 }
+
+export async function terminateProcessGroup(pid: number | undefined, killChild: () => void): Promise<void> {
+  if (process.platform === "win32" || pid === undefined) {
+    await terminateChildTree(pid, killChild);
+    return;
+  }
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+  }
+}

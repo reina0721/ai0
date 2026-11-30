@@ -1,4 +1,4 @@
-import type { AgentCore } from "@ai0/agent-core";
+import type { AgentBindings, AgentCore } from "@ai0/agent-core";
 import {
   planContextWindow,
   ProviderNotConfiguredError,
@@ -10,6 +10,7 @@ import { createUniversalAgent, type ComposedAgentRuntime } from "@ai0/agent-runt
 import { CapabilityPolicyGate, ProfiledInferenceClient, type StructuredInferenceProfile } from "@ai0/cognition-core";
 import type {
   AgentModelAdapter,
+  AgentReplayTurn,
   AgentPromptInput,
   StructuredModelRequest,
   StructuredModelTransport,
@@ -20,7 +21,9 @@ import type {
 } from "@ai0/protocol";
 import { cognitionResponseContractFacet, type ExtensionCoreHost } from "@ai0/sdk";
 import type { InstanceConsoleStudioConfig } from "@ai0/storage";
+import { upstreamTokenUsage } from "@ai0/protocol";
 import { createUpstreamAgentAdapter, recordPreparedModelStep, tracePreparedRequest, type AgentModelTraceLease } from "./upstream-agent-adapter.js";
+import { ChannelTurnSuspended, type ChannelTurnExecutionOptions } from "./channel-turn-contracts.js";
 
 export interface CognitionResponseOutput {
   surface_utterance: string;
@@ -53,6 +56,8 @@ const HOST_SAFETY_INVARIANT =
 export interface DialogueSynthesisInput {
   readonly stepId?: string;
   readonly userText: string;
+  readonly history?: readonly AgentReplayTurn[];
+  readonly historyCanSend?: () => boolean;
   readonly compiledBlackboardText: string;
   readonly personaName: string;
   readonly coreSystemPrompt?: string;
@@ -77,6 +82,10 @@ export interface DialogueSynthesisOutput extends CognitionResponseOutput {
   readonly provider_used: string;
   readonly model_used: string;
   readonly usage?: ChannelTokenUsage;
+  readonly turnUsage?: import("@ai0/protocol").AgentTokenUsage;
+  readonly budgetExceeded?: boolean;
+  readonly usageCoverage?: import("@ai0/protocol").AgentTurnReport["usageCoverage"];
+  readonly deliverables?: import("@ai0/protocol").TurnDeliverablesSummary;
   readonly projectStateImpulses?: (registered: Readonly<Record<string, number>>) => Record<string, number>;
 }
 
@@ -253,6 +262,11 @@ export function channelInference(options: {
   sessionId?: string;
   principalId?: string;
   principalTrust?: import("@ai0/protocol").PrincipalTrust;
+  enableUserQuestions?: boolean;
+  enableOwnerWorkspaceTools?: boolean;
+  scheduledOrigin?: ChannelTurnExecutionOptions["scheduledOrigin"];
+  modelInstanceId?: string;
+  resume?: ChannelTurnExecutionOptions["resume"];
 }) {
   const runtimeAgent = options.agent ?? createUniversalAgent({ host: options.host, bypassPerception: true, bypassExpression: true });
 
@@ -261,6 +275,16 @@ export function channelInference(options: {
     signal = new AbortController().signal,
     onReasoning?: (delta: string | null) => void
   ): Promise<DialogueSynthesisOutput> => {
+    const ownerWorkspaceChannel = options.enableOwnerWorkspaceTools === true && !options.preview &&
+      options.principalTrust === "owner_verified" && input.audienceScope === "only_owner" && !input.socialMaskActive;
+    if (ownerWorkspaceChannel && options.sessionId && options.principalId && !options.scheduledOrigin && !options.resume && input.userText.startsWith("/")) {
+      const scope = runtimeAgent.createToolScope({
+        sessionId: options.sessionId, principalId: options.principalId,
+        principalTrust: "owner_verified", audience: "only_owner"
+      });
+      const skill = runtimeAgent.activateSkillCommand(input.userText, scope);
+      if (skill?.args) input = { ...input, userText: skill.args };
+    }
     const contract = options.studio.agentStudio.responseContract || "agent.standard_v1";
     const entry = options.response;
     const profile = entry?.implementation;
@@ -287,13 +311,9 @@ export function channelInference(options: {
         content: profile.instructions
       });
     }
-    if (input.coreSystemPrompt || input.personaName) {
-      const identityText = [input.personaName, input.coreSystemPrompt].filter(Boolean).join("\n");
-      if (identityText && (input.coreSystemPrompt || !parsed)) {
-        if (input.coreSystemPrompt) {
-          inputs.push({ source: "studio.identity", role: "developer_frame", content: identityText });
-        }
-      }
+    if (input.coreSystemPrompt) {
+      inputs.push({ source: "studio.identity", role: "developer_frame",
+        content: [input.personaName, input.coreSystemPrompt].filter(Boolean).join("\n") });
     }
     for (const part of input.promptSources ?? []) {
       if (part.id.startsWith("studio/") && part.text && (part.disposition === "included" || part.disposition === "已裁剪")) {
@@ -315,7 +335,10 @@ export function channelInference(options: {
     }
 
     // 3. untrusted_observation & 4. user
-    if (parsed) {
+    if (options.scheduledOrigin) {
+      inputs.push({ id: "scheduled_input", source: "runtime.schedule", role: "untrusted_observation", taint: options.scheduledOrigin.taint,
+        content: input.userText, provenanceRefs: { eventIds: [options.scheduledOrigin.sourceEventId] } });
+    } else if (parsed) {
       inputs.push({ id: "observation", source: "channel", role: "user", content: parsed.observation });
     } else {
       for (const id of ["slot.tier1_working_turn", "slot.tier1_memory_projection"]) {
@@ -349,9 +372,12 @@ export function channelInference(options: {
     );
     const adapter: AgentModelAdapter = {
       capabilities: { tools: true, structuredOutput: true },
+      measureInput: textAdapter.measureInput,
       async *model(request) {
         try {
-          if (!parsed || request.tools.length || request.rounds.length) {
+          const projectedFragments = request.manifest.fragments.filter(fragment => fragment.messageIndex !== undefined).length;
+          if (!parsed || options.scheduledOrigin || request.messages.length > projectedFragments || request.tools.length ||
+              request.rounds.length || request.prompt.observations.length) {
             yield* textAdapter.model(request);
             return;
           }
@@ -361,6 +387,7 @@ export function channelInference(options: {
             observation: request.prompt.users.join("\n"),
             trace: { stepId: request.manifest.stepId, fragments: parsed.fragments, outputContract: contract },
             outputSchema: request.output?.schema,
+            wrapFetch: request.wrapFetch,
             dynamicLlmConfig: options.trace
               ? { ...input.dynamicLlmConfig, traceLease: options.trace }
               : input.dynamicLlmConfig,
@@ -378,6 +405,8 @@ export function channelInference(options: {
           model = result.model_used;
           usage = result.usage;
           yield { kind: "delta", text: JSON.stringify(result.value) };
+          yield { kind: "finish", usage: upstreamTokenUsage(result.usage) };
+          return;
         } catch (error) {
           if (!options.sandboxFallback || !(error instanceof ProviderNotConfiguredError)) throw error;
           provider = model = "deterministic-sandbox";
@@ -400,10 +429,68 @@ export function channelInference(options: {
       }
     };
 
-    const policyGate = new CapabilityPolicyGate();
+    const policyGate = new CapabilityPolicyGate(options.host);
     const lease = entry && options.host.leaseFacet(entry);
+    const turnSignal = lease ? AbortSignal.any([signal, lease.signal]) : signal;
+    const enableUserQuestions = options.enableUserQuestions === true &&
+      options.principalTrust === "owner_verified" && input.audienceScope === "only_owner";
+    const workspacePackage = "builtin.workspace-tools";
+    const allowedWorkspace = (name: string) => {
+      if (!ownerWorkspaceChannel || runtimeAgent.getToolRoutingMode() !== "direct_inline" ||
+          !/^workspace\.[a-z][a-z0-9_]*$/.test(name)) return false;
+      const mounted = options.host.getPackage(workspacePackage);
+      const value = mounted?.config.owner_webchat_tools;
+      if (mounted?.status !== "active" || typeof value !== "string" || value.length > 4096) return false;
+      if (name === "workspace.run_command" && mounted.config.enable_command_execution !== true) return false;
+      return value.split(/[,\n]/).some(item => item.trim() === name);
+    };
+    const readJobTools = new Set(["agent.list_jobs", "agent.read_job", "agent.wait_job"]);
+    const skillTools = new Set(["agent.list_skills", "agent.activate_skill", "agent.read_skill_resource"]);
+    const scheduleTools = new Set(["agent.schedule_create", "agent.schedule_list", "agent.schedule_update", "agent.schedule_delete"]);
+    const subagentTools = new Set(["agent.delegate_subagent", "agent.spawn_background_subagent", "agent.check_subagents",
+      "agent.send_subagent_message", "agent.cancel_subagent", "agent.update_plan"]);
+    const allowsTool: AgentBindings["allowsTool"] = (id, name, meta) => {
+      const risk = meta.capabilityRisk ?? "high_side_effect_privileged";
+      const workspace = id === workspacePackage && allowedWorkspace(name);
+      const schedules = id === "runtime.intrinsic" && scheduleTools.has(name) && enableUserQuestions && !input.socialMaskActive;
+      const subagents = id === "runtime.intrinsic" && subagentTools.has(name) && ownerWorkspaceChannel &&
+        runtimeAgent.getToolRoutingMode() === "direct_inline" &&
+        (options.currentStudio?.() ?? options.studio).agentStudio.allowOwnerWebchatSubagents === true;
+      if (id === "runtime.intrinsic" && subagentTools.has(name) && !subagents) return false;
+      const readOnly = risk === "read_only_safe" && (
+        (options.currentStudio?.() ?? options.studio).agentStudio.readOnlyTools.some(tool => tool.packageId === id && tool.name === name) ||
+        (id === "runtime.intrinsic" && ((enableUserQuestions && name === "agent.ask_user") ||
+          (ownerWorkspaceChannel && (skillTools.has(name) || (name === "agent.present_deliverable" && allowedWorkspace("workspace.read_file")))) ||
+          (readJobTools.has(name) && allowedWorkspace("workspace.run_command"))))
+      );
+      if (!workspace && !readOnly && !schedules && !subagents) return false;
+      const decision = policyGate.evaluate(options.principalTrust ?? "stranger", input.audienceScope, risk, meta.activeTurnTaint, name);
+      return decision === "ALLOW" || decision === "ALLOW_REDACTED" || (workspace && decision === "REQUIRE_OWNER_CONFIRM");
+    };
+    const checkToolApproval: AgentBindings["checkToolApproval"] = (id, call, meta) => {
+      if (!allowsTool(id, call.name, meta)) return { decision: "deny" };
+      return id === workspacePackage && meta.capabilityRisk !== "read_only_safe"
+        ? { decision: "suspend_for_approval", reason: "Owner workspace action approval required" }
+        : { decision: "allow" };
+    };
+    const turnProfile = profile && entry
+      ? {
+          id: contract, version: profile.version, schema: profile.schema,
+          parse(text: string) {
+            const raw = options.host.invokeFacet(entry, (facet) => ({ value: facet.parse(text) }));
+            if (!raw) throw new Error("Response contract unavailable while decoding " + contract);
+            return raw.value;
+          }
+        }
+      : { id: contract, version: "1", parse: (text: string) => text };
     try {
-      const scopedResult = await runtimeAgent.runScopedTurn({
+      const scopedResult = options.resume
+        ? await runtimeAgent.resumeSuspendedTurn(options.resume.checkpointId, options.resume.decision, turnSignal, {
+          adapter: options.modelPackageId ? undefined : adapter,
+          profile: turnProfile, allowsTool, checkToolApproval, suppressExpression: true,
+          resolveModelInstance: id => id === options.modelInstanceId ? adapter : undefined
+        })
+        : await runtimeAgent.runScopedTurn({
         runId: input.stepId,
         eventId: input.stepId,
         channelId: options.channelId ?? "channel.default",
@@ -411,12 +498,19 @@ export function channelInference(options: {
         principalId: options.principalId,
         principalTrust: options.principalTrust,
         audienceScope: input.audienceScope,
-        taintLevel: input.audienceScope === "only_owner" ? "trusted_owner" : "untrusted_external",
+        taintLevel: options.scheduledOrigin?.taint ?? (input.audienceScope === "only_owner" ? "trusted_owner" : "untrusted_external"),
         userText: input.userText,
         inputs,
-        modelId: model,
+        history: input.history,
+        historyCanSend: input.historyCanSend,
+        modelId: model || undefined,
+        modelInstanceId: options.modelInstanceId,
+        enableUserQuestions,
+        suppressSuspendedExpression: true,
+        channelRun: enableUserQuestions || ownerWorkspaceChannel,
         maxSteps: options.studio.agentStudio.maxInteractiveSteps,
-        signal: lease ? AbortSignal.any([signal, lease.signal]) : signal,
+        maxRunTokens: options.studio.agentStudio.maxRunTokens,
+        signal: turnSignal,
         projections: input.promptSources?.map((part) => ({
           id: part.id,
           source: part.source,
@@ -428,34 +522,10 @@ export function channelInference(options: {
         })),
         modelPackageId: options.modelPackageId,
         manualPackageIds: options.studio.agentStudio.manualPackageIds,
-        allowsTool: (id, name, meta) => {
-          if (meta.capabilityRisk && meta.capabilityRisk !== "read_only_safe") return false;
-          const explicitlyAllowed = (options.currentStudio?.() ?? options.studio).agentStudio.readOnlyTools.some(
-            (tool) => tool.packageId === id && tool.name === name
-          );
-          if (!explicitlyAllowed) return false;
-          const decision = policyGate.evaluate(
-            "owner_verified",
-            input.audienceScope,
-            "read_only_safe",
-            meta.activeTurnTaint
-          );
-          return decision === "ALLOW" || decision === "ALLOW_REDACTED";
-        },
+        allowsTool,
+        ...(ownerWorkspaceChannel ? { checkToolApproval } : {}),
         adapter: options.modelPackageId ? undefined : adapter,
-        profile:
-          profile && entry
-            ? {
-                id: contract,
-                version: profile.version,
-                schema: profile.schema,
-                parse(text) {
-                  const raw = options.host.invokeFacet(entry, (facet) => ({ value: facet.parse(text) }));
-                  if (!raw) throw new Error("Response contract unavailable while decoding " + contract);
-                  return raw.value;
-                }
-              }
-            : { id: contract, version: "1", parse: (text) => text },
+        profile: turnProfile,
         wrapFetch: options.trace && ((request, name, send) => tracePreparedRequest(options.trace!, request, name, send)),
         onStep(manifest) {
           recordPreparedModelStep(options.trace, manifest, model, provider);
@@ -463,13 +533,17 @@ export function channelInference(options: {
         previewOnly: Boolean(options.preview)
       });
 
-      if (options.preview && scopedResult.preview) {
+      if (options.preview && "preview" in scopedResult && scopedResult.preview) {
         throw new ChannelRequestPreview(scopedResult.preview);
       }
 
       const result = scopedResult.action!;
+      if (result.suspendedCheckpoint) throw new ChannelTurnSuspended(result.suspendedCheckpoint);
+      const evidence = { turnUsage:result.usage, usageCoverage:result.usageCoverage, deliverables:result.deliverables };
+      if (result.stopReason === "budget_exceeded") return { surface_utterance: "本轮已达到 Token 预算，后续工具调用已停止。",
+        provider_used:provider, model_used:model, usage, budgetExceeded:true,...evidence };
       if (result.stopReason !== "finished") throw new Error("Dialogue exceeded its step limit");
-      if (!entry) return { surface_utterance: visibleDialogueText(result.output), provider_used: provider, model_used: model, usage };
+      if (!entry) return { surface_utterance: visibleDialogueText(result.output), provider_used: provider, model_used: model, usage, ...evidence };
       const reply = options.host.invokeFacet(entry, (facet) => facet.toOutput(result.output));
       if (typeof reply?.surface_utterance !== "string") {
         throw new Error("Response contract produced no deliverable text");
@@ -478,7 +552,7 @@ export function channelInference(options: {
         ...reply,
         provider_used: provider,
         model_used: model,
-        usage,
+        usage, ...evidence,
         projectStateImpulses: (registered) =>
           options.host.allowsProposeDomain(entry.packageId, "D2_CONTINUOUS_STATES")
             ? options.host.invokeFacet(entry, (facet) => facet.stateImpulses?.(result.output, registered)) ?? {}

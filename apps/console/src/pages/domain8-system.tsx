@@ -4,6 +4,7 @@ import {
   WorkspaceTableCell, WorkspaceTableHead, WorkspaceTableRow
 } from "./workspace-layout.js";
 import { useState, type ReactElement } from "react";
+import { serializeCharacterCard, type CharacterCardV3 } from "@ai0/sdk/character-card";
 
 import { useConsole } from "../context/ConsoleContext.js";
 import {
@@ -20,8 +21,18 @@ import {
   useAdminResource, useWorkspaceDraft, useWorkspaceSave,
   WorkspaceConfirm, WorkspaceHeader, WorkspaceReadState, WorkspaceSaveButton
 } from "./workspace.js";
+import { characterCardDraft, characterSourcePayload, CharacterSourcePicker, type CharacterCardSource } from "./character-card-editor.js";
 
 type RollbackMode = "meta_reconciled" | "dream_bridge" | "silent_hard";
+
+function downloadJson(filename: string, content: string) {
+  const url = URL.createObjectURL(new Blob([content], { type: "application/json;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export interface Domain8SystemPageProps {
   pathname: string;
@@ -71,8 +82,8 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
     sha256: string;
     excludedKeys: string[];
   } | null>(null);
-  const [newSoulName, setNewSoulName] = useState("");
-  const [newSoulRole, setNewSoulRole] = useState("digital_employee");
+  const [newInstanceSlug, setNewInstanceSlug] = useState("");
+  const [character, setCharacter] = useState<CharacterCardSource>(() => ({ kind: "blank", draft: characterCardDraft() }));
 
   if (route?.id === "system.compliance") {
     return (
@@ -238,7 +249,7 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
       }>("/api/studio/publish-pack", {
         packageType,
         includePromptBricks: incBricks,
-        includeLorebooks: incLore,
+        includeReferenceBooks: incLore,
         includeSkillsAndFlows: incSkills
       });
       setPublishReport({
@@ -246,15 +257,7 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
         sha256: res.sha256,
         excludedKeys: res.excluded_keys
       });
-      const blob = new Blob([JSON.stringify(res.scrubbed_payload, null, 2)], {
-        type: "application/json;charset=utf-8"
-      });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = res.filename;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadJson(res.filename, JSON.stringify(res.scrubbed_payload, null, 2));
       ctx.showToast(`已导出脱敏资产包：${res.filename}`);
     } catch (err) {
       ctx.showToast(`导出失败：${err instanceof Error ? err.message : String(err)}`);
@@ -263,25 +266,38 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
     }
   };
 
+  const characterPayload = characterSourcePayload(character);
   const handleCreateSoul = async () => {
     if (!ctx || !canWrite || operating) return;
-    const trimmed = newSoulName.trim();
-    if (!trimmed) {
-      ctx.showToast("请输入新实例名称");
-      return;
-    }
+    const slug = newInstanceSlug.trim();
+    if (!slug || !characterPayload) return;
     setOperating(true);
     try {
       const res = await ctx.postStudio<{ id: string }>("/api/studio/instances", {
-        slug: trimmed,
-        displayName: trimmed,
-        primaryRole: newSoulRole
+        slug,
+        ...characterPayload
       });
-      setNewSoulName("");
+      setNewInstanceSlug("");
+      if (character.kind !== "library") setCharacter({ kind: "blank", draft: characterCardDraft() });
       await ctx.refreshSnapshot();
       ctx.showToast(`已创建独立存档实例：${res.id}`);
     } catch (err) {
       ctx.showToast(`创建失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setOperating(false);
+    }
+  };
+
+  const exportCurrentCharacter = async (instanceId: string) => {
+    if (!ctx || !canWrite || operating) return;
+    setOperating(true);
+    try {
+      const { card } = await ctx.getAdmin<{ card: CharacterCardV3 }>(
+        "instances/" + encodeURIComponent(instanceId) + "/export-card?view=current", undefined, "live"
+      );
+      downloadJson(instanceId.replace(/\.agent$/u, "") + ".ccv3.json", serializeCharacterCard(card, { format: "json" }));
+    } catch (error) {
+      ctx.showToast(`角色卡导出失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
       setOperating(false);
     }
@@ -328,13 +344,13 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
                 id="pub-inc-bricks"
                 checked={incBricks}
                 onChange={setIncBricks}
-                label="核心性格 DNA、关系契约、9 块上下文黑板模板与声线样本"
+                label="上下文提示块"
               />
               <JellySwitch
                 id="pub-inc-lore"
                 checked={incLore}
                 onChange={setIncLore}
-                label="24h 作息节律曲线、情绪参数与动态世界书 (Lorebook)"
+                label="角色卡和实例的世界书"
               />
               <JellySwitch
                 id="pub-inc-skills"
@@ -396,55 +412,39 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
             </WorkspaceRow>
             <div className="ai0-workspace-stack">
               {instances.map((item) => (
-                <WorkspaceRow key={item.id} className="ai0-workspace-instance" data-active={item.active}>
+                <WorkspaceRow key={item.id} className="ai0-workspace-instance" data-active={item.active} data-character-instance={item.id}>
                   <div>
-                    <strong>{item.name}</strong> · <WorkspaceStatus data-tone="info">{item.role}</WorkspaceStatus>
+                    <strong>{item.name}</strong>
                     <div className="ai0-workspace-mono">{item.path}</div>
                   </div>
-                  <WorkspaceStatus data-tone={item.active ? "live" : "info"}>{item.active ? "运行中" : "已就绪"}</WorkspaceStatus>
+                  <div className="ai0-workspace-actions">
+                    <WorkspaceStatus data-tone={item.active ? "live" : "info"}>{item.active ? "运行中" : "已就绪"}</WorkspaceStatus>
+                    <RippleButton variant="secondary" size="sm" disabled={!canWrite || operating}
+                      onClick={() => void exportCurrentCharacter(item.id)}>导出当前角色卡</RippleButton>
+                  </div>
                 </WorkspaceRow>
               ))}
             </div>
-            <WorkspaceGrid columns={3} className="ai0-workspace-divided">
+            <div className="ai0-character-editor ai0-workspace-divided">
               <WorkspaceField>
-                <label htmlFor="new-soul-name">实例名称</label>
+                <label htmlFor="new-instance-slug">实例目录名</label>
                 <CompactInput
-                  id="new-soul-name"
+                  id="new-instance-slug"
                   type="text"
-                  placeholder="例如：Atlas"
-                  value={newSoulName}
-                  onInput={setNewSoulName}
+                  placeholder="例如：atlas"
+                  value={newInstanceSlug}
+                  disabled={!canWrite || operating}
+                  onInput={setNewInstanceSlug}
                 />
               </WorkspaceField>
-              <WorkspaceField>
-                <span id="new-soul-role-label">默认关系契约</span>
-                <CompactSelect
-                  id="new-soul-role"
-                  labelId="new-soul-role-label"
-                  value={newSoulRole}
-                  onChange={setNewSoulRole}
-                  options={[
-                    { value: "assistant", label: "通用助手" },
-                    { value: "digital_employee", label: "专业助理" },
-                    { value: "romantic_partner", label: "亲密伴侣" },
-                    { value: "study_classmate", label: "学习同伴" },
-                    { value: "best_friend", label: "日常挚友" },
-                    { value: "vtuber_partner", label: "互动搭档" }
-                  ]}
-                />
-              </WorkspaceField>
-              <WorkspaceField className="ai0-workspace-align-end">
-                <RippleButton
-                  variant="primary"
-                  data-create-new-soul="true"
-                  disabled={!canWrite || operating || !newSoulName.trim()}
-                  onClick={() => void handleCreateSoul()}
-                >
-                  {renderConsoleIcon("plus", 14)}
-                  <span>新建实例</span>
+              <CharacterSourcePicker source={character} onChange={setCharacter} cards={snap?.hostCards} disabled={!canWrite || operating} />
+              <div className="ai0-workspace-actions">
+                <RippleButton variant="primary" data-create-new-soul="true"
+                  disabled={!canWrite || operating || !newInstanceSlug.trim() || !characterPayload} onClick={() => void handleCreateSoul()}>
+                  {renderConsoleIcon("plus", 14)}新建实例
                 </RippleButton>
-              </WorkspaceField>
-            </WorkspaceGrid>
+              </div>
+            </div>
           </WorkspaceSection>
 
           <WorkspaceSection>

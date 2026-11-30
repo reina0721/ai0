@@ -11,6 +11,13 @@ describe("builtin.utility-tools zero-side-effect reasoning helpers", () => {
     expect(() => evaluateSafeMathExpression("process.exit(1)")).toThrow();
   });
 
+  it("summarizes table gaps and log severity deterministically", () => {
+    const tool=createUtilityToolDefinitions().find(t=>t.name==="util.summarize_data")!;
+    const call=(input:unknown)=>tool.execute({kind:"tool",id:"stats",name:tool.name,input},new AbortController().signal);
+    expect(call({format:"table",rows:[{x:9},{x:null},{x:-2}]})).toMatchObject({value:{rowCount:3,columns:[{name:"x",min:-2,max:9,numeric:2,missing:1}]}});
+    expect(call({format:"log",text:"[INFO] ok\n[WARNING] delayed\n[WARN] retry\n"})).toMatchObject({value:{lineCount:3,levels:{INFO:1,WARN:2}}});
+  });
+
   it("executes util.datetime, util.calculate, and util.json_query deterministically", () => {
     const byName = new Map(createUtilityToolDefinitions().map((t) => [t.name, t]));
     const signal = new AbortController().signal;

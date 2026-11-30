@@ -1,25 +1,28 @@
 import { createHash } from "node:crypto";
-import { z } from "zod";
-import { decodeExtensionAsset, type ExtensionCoreHost } from "@ai0/sdk";
+import { decodeExtensionAsset, extensionAssetCodecFacet, type ExtensionCoreHost } from "@ai0/sdk";
+import {
+  distillSillyTavernCard,
+  fromDistilledSillyTavernCardV1,
+  toDistilledSillyTavernCardV1,
+  type CharacterCardInput
+} from "@ai0/sdk/character-card";
 
-const distilledCardSchema = z.object({
-  identity_dna: z.object({ name: z.string(), description: z.string(), personality: z.string() }),
-  voice_exemplars: z.array(z.object({ text: z.string(), scene_tags: z.array(z.string()) })),
-  lore_entries: z.array(z.record(z.unknown())),
-  stripped_jailbreak_lines: z.array(z.string()),
-  stripped_pua_lines: z.array(z.string()),
-  clean: z.record(z.unknown())
-});
-
-export type DistilledSillyTavernCard = z.infer<typeof distilledCardSchema>;
+const DEFAULT_CARD_FORMAT = "sillytavern.card";
+const DISTILLED_CARD_TARGET = "ai0.distilled-card.v1";
 
 export async function decodeProfileCard(
   host: ExtensionCoreHost,
   raw: unknown,
-  format = "sillytavern.card",
+  format = DEFAULT_CARD_FORMAT,
   provider?: string
-): Promise<DistilledSillyTavernCard> {
-  return distilledCardSchema.parse(await decodeExtensionAsset(host, format, "ai0.distilled-card.v1", raw, provider));
+) {
+  const usePackageCodec = provider === undefined && format === DEFAULT_CARD_FORMAT &&
+    !host.listFacets(extensionAssetCodecFacet).some(({ implementation }) =>
+      implementation.format === format && implementation.target === DISTILLED_CARD_TARGET);
+  const result = usePackageCodec
+    ? distillSillyTavernCard(raw as CharacterCardInput)
+    : fromDistilledSillyTavernCardV1(await decodeExtensionAsset(host, format, DISTILLED_CARD_TARGET, raw, provider));
+  return { ...result, distilled: toDistilledSillyTavernCardV1(result) };
 }
 
 export async function decodeLorebookSimulation(

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { createDefaultDaemonRuntime, createUnifiedDaemonHttpServer, createUnifiedDaemonHttpApp } from "./index.js";
 import { CharacterCardV3Schema, type AgentModelAdapter } from "@ai0/protocol";
+import { AgentBlueprintV1Schema, projectCharacterIdentity, type CharacterCardV3 } from "@ai0/sdk/character-card";
 import {
   getConsoleStudioConfigPath,
   getHostInfrastructureFilePath,
@@ -255,7 +256,13 @@ it("uses mounted author codecs and state guards in Studio and the live profile",
   expect(await preview.json()).toMatchObject({ identity_dna: { name: "Atlas" } });
   const applied = await f.request("/api/studio/distill-apply", "POST", { ...source, apply: true });
   expect(applied.status).toBe(200);
-  expect(await applied.json()).toMatchObject({ applied: true, studioConfig: { agentStudio: { displayName: "Atlas" } } });
+  expect(await applied.json()).toMatchObject({
+    applied: true,
+    card: { data: { name: "Atlas", description: "Imported" } },
+    identity: { displayName: "Atlas", coreSystemPrompt: "Imported" },
+    studioConfig: { agentStudio: { displayName: "Atlas", currentCharacterCard: { data: { name: "Atlas" } } } }
+  });
+  expect((await f.request("/api/studio/distill-apply", "POST", { ...source, provider: "missing.provider" })).status).toBe(404);
   const coordinator = f.runtime.coordinator;
   const proposal = {
     proposal_id: "set-focus",
@@ -267,6 +274,131 @@ it("uses mounted author codecs and state guards in Studio and the live profile",
   host.setPackageEnabled(pkg, false);
   expect(coordinator.submitProposal(proposal).accepted).toBe(true);
   expect(coordinator.getSnapshot().D1_WORKING_TURN.active_focus_channel_id).toBe("calendar");
+});
+
+it("favors an installed codec for the default asset format and requires an explicit selection for ties", async () => {
+  const f = fixture();
+  function install(packageId: string, name: string) {
+    f.runtime.extensionHost.mountPackage(defineExtensionPackage({
+      manifest: {
+        extension_id: packageId, version: "1", author: "fixture", display_name: name,
+        carrier_kind: "native_code_plugin", facets: [extensionAssetCodecFacet.id],
+        permissions: {
+          read_blackboard_domains: [], propose_mutation_domains: [],
+          max_audience_scope: "only_owner", network_access: false
+        }
+      },
+      activate(scope) {
+        scope.contributeFacet(extensionAssetCodecFacet, {
+          format: "sillytavern.card", target: "ai0.distilled-card.v1",
+          decode: () => ({
+            identity_dna: { name, description: "", personality: "" },
+            voice_exemplars: [], lore_entries: [], stripped_jailbreak_lines: [], stripped_pua_lines: [], clean: {}
+          })
+        });
+      }
+    }));
+  }
+  install("fixture.first-card-decoder", "Altair");
+  const endpoint = "/api/studio/distill-apply";
+  const source = { card: { name: "Standard" } };
+  const implicit = await f.request(endpoint, "POST", source);
+  expect(implicit.status).toBe(200);
+  expect(await implicit.json()).toMatchObject({ identity: { displayName: "Altair" } });
+
+  install("fixture.second-card-decoder", "Vega");
+  const collision = await f.request(endpoint, "POST", source);
+  expect(collision.status).toBe(409);
+  expect(await collision.json()).toMatchObject({ error: "AMBIGUOUS_ASSET_CODEC" });
+  const explicit = await f.request(endpoint, "POST", { ...source, provider: "fixture.second-card-decoder" });
+  expect(explicit.status).toBe(200);
+  expect(await explicit.json()).toMatchObject({ identity: { displayName: "Vega" } });
+});
+
+it("uses one card identity across Studio distillation, saved-card creation and blueprint release", async () => {
+  const f = fixture();
+  const initial = readConsoleStudioConfig(f.instanceDir).agentStudio.displayName;
+  const source = CharacterCardV3Schema.parse({
+    spec: "chara_card_v3",
+    spec_version: "3.0",
+    vendor_envelope: { format: "test" },
+    data: {
+      name: "Aster",
+      description: "Evaluates signal quality",
+      system_prompt: "Separate observation from inference",
+      personality: "Curious and precise",
+      scenario: "Orbital observatory",
+      post_history_instructions: "Note uncertainty",
+      mes_example: "[observatory] The signal is intermittent.",
+      character_book: { entries: [{ name: "Telescope", keys: ["Telescope"], content: "The primary mirror is in calibration." }] },
+      extensions: { "author.presentation": { pace: 1.1, api_key: "exclude-from-release" },
+        "ai0.studio.v1": { futureMetadata: "preserve this field", reference_books: ["obsolete release section"] } }
+    }
+  });
+  const identity = {
+    displayName: "Aster",
+    coreSystemPrompt: [
+      "Separate observation from inference", "Evaluates signal quality", "Curious and precise", "Orbital observatory"
+    ].join("\n\n")
+  };
+  const receipt = await f.request("/api/studio/distill-apply", "POST", { card: JSON.stringify(source) });
+  expect(receipt.status).toBe(200);
+  expect(await receipt.json()).toMatchObject({ applied: false, card: source, identity });
+  expect(readConsoleStudioConfig(f.instanceDir).agentStudio.displayName).toBe(initial);
+  expect((await f.request("/api/studio/distill-apply", "POST", { card: source, apply: true }, "guest")).status).toBe(401);
+  const applied = await f.request("/api/studio/distill-apply", "POST", { card: source, apply: true });
+  expect(applied.status).toBe(200);
+  expect(await applied.json()).toMatchObject({ applied: true, card: source, identity });
+
+  const cards = await f.request("/api/admin/v1/cards", "POST", { card: source, cardId: "aster-card" });
+  expect(cards.status).toBe(201);
+  const created = await f.request("/api/studio/instances", "POST", { cardId: "aster-card", slug: "aster-library" });
+  expect(created.status).toBe(200);
+  expect(f.runtime.instanceDir).toBe(f.instanceDir);
+  const { id, path } = await created.json() as { id: string; path: string };
+  expect(readConsoleStudioConfig(path).agentStudio).toMatchObject({
+    ...identity,
+    currentCharacterCard: source,
+    referenceBooks: [{ keys: ["Telescope"], content: "The primary mirror is in calibration." }]
+  });
+  const current = await f.request("/api/admin/v1/instances/" + id + "/export-card?view=current");
+  expect(current.status).toBe(200);
+  expect(await current.json()).toMatchObject({ card: source });
+  const inlined = await f.request("/api/studio/instances", "POST", { card: JSON.stringify(source), slug: "aster-inline" });
+  expect(inlined.status).toBe(200);
+  expect(readConsoleStudioConfig((await inlined.json()).path).agentStudio).toMatchObject({
+    ...identity, currentCharacterCard: source
+  });
+
+  const released = await f.request("/api/studio/publish-pack", "POST", {
+    packageType: "blueprint-template", includeReferenceBooks: false
+  });
+  expect(released.status).toBe(200);
+  const { scrubbed_payload: payload } = await released.json();
+  expect(AgentBlueprintV1Schema.parse(payload)).toMatchObject({
+    display_name: "Aster",
+    description: "Evaluates signal quality"
+  });
+  expect(JSON.stringify(payload)).not.toContain("exclude-from-release");
+  expect(payload.extensions["ai0.studio.v1"].futureMetadata).toBe("preserve this field");
+  expect(payload.extensions["ai0.studio.v1"]).not.toHaveProperty("reference_books");
+  const savedBlueprint = await f.request("/api/admin/v1/blueprints", "POST", { blueprint: payload });
+  expect(savedBlueprint.status).toBe(201);
+  const { blueprintId } = await savedBlueprint.json();
+  const restored = await f.request("/api/admin/v1/instances/instantiate", "POST", { blueprintId, slug: "aster-restored" });
+  expect(restored.status).toBe(201);
+  const { currentCharacterCard } = readConsoleStudioConfig(f.runtime.instanceDir).agentStudio;
+  expect(projectCharacterIdentity(currentCharacterCard as CharacterCardV3)).toEqual(identity);
+  expect(currentCharacterCard?.data.post_history_instructions).toBe("Note uncertainty");
+  expect(currentCharacterCard?.data.character_book).toBeUndefined();
+
+  const blank = await f.request("/api/studio/instances", "POST", {
+    displayName: "Blank", primaryRole: "digital_employee"
+  });
+  expect(blank.status).toBe(200);
+  expect(readConsoleStudioConfig((await blank.json()).path).agentStudio).toMatchObject({
+    displayName: "Blank", coreSystemPrompt: ""
+  });
 });
 
 it("attributes structured policy reports to the registered contributor and records them once", async () => {

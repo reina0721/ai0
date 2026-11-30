@@ -1,15 +1,19 @@
 import {
   ExecutionIdempotencyLedger,
   runAgentTurn,
+  type AgentBindings,
+  type AgentOptions,
   type AgentHostTool,
   type AgentRunResult,
   type ApprovedActionTurn
 } from "@ai0/agent-core";
 import { sortFacetsByPriority, type ExtensionHostView } from "@ai0/extension-core";
+import { TaintLevelSchema } from "@ai0/protocol";
 import type {
   AgentModelAdapter,
   AgentOutputProfile,
   AgentPromptInput,
+  AgentReplayTurn,
   AgentRound,
   AudienceScope,
   CapabilityRisk,
@@ -89,6 +93,7 @@ export interface AgencyTaskRecord {
   principal: PrincipalTrust;
   audience_scope: AudienceScope;
   capability_risk: CapabilityRisk;
+  taint_level?: TaintLevel;
   lifecycle: AgencyLifecycleStep;
   cursor: number;
   status:
@@ -107,6 +112,10 @@ export interface AgencyTaskRecord {
 export interface ToolLoopTaskExecutionOptions {
   readonly taskId: string;
   readonly inputs: readonly AgentPromptInput[];
+  readonly history?: readonly AgentReplayTurn[];
+  readonly historyCanSend?: () => boolean;
+  readonly harness?: Pick<AgentBindings, "toolScope" | "artifactStore" | "contextRole" | "startJob">;
+  readonly takeStepInputs?: AgentOptions["takeStepInputs"];
   readonly adapter?: AgentModelAdapter;
   readonly model?: AgentModelAdapter["model"];
   readonly modelPackageId?: string;
@@ -163,6 +172,7 @@ export class AgencyTaskWorker {
         principal: (active.principal as PrincipalTrust | undefined) ?? "owner_verified",
         audience_scope: active.audience_scope ?? "only_owner",
         capability_risk: (active.capability_risk as CapabilityRisk | undefined) ?? "low_read_and_scoped_write",
+        taint_level: active.taint_level,
         lifecycle:
           active.status === "completed"
             ? "Step8_EpisodicCrystallization"
@@ -239,12 +249,21 @@ export class AgencyTaskWorker {
       throw new Error(`Task ${options.taskId} is not runnable (status=${task.status})`);
     }
     if (this.taskControllers.has(task.task_id)) throw new Error(`Task ${task.task_id} is already running`);
+    const toolScope = options.harness?.toolScope;
+    const startJob = options.harness?.startJob;
+    if (toolScope && (toolScope.principalTrust !== task.principal || toolScope.audience !== task.audience_scope)) {
+      throw new Error("Task harness scope does not match the task authority");
+    }
     const maxSteps = options.maxSteps ?? 8;
     const controller = new AbortController();
     this.taskControllers.set(task.task_id, controller);
     const combinedSignal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
-    const initialTaint: TaintLevel =
-      options.initialTaint ?? (task.principal === "owner_verified" ? "trusted_owner" : "untrusted_external");
+    const updateTaint = (level?: TaintLevel) => {
+      const current = task.taint_level ?? (task.principal === "owner_verified" ? "trusted_owner" : "untrusted_external");
+      task.taint_level = level && TaintLevelSchema.options.indexOf(level) > TaintLevelSchema.options.indexOf(current) ? level : current;
+      return task.taint_level;
+    };
+    const initialTaint = updateTaint(options.initialTaint);
     const activeLedger = options.idempotencyLedger ?? this.idempotencyLedger;
     const scopeId = options.idempotencyScopeId ?? `w2_task:${task.task_id}`;
     const goalRequiresVerification =
@@ -253,6 +272,9 @@ export class AgencyTaskWorker {
     try {
       const report = await runAgentTurn({
         inputs: options.inputs,
+        history: options.history,
+        historyCanSend: options.historyCanSend,
+        takeStepInputs: options.takeStepInputs,
         signal: combinedSignal,
         maxSteps,
         adapter: options.adapter,
@@ -263,7 +285,12 @@ export class AgencyTaskWorker {
         goalRequiresVerification,
         bindings: {
           host,
+          ...options.harness,
+          startJob: startJob && ((owner, spec, lifetime, release) => startJob(
+            owner, spec, lifetime ? AbortSignal.any([combinedSignal, lifetime]) : combinedSignal, release
+          )),
           hostTools: options.hostTools,
+          sourceEventId: task.source_event_id,
           modelPackageId: options.modelPackageId,
           manualPackageIds: options.manualPackageIds,
           audience: task.audience_scope,
@@ -271,6 +298,7 @@ export class AgencyTaskWorker {
           idempotencyLedger: activeLedger,
           idempotencyScopeId: scopeId,
           allowsTool: (_packageId, name, meta) => {
+            updateTaint(meta.activeTurnTaint);
             this.syncTaskStatusFromCoordinator(task.task_id);
             if (this.tasks.get(task.task_id)?.status !== "running") return false;
             if (options.allowedTools && !options.allowedTools.includes(name)) return false;
@@ -302,6 +330,7 @@ export class AgencyTaskWorker {
         }
       });
 
+      updateTaint(report.replayTaint);
       task.executed_side_effects_count = activeLedger.listByScope(scopeId).length;
       const receipts = report.rounds.flatMap((round) => round.receipts);
       const verifiedToolCount = receipts.filter((receipt) => receipt.result.status === "verified").length;
@@ -471,6 +500,7 @@ export class AgencyTaskWorker {
       principal: params.principal,
       audience_scope: params.audience_scope,
       capability_risk: params.capability_risk,
+      taint_level: params.trigger_taint_level ?? (params.principal === "owner_verified" ? "trusted_owner" : "untrusted_external"),
       steps: [...params.steps],
       ...(params.based_on_memory_ids ? { based_on_memory_ids: [...params.based_on_memory_ids] } : {}),
       lifecycle,
@@ -591,7 +621,8 @@ export class AgencyTaskWorker {
           current_step_summary: summary.slice(0, 100),
           status: task.status,
           rev: this.clock.nowMs(),
-          taint_level,
+          taint_level: task.taint_level && TaintLevelSchema.options.indexOf(task.taint_level) > TaintLevelSchema.options.indexOf(taint_level)
+            ? task.taint_level : taint_level,
           source_event_id: task.source_event_id,
           principal: task.principal,
           audience_scope: task.audience_scope,

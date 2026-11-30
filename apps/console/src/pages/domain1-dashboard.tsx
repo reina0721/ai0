@@ -87,16 +87,6 @@ function ConversationHistory({ conversation }: { conversation: string }) {
   </details>;
 }
 
-const ROLE_LABELS: Record<string, string> = {
-  assistant: "通用助手",
-  collaborator: "工程协作",
-  romantic_partner: "亲密伴侣",
-  best_friend: "日常挚友",
-  digital_employee: "专业助理",
-  study_classmate: "学习同伴",
-  vtuber_partner: "互动搭档"
-};
-
 export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactElement {
   const ctx = useConsole();
   const route = resolveConsoleRoute(props.pathname);
@@ -105,10 +95,12 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
 
   const draft = useWorkspaceDraft({
     responseContract: studio?.agentStudio.responseContract ?? "agent.standard_v1",
+    allowOwnerWebchatSubagents: studio?.agentStudio.allowOwnerWebchatSubagents ?? false,
+    runBudget: studio?.agentStudio.maxRunTokens?.toString() ?? "",
     bricks: studio?.agentStudio.promptBricks ?? [],
     maxBudget: studio?.agentStudio.maxBlackboardTokens ?? snap?.maxBlackboardTokens ?? 2200
   });
-  const { bricks, maxBudget, responseContract } = draft.value;
+  const { bricks, maxBudget, responseContract, allowOwnerWebchatSubagents, runBudget } = draft.value;
   const [previewScope, setPreviewScope] = useState<"private" | "public">("private");
   const [preview, setPreview] = useState<PreviewPair>();
   const [sample, setSample] = useState("");
@@ -117,7 +109,11 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
   const [pending, setPending] = useState(false);
   const form = useWorkspaceSave(route?.id === "config.blackboard" ? route.id : undefined,
     draft.dirty, () => { draft.discard(); setPreview(undefined); },
-    async () => { await ctx?.postStudio("config", { agentStudio: { responseContract, maxBlackboardTokens: maxBudget, promptBricks: bricks } }); },
+    async () => {
+      const limit = runBudget.trim() ? Number(runBudget) : null;
+      if (limit !== null && (!Number.isSafeInteger(limit) || limit < 1)) throw new Error("话轮 Token 上限须为正整数");
+      await ctx?.postStudio("config", { agentStudio: { responseContract, maxBlackboardTokens: maxBudget, promptBricks: bricks, allowOwnerWebchatSubagents, maxRunTokens:limit } });
+    },
     "上下文黑板配置已保存", draft.accept);
   const canWrite = Boolean(ctx?.ownerToken && ctx.mode === "live");
 
@@ -203,6 +199,24 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
           <WorkspaceSplit>
             <WorkspaceSection>
               <h2>黑板模板</h2>
+              <WorkspaceItem>
+                <WorkspaceRow>
+                  <label htmlFor="agent-run-token-limit">话轮 Token 上限（含子智能体）</label>
+                  <input id="agent-run-token-limit" type="number" min={1} step={1} value={runBudget}
+                    disabled={!form.canWrite} placeholder="不限" onChange={event => {
+                      const value=event.currentTarget.value;
+                      draft.setValue(previous=>({...previous,runBudget:value}));
+                    }} />
+                </WorkspaceRow>
+              </WorkspaceItem>
+              <WorkspaceItem>
+                <WorkspaceRow>
+                  <label>允许 Owner 私聊 WebChat 委派子智能体</label>
+                  <JellySwitch checked={allowOwnerWebchatSubagents} disabled={!form.canWrite}
+                    ariaLabel="允许 Owner 私聊 WebChat 委派子智能体"
+                    onChange={enabled => draft.setValue(previous => ({ ...previous, allowOwnerWebchatSubagents: enabled }))} />
+                </WorkspaceRow>
+              </WorkspaceItem>
               <WorkspaceItem>
                 <TonalSlider
                   id="brick-max-tokens-slider"
@@ -482,8 +496,6 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
   }
 
   // Default: System Overview
-  const primaryRoleLabel = ROLE_LABELS[studio?.agentStudio.primaryRole ?? "assistant"] ?? "通用助手";
-  const workRoleLabel = ROLE_LABELS[studio?.agentStudio.workVenueRole ?? "digital_employee"] ?? "专业助理";
   const pendingGrowth = (studio?.evolution.growthProposals ?? []).filter((p) => p.status === "pending");
   const activeTasks = (studio?.agency.activeTasks ?? []).filter((t) => t.status !== "completed");
   const profiles = snap?.instanceProfiles;
@@ -537,8 +549,6 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
               <div>
                 <div className="ai0-workspace-actions">
                   <h2>{snap?.personaName ?? "等待连接实例"}</h2>
-                  {studio ? <WorkspaceStatus data-tone="accent">{primaryRoleLabel}</WorkspaceStatus> : null}
-                  {studio?.agentStudio.autoSwitchByVenue ? <small>工作场景：{workRoleLabel}</small> : null}
                 </div>
                 <small>本地存档 <code>{snap?.instanceId ?? "—"}</code>{snap?.pragmaStatus.journal_mode ? ` · SQLite ${snap.pragmaStatus.journal_mode.toUpperCase()}` : ""}</small>
               </div>

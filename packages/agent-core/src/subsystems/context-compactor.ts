@@ -131,9 +131,12 @@ export function offloadOversizedToolProjection(
 
   const headChars = options.headPreviewChars ?? 2_048;
   const tailChars = options.tailPreviewChars ?? 1_024;
-  const head = serialized.slice(0, headChars);
-  const tail = serialized.slice(Math.max(headChars, serialized.length - tailChars));
-  const omitted = Math.max(0, serialized.length - head.length - tail.length);
+  const points = Array.from(serialized);
+  const headEnd = Math.min(headChars, points.length);
+  const tailStart = Math.max(headEnd, points.length - tailChars);
+  const head = points.slice(0, headEnd).join("");
+  const tail = points.slice(tailStart).join("");
+  const omitted = tailStart - headEnd;
   const artifactId = `art_${randomUUID()}`;
   const previewText = `${head}\n... [${omitted} chars offloaded to ${artifactId}] ...\n${tail}`;
   const byteLength = Buffer.byteLength(serialized, "utf8");
@@ -178,6 +181,36 @@ export function measureRoundsChars(rounds: readonly AgentRound[]): number {
   return total;
 }
 
+/** Trim model-facing text at complete Unicode code points while preserving receipt pairing. */
+export function pruneToolResults(rounds: readonly AgentRound[], maxCodePoints: number) {
+  let count = 0;
+  let removedCodePoints = 0;
+  const trimmed = rounds.map(round => ({
+    ...round,
+    receipts: round.receipts.map(receipt => {
+      const { result } = receipt;
+      const value = result.status === "failed" ? result.error : result.value;
+      const serialized = typeof value === "string" ? value : JSON.stringify(value);
+      if (!serialized || serialized.length <= maxCodePoints) return receipt;
+      const points = Array.from(serialized);
+      if (points.length <= maxCodePoints) return receipt;
+      const head = Math.floor(maxCodePoints / 2);
+      const tail = maxCodePoints - head;
+      const removed = points.length - maxCodePoints;
+      const preview = points.slice(0, head).join("") +
+        `\n[... ${removed} code points pruned ...]\n` + points.slice(points.length - tail).join("");
+      if (preview.length >= serialized.length) return receipt;
+      count++;
+      removedCodePoints += removed;
+      return {
+        ...receipt,
+        result: result.status === "failed" ? { ...result, error: preview } : { ...result, value: preview }
+      };
+    })
+  }));
+  return { rounds: trimmed, count, removedCodePoints };
+}
+
 /**
  * Deterministic built-in fallback compactor when no external `agent.context_compactor@1` plugin is mounted:
  * Compresses older settled tool rounds into a structured audit checkpoint summary while preserving recent rounds intact.
@@ -185,9 +218,10 @@ export function measureRoundsChars(rounds: readonly AgentRound[]): number {
 export function deterministicCompactRounds(
   rounds: readonly AgentRound[],
   targetMaxChars: number,
-  keepRecentRounds = 2
+  keepRecentRounds = 2,
+  force = false
 ): AgentContextCompactionResult {
-  if (rounds.length <= keepRecentRounds || measureRoundsChars(rounds) <= targetMaxChars) {
+  if (rounds.length <= keepRecentRounds || (!force && measureRoundsChars(rounds) <= targetMaxChars)) {
     return { summaryText: "", retainedRounds: structuredClone([...rounds]), compactedRoundCount: 0 };
   }
 
@@ -201,15 +235,15 @@ export function deterministicCompactRounds(
     const toolNotes = r.receipts.map((rec) => {
       const outcome =
         rec.result.status === "failed"
-          ? `failed(${rec.result.error.slice(0, 80)})`
-          : `${rec.result.status}(${JSON.stringify(rec.result.value).slice(0, 120)})`;
+          ? `failed(${Array.from(rec.result.error).slice(0, 80).join("")})`
+          : `${rec.result.status}(${Array.from(JSON.stringify(rec.result.value) ?? "").slice(0, 120).join("")})`;
       return `${rec.call.name}->${outcome}`;
     });
-    const textNote = r.text ? ` text="${r.text.slice(0, 120)}"` : "";
+    const textNote = r.text ? ` text="${Array.from(r.text).slice(0, 120).join("")}"` : "";
     bulletLines.push(`- Round ${i}:${textNote} tools=[${toolNotes.join("; ")}]`);
   }
 
-  const summaryText = bulletLines.join("\n").slice(0, Math.max(512, Math.floor(targetMaxChars * 0.4)));
+  const summaryText = Array.from(bulletLines.join("\n")).slice(0, Math.max(64, Math.floor(targetMaxChars * 0.4))).join("");
   return {
     summaryText,
     retainedRounds: retained,
@@ -224,12 +258,14 @@ export async function runContextCompactionIfNeeded(options: {
   readonly host?: ExtensionHostView;
   readonly audience?: AudienceScope;
   readonly signal: AbortSignal;
+  readonly trigger?: "pressure" | "context_overflow";
+  readonly force?: boolean;
 }): Promise<AgentContextCompactionResult> {
   const keepRecentRounds = options.keepRecentRounds ?? 2;
   if (
     !Number.isFinite(options.maxHistoryChars) ||
     options.rounds.length <= keepRecentRounds ||
-    measureRoundsChars(options.rounds) <= options.maxHistoryChars
+    (!options.force && measureRoundsChars(options.rounds) <= options.maxHistoryChars)
   ) {
     return {
       summaryText: "",
@@ -249,14 +285,20 @@ export async function runContextCompactionIfNeeded(options: {
           rounds: structuredClone(options.rounds),
           targetMaxChars: options.maxHistoryChars,
           keepRecentRounds,
+          trigger: options.trigger ?? "pressure",
           signal: options.signal
         })
       );
       if (custom && custom.compactedRoundCount > 0) {
-        return custom;
+        // Accept a summary and a suffix size. The original whole rounds own the tool pairing.
+        if (Number.isSafeInteger(custom.compactedRoundCount) && custom.compactedRoundCount <= options.rounds.length - keepRecentRounds &&
+          custom.retainedRounds.length === options.rounds.length - custom.compactedRoundCount &&
+          custom.summaryText) {
+          return { ...custom, retainedRounds: options.rounds.slice(custom.compactedRoundCount) };
+        }
       }
     }
   }
 
-  return deterministicCompactRounds(options.rounds, options.maxHistoryChars, keepRecentRounds);
+  return deterministicCompactRounds(options.rounds, options.maxHistoryChars, keepRecentRounds, options.force);
 }

@@ -22,8 +22,6 @@ import {
   ScenarioPlaybookSchema,
   ScopedCapabilityTokenSchema,
   SkillMarkdownFrontmatterSchema,
-  blueprintFromCharacterCardV3,
-  blueprintToCharacterCardV3,
   resolveCapabilitySlots
 } from "../index.js";
 
@@ -386,10 +384,10 @@ describe("five polymorphic extension carriers", () => {
         }
       }
     });
-    const bp = blueprintFromCharacterCardV3(card, "bp_architect");
-    expect(AgentBlueprintV1Schema.parse(bp).blueprint_id).toBe("bp_architect");
-    const roundTrip = blueprintToCharacterCardV3(bp);
-    expect(roundTrip.data.extensions["custom.vendor"]).toEqual({ nested: [1, 2, 3] });
+    expect(card.data.extensions["custom.vendor"]).toEqual({ nested: [1, 2, 3] });
+    expect(AgentBlueprintV1Schema.parse({
+      spec: "agent_blueprint_v1", spec_version: "1.0", blueprint_id: "bp_architect", display_name: card.data.name
+    }).blueprint_id).toBe("bp_architect");
 
     const slots = resolveCapabilitySlots(
       {

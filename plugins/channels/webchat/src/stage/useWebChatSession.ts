@@ -19,12 +19,14 @@ export interface ChatTurn {
   receipt?: WebChatReceipt;
   process?: WebChatRun["process"];
   unconfirmed?: boolean;
+  canSteer?: boolean;
 }
 
 interface ActiveRun {
   readonly requestId: string;
   readonly stream: AbortController;
   readonly controls: AbortController;
+  status: WebChatStatus;
   text: string;
   displayed: number;
   ready: boolean;
@@ -43,7 +45,7 @@ function newRequestId(): string {
 function newRun(requestId: string): ActiveRun {
   return {
     requestId, stream: new AbortController(), controls: new AbortController(),
-    text: "", displayed: 0, ready: false, stopping: false, confirming: false, process: { stages: [] }
+    text: "", displayed: 0, status: "accepted", ready: false, stopping: false, confirming: false, process: { stages: [] }
   };
 }
 
@@ -102,6 +104,8 @@ export function useWebChatSession(
   const [historyError, setHistoryError] = useState(false);
   const [historyRequest, setHistoryRequest] = useState(0);
   const [running, setRunning] = useState(false);
+  const [waitingForInteraction, setWaitingForInteraction] = useState(false);
+  const [steering, setSteering] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [needsRecovery, setNeedsRecovery] = useState(false);
@@ -126,12 +130,14 @@ export function useWebChatSession(
   const acceptStatus = useCallback((run: ActiveRun, result: WebChatRun) => {
     if (active.current !== run || result.requestId !== run.requestId || result.targetInstance !== targetInstance) return;
     const finished = isFinishedChatRun(result.status);
+    run.status = result.status;
     const text = result.text ?? run.text;
     run.text = result.status === "interrupted" && result.receipt
       ? Array.from(text).slice(0, result.receipt.spokenCharOffset).join("")
       : text;
     if (result.process) run.process = result.process;
     run.ready ||= result.deliveryFinished === true;
+    setWaitingForInteraction(result.status === "suspended_for_approval");
     updateTurn(run, {
       ...(result.eventId ? { eventId: result.eventId } : {}),
       ...(result.traceId ? { traceId: result.traceId } : {}),
@@ -170,7 +176,9 @@ export function useWebChatSession(
       }
       acceptStatus(run, result);
       if (active.current !== run) return;
-      if (result.targetInstance === targetInstance && result.requestId === run.requestId && run.ready) {
+      if (result.status === "suspended_for_approval") {
+        setNotice(result.suspensionKind === "user_question" ? "请在控制台待办中回答 Agent 的提问。" : "请在控制台待办中处理工具审批。");
+      } else if (result.targetInstance === targetInstance && result.requestId === run.requestId && run.ready) {
         setNotice(null);
       } else {
         setNotice("正在等待原请求的结果。可再次核对状态。");
@@ -189,21 +197,47 @@ export function useWebChatSession(
   }, [acceptStatus, api, targetInstance]);
 
   useEffect(() => {
+    if (!visible || !waitingForInteraction) return;
+    const timer = setInterval(() => {
+      const run = active.current;
+      if (run && !run.stopping && run.status === "suspended_for_approval") void recover(run);
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [recover, visible, waitingForInteraction]);
+
+  useEffect(() => {
     if (!authToken || !visible) return;
     const controller = new AbortController();
-    setHistoryLoading(true);
-    setHistoryError(false);
-    const initialKeys = new Set(currentTurns.current.map(turn => turn.key));
-    void api.history(controller.signal).then(({ turns: history }) => {
-      if (controller.signal.aborted) return;
-      const targetHistory = history.filter((turn) => turn.targetInstance === targetInstance);
-      setTurns((current) => mergeHistory(targetHistory.map(fromHistory), current, initialKeys, active.current?.requestId));
-    }).catch(() => {
-      if (!controller.signal.aborted) setHistoryError(true);
-    }).finally(() => {
-      if (!controller.signal.aborted) setHistoryLoading(false);
-    });
-    return () => controller.abort();
+    let loading = false;
+    function syncHistory(initial: boolean) {
+      if (loading || (!initial && active.current)) return;
+      loading = true;
+      if (initial) {
+        setHistoryLoading(true);
+        setHistoryError(false);
+      }
+      const initialKeys = new Set(currentTurns.current.map(turn => turn.key));
+      void api.history(controller.signal).then(({ turns: history }) => {
+        if (controller.signal.aborted) return;
+        const targetHistory = history.filter((turn) => turn.targetInstance === targetInstance);
+        setTurns((current) => mergeHistory(targetHistory.map(fromHistory), current, initialKeys, active.current?.requestId));
+        const pending = targetHistory.filter(turn => turn.requestId && (turn.status === "suspended_for_approval" || (!turn.status && !turn.receipt))).at(-1);
+        if (!active.current && pending?.requestId) {
+          const run = newRun(pending.requestId);
+          active.current = run;
+          setRunning(true);
+          void recover(run);
+        }
+      }).catch(() => {
+        if (initial && !controller.signal.aborted) setHistoryError(true);
+      }).finally(() => {
+        loading = false;
+        if (initial && !controller.signal.aborted) setHistoryLoading(false);
+      });
+    }
+    syncHistory(true);
+    const timer = setInterval(() => syncHistory(false), 2000);
+    return () => { clearInterval(timer); controller.abort(); };
   }, [api, authToken, historyRequest, recover, storageKey, targetInstance, visible]);
 
   const reportDisplayed = useCallback((requestId: string | undefined, text: string, isVisible: boolean) => {
@@ -249,7 +283,8 @@ export function useWebChatSession(
         } else if (chunk.type === "data-turn-stage") {
           const stage = chunk.data;
           run.process = { ...run.process, stages: [...run.process.stages.filter(item => item.stage !== stage.stage), stage] };
-          updateTurn(run, { process: run.process });
+          if (stage.stage === "generating") run.status = "generating";
+          updateTurn(run, { process: run.process, status: run.status, canSteer: stage.canSteer });
         } else if (chunk.type === "data-turn-reasoning" && !run.stopping) {
           const delta = chunk.data.delta;
           run.process = { ...run.process, reasoning: delta === null ? undefined : (run.process.reasoning ?? "") + delta };
@@ -286,6 +321,23 @@ export function useWebChatSession(
     }
   }, [acceptStatus, api, recover]);
 
+  const steer = useCallback(async (draft: string) => {
+    const run = active.current;
+    const text = draft.trim();
+    if (!run || run.status !== "generating" || !text || steering) return false;
+    setSteering(true);
+    try {
+      await api.steer(run.requestId, text, run.controls.signal);
+      if (active.current === run) setNotice("调向已入队。");
+      return true;
+    } catch {
+      if (active.current === run) setNotice("本轮暂时无法接收调向，请在回复完成后发送新消息。");
+      return false;
+    } finally {
+      setSteering(false);
+    }
+  }, [api, steering]);
+
   const checkStatus = useCallback(async () => {
     const run = active.current;
     if (!run) return;
@@ -312,6 +364,9 @@ export function useWebChatSession(
     restoreHistory: () => saveHidden([]),
     running,
     stopping,
+    steering,
+    waitingForInteraction,
+    steer,
     notice,
     needsRecovery,
     send,

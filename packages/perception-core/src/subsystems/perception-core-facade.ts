@@ -120,7 +120,7 @@ export class PerceptionCore {
       eventId?: string;
       interactionFrame?: string;
       bypassFilters?: boolean;
-    },
+    } & Pick<AdmittedChannelMeta, "sessionId" | "includeSessionHistory" | "toolScopeAuthorized">,
     signal?: AbortSignal
   ): Promise<{
     readonly frame: UniversalObservationFrame;
@@ -139,6 +139,9 @@ export class PerceptionCore {
       principalTrust: (admission.principalTrust ?? "stranger") as AdmittedChannelMeta["principalTrust"],
       audienceScope: admission.audienceScope,
       taintLevel: admission.taintLevel ?? "untrusted_external",
+      ...(admission.sessionId ? { sessionId: admission.sessionId } : {}),
+      ...(admission.includeSessionHistory !== undefined ? { includeSessionHistory: admission.includeSessionHistory } : {}),
+      ...(admission.toolScopeAuthorized ? { toolScopeAuthorized: true } : {}),
       ...(admission.interactionFrame ? { interactionFrame: admission.interactionFrame } : {}),
       ...(typeof frame.provenance.dynamicContractId === "string"
         ? { dynamicContractId: frame.provenance.dynamicContractId }

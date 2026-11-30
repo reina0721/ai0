@@ -2,7 +2,7 @@
   "manifest_version": "2.0.0",
   "extension_id": "builtin.web-tools",
   "display_name": "安全联网检索与抓取工具箱",
-  "description": "面向通用智能体的防 SSRF 只读网页检索与抓取工具包（web.search + web.fetch_url），所有外部响应强制标记为 untrusted_external 污点以联动同轮写/执行熔断。",
+  "description": "只读网页检索与抓取工具包。web.fetch_url 在每一跳连接已验证的公网地址。外部响应标记为 untrusted_external。",
   "version": "1.1.0",
   "author": "ai0-official",
   "carrier_kind": "native_code_plugin",

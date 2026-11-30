@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { PendingApprovalsPage, WorkspaceChangePreview } from "@ai0/protocol";
+import { agentUserQuestionOptionId, validateAgentUserQuestionAnswers, type AgentUserQuestionAnswerItem, type AgentUserQuestionItem, type PendingApprovalsPage, type WorkspaceChangePreview } from "@ai0/protocol";
 import { useConsole } from "../context/ConsoleContext.js";
 import { CompactInput, RippleButton } from "../design-system/primitives/index.js";
 
@@ -79,6 +79,19 @@ export function PendingToolApprovals({ instance, pending }: {
   const [review, setReview] = useState<{ id: string; preview: WorkspaceChangePreview }>();
   const { page, target } = pending;
   const loading = !page && !pending.error;
+  async function answer(id: string, answers: readonly AgentUserQuestionAnswerItem[]) {
+    setBusy(true);
+    setError("");
+    try {
+      await postAdmin("runtime/approvals/" + encodeURIComponent(id) + "?instanceId=" + encodeURIComponent(instance),
+        { action: "answer_questions", answers }, target);
+      pending.reload();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function decide(id: string, approve: boolean, modified = false) {
     setBusy(true);
     setError("");
@@ -130,7 +143,10 @@ export function PendingToolApprovals({ instance, pending }: {
     <section aria-label="工具调用审批">
       <h3>工具调用审批</h3>
       {loading ? <p>正在读取检查点…</p> : !page?.approvals.length && !pending.error && !error && <p>没有待审批的工具调用</p>}
-      {page?.approvals.map((row) => (
+      {page?.approvals.map((row) => row.suspensionKind === "user_question" && row.questions ? (
+        <UserQuestionCard key={row.checkpointId} questions={row.questions} busy={busy}
+          onAnswer={answers => answer(row.checkpointId, answers)} />
+      ) : (
         <article key={row.checkpointId} className="ai0-approval-item">
           <strong>{row.toolName}</strong>
           <p>
@@ -196,5 +212,50 @@ export function PendingToolApprovals({ instance, pending }: {
         刷新工具审批
       </RippleButton>
     </section>
+  );
+}
+
+function UserQuestionCard({ questions, busy, onAnswer }: {
+  questions: readonly AgentUserQuestionItem[];
+  busy: boolean;
+  onAnswer(answers: readonly AgentUserQuestionAnswerItem[]): Promise<void>;
+}) {
+  const [draft, setDraft] = useState(() => new Map<string, { selected: string[]; custom?: string }>());
+  const validated = () => validateAgentUserQuestionAnswers(questions, questions.map(({ id }) => {
+    const item = draft.get(id);
+    return { id, selected: item?.selected ?? [], ...(item?.custom?.trim() ? { custom: item.custom } : {}) };
+  }));
+  let canAnswer = true;
+  try { validated(); } catch { canAnswer = false; }
+  return (
+    <form className="ai0-approval-item" onSubmit={event => { event.preventDefault(); if (canAnswer && !busy) void onAnswer(validated()); }}>
+      <strong>{questions.some(question => question.intent) ? "方案评审" : "Agent 提问"}</strong>
+      {questions.map(question => {
+        const item = draft.get(question.id);
+        return (
+          <fieldset key={question.id} disabled={busy}>
+            <legend>{question.header ? `${question.header} · ${question.question}` : question.question}</legend>
+            {question.detail && <pre style={{ whiteSpace: "pre-wrap" }}>{question.detail}</pre>}
+            {question.options?.map(option => {
+              const optionId = agentUserQuestionOptionId(option);
+              return <label key={optionId}>
+                <input type={question.multiSelect ? "checkbox" : "radio"} name={question.id}
+                  checked={item?.selected.includes(optionId) ?? false} onChange={event => {
+                    const checked = event.target.checked;
+                    const selected = question.multiSelect
+                      ? (checked ? [...(item?.selected ?? []), optionId] : item?.selected.filter(id => id !== optionId) ?? [])
+                      : [optionId];
+                    setDraft(new Map(draft).set(question.id, { selected, ...(question.multiSelect ? { custom: item?.custom } : {}) }));
+                  }} />
+                {option.label}{option.description && ` · ${option.description}`}
+              </label>;
+            })}
+            <CompactInput ariaLabel={`${question.question} 自由回答`} value={item?.custom ?? ""}
+              onInput={custom => setDraft(new Map(draft).set(question.id, { selected: question.multiSelect ? item?.selected ?? [] : [], custom }))} />
+          </fieldset>
+        );
+      })}
+      <RippleButton type="submit" disabled={busy || !canAnswer}>提交回答</RippleButton>
+    </form>
   );
 }

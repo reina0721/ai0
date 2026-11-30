@@ -100,3 +100,55 @@ it.each(["stream", "structured"] as const)("passes cancellation into %s fetch an
     caller.abort(reason);
   }
 });
+
+it("classifies a provider context rejection without retrying another key", async () => {
+  const transport = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({
+    error: { code: "context_length_exceeded", message: "The maximum context length was exceeded" }
+  }), { status: 400, headers: { "content-type": "application/json" } }));
+  const client = new UpstreamModelClient({ baseUrl, apiKeys: ["first", "second"], fetch: transport });
+  await expect(collect(client.stream({
+    model: "model-a", messages: [{ role: "user", content: "Review this report" }]
+  }))).rejects.toMatchObject({ code: "MODEL_CONTEXT_LIMIT" });
+  expect(transport).toHaveBeenCalledOnce();
+});
+
+it("budgets inline media by content type and includes tool schemas", () => {
+  const client = new UpstreamModelClient({
+    contextWindowOverride: 8192, maxTokens: 512
+  });
+  const input = {
+    model: "model-a",
+    messages: [{ role: "user" as const, content: [{
+      type: "image" as const, mediaType: "image/png", data: "data:image/png;base64," + "a".repeat(5 * 1024 * 1024)
+    }] }]
+  };
+  const plain = client.measureStreamInput(input)!;
+  const withTools = client.measureStreamInput({
+    ...input, tools: [{ name: "search", description: "Find reports", inputSchema: { type: "string" } }]
+  })!;
+  expect(plain).toMatchObject({ maxInputTokens: 7680 });
+  expect(plain.tokens).toBeLessThan(800);
+  expect(withTools.tokens).toBeGreaterThan(plain.tokens);
+});
+
+it("uses the host fetch guard for structured requests even when model tracing is configured", async () => {
+  const journal = new ModelRequestJournal({ captureBodies: true });
+  const providerFetch = vi.fn<typeof fetch>().mockImplementation(async () => completion('{"answer":42}'));
+  const callerGuard = vi.fn<typeof fetch>().mockRejectedValue(new Error("Expired context grant"));
+  const client = new UpstreamModelClient({ baseUrl, apiKey: "fixture", fetch: providerFetch, traceLease: journal.lease() });
+  try {
+    await expect(client.generateStructured({
+      model: "model-a", system: "", observation: "original topic",
+      wrapFetch(provider, send) {
+        expect(provider).toBe("openai-compatible");
+        expect(send).toBe(providerFetch);
+        return callerGuard;
+      },
+      validate: value => value
+    })).rejects.toMatchObject({ code: "UPSTREAM_INFERENCE_FAILED" });
+    expect(callerGuard).toHaveBeenCalledOnce();
+    expect(providerFetch).not.toHaveBeenCalled();
+  } finally {
+    journal.clear();
+  }
+});

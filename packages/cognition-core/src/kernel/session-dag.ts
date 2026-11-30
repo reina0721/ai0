@@ -1,4 +1,4 @@
-import type { AgentRound, AudienceScope, TaintLevel } from "@ai0/protocol";
+import type { AgentReplayTurn, AgentRound, AgentToolScope, AudienceScope, TaintLevel } from "@ai0/protocol";
 import type { IVirtualClock } from "./virtual-clock.js";
 
 export interface PreemptedGoalFrame {
@@ -8,6 +8,19 @@ export interface PreemptedGoalFrame {
   readonly pushedAtMs: number;
   readonly reason: string;
   readonly metadata?: Readonly<Record<string, unknown>>;
+}
+
+export interface SessionCheckpointReplay {
+  readonly executionRunId?: string;
+  readonly version: 1;
+  readonly sourceEventId: string;
+  readonly scope: AgentToolScope;
+  readonly turn: AgentReplayTurn;
+  readonly compaction?: {
+    readonly anchorCheckpointId: string;
+    readonly shadowedCheckpointIds: readonly string[];
+    readonly summary: string;
+  };
 }
 
 export interface SessionCheckpointNode {
@@ -20,6 +33,7 @@ export interface SessionCheckpointNode {
   readonly userText?: string;
   readonly assistantText?: string;
   readonly rounds: readonly AgentRound[];
+  readonly replay?: SessionCheckpointReplay;
   readonly contextProvenance?: {
     readonly memoryIds: readonly string[];
     readonly sourceEventIds: readonly string[];
@@ -41,6 +55,7 @@ export interface SessionBranchRecord {
   readonly updatedAtMs: number;
   readonly status: "active" | "suspended" | "archived";
   readonly preemptedGoalStack: readonly PreemptedGoalFrame[];
+  readonly metadata?: Readonly<Record<string, unknown>>;
 }
 
 export interface SessionGraphStoragePort {
@@ -57,6 +72,8 @@ export interface CreateSessionInput {
   readonly title?: string;
   readonly channelId?: string;
   readonly audienceScope?: AudienceScope;
+  readonly parentSessionId?: string;
+  readonly metadata?: Readonly<Record<string, unknown>>;
 }
 
 export interface AppendTurnCheckpointInput {
@@ -66,6 +83,7 @@ export interface AppendTurnCheckpointInput {
   readonly userText?: string;
   readonly assistantText?: string;
   readonly rounds?: readonly AgentRound[];
+  readonly replay?: SessionCheckpointReplay;
   readonly contextProvenance?: {
     readonly memoryIds: readonly string[];
     readonly sourceEventIds: readonly string[];
@@ -124,13 +142,14 @@ export class SessionGraphEngine {
       title: input.title?.trim() || sessionId,
       channelId: input.channelId?.trim() || "channel.default",
       audienceScope: input.audienceScope ?? "only_owner",
-      parentSessionId: null,
+      parentSessionId: input.parentSessionId ?? null,
       forkedFromCheckpointId: null,
       headCheckpointId: null,
       createdAtMs: nowMs,
       updatedAtMs: nowMs,
       status: "active",
-      preemptedGoalStack: []
+      preemptedGoalStack: [],
+      ...(input.metadata ? { metadata: structuredClone(input.metadata) } : {})
     };
     this.persistSession(record);
     return structuredClone(record);
@@ -140,6 +159,11 @@ export class SessionGraphEngine {
     const existing = this.sessions.get(sessionId);
     if (existing) return structuredClone(existing);
     return this.createSession({ ...defaults, sessionId });
+  }
+
+  setSessionMetadata(sessionId: string, metadata: Readonly<Record<string, unknown>>): void {
+    const session = this.requireSession(sessionId);
+    this.persistSession({ ...session, metadata: structuredClone(metadata), updatedAtMs: this.clock.nowMs() });
   }
 
   getSession(sessionId: string): SessionBranchRecord | undefined {
@@ -182,6 +206,7 @@ export class SessionGraphEngine {
       ...(input.userText !== undefined ? { userText: input.userText } : {}),
       ...(input.assistantText !== undefined ? { assistantText: input.assistantText } : {}),
       rounds: structuredClone(input.rounds ?? []),
+      ...(input.replay ? { replay: structuredClone(input.replay) } : {}),
       ...(input.contextProvenance
         ? {
             contextProvenance: {
@@ -209,22 +234,30 @@ export class SessionGraphEngine {
    * Walks parent pointers from `checkpointId` (or session's current `headCheckpointId`) back to root,
    * returning the chronological checkpoint chain `[root ... head]`.
    */
-  getCheckpointLineage(sessionId: string, upToCheckpointId?: string): readonly SessionCheckpointNode[] {
+  getCheckpointLineage(sessionId: string, upToCheckpointId?: string, maxNodes = Infinity): readonly SessionCheckpointNode[] {
     const session = this.requireSession(sessionId);
     const targetId = upToCheckpointId ?? session.headCheckpointId;
     if (!targetId) return [];
+    if (upToCheckpointId && this.getCheckpoint(targetId)?.sessionId !== sessionId) {
+      const inherited = session.forkedFromCheckpointId !== null
+        && this.lineageFrom(session.forkedFromCheckpointId).some(node => node.checkpointId === targetId);
+      if (!inherited) throw new Error(`Checkpoint ${targetId} is outside session ${sessionId}`);
+    }
+    return this.lineageFrom(targetId, maxNodes);
+  }
 
+  private lineageFrom(targetId: string, maxNodes = Infinity): readonly SessionCheckpointNode[] {
     const chain: SessionCheckpointNode[] = [];
     const visited = new Set<string>();
     let cursorId: string | null = targetId;
-    while (cursorId) {
+    while (cursorId && chain.length < maxNodes) {
       if (visited.has(cursorId)) {
         throw new Error(`Cycle detected in session checkpoint DAG at ${cursorId}`);
       }
       visited.add(cursorId);
       const node = this.getCheckpoint(cursorId);
       if (!node) {
-        throw new Error(`Missing checkpoint node ${cursorId} in session ${sessionId}`);
+        throw new Error(`Missing checkpoint node ${cursorId}`);
       }
       chain.push(node);
       cursorId = node.parentCheckpointId;

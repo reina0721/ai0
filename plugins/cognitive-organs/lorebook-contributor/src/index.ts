@@ -24,9 +24,8 @@ export default defineExtensionPackage({
       format: "sillytavern.card",
       target: "ai0.distilled-card.v1",
       decode(input) {
-        if (!input || typeof input !== "object" || Array.isArray(input)) {
-          throw new TypeError("Expected card object");
-        }
+        if (typeof input === "string" || input instanceof Uint8Array) return distillSillyTavernCard(input);
+        if (!input || typeof input !== "object" || Array.isArray(input)) throw new TypeError("Expected character card");
         return distillSillyTavernCard(input as Record<string, unknown>);
       }
     });

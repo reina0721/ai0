@@ -285,6 +285,12 @@ test("discovers a hosted catalog and uses saved model parameters for probe and W
     await expect(model.locator("[data-model-status]")).toHaveText(/^就绪/u);
     expect(completions.at(-1)).toMatchObject({ model: modelId, reasoning: { effort: "high" } });
 
+    // Keep the browser admission check valid when other tests have left real task state in the shared host.
+    const chatWindow = await page.request.patch(`/api/admin/v1/integrations/models/${modelChoiceValue}?target_instance=live`, {
+      headers, data: { contextWindowOverride: 4096 }
+    });
+    expect(chatWindow.ok(), await chatWindow.text()).toBe(true);
+
     await navigation.getByRole("link", { name: "配置文件与路由", exact: true }).click();
     await page.getByRole("combobox", { name: "主力对话服务提供商" }).click();
     await page.getByRole("option", { name: sourceLabel, exact: true }).click();
@@ -317,7 +323,9 @@ test("discovers a hosted catalog and uses saved model parameters for probe and W
     await expect(companionReply.getByText(reply, { exact: true })).toBeVisible();
     await expect(companionReply).not.toContainText("theatrical_subtext");
     expect(completions.at(-1)).toMatchObject({ model: modelId, stream: true, reasoning: { effort: "high" } });
-    expect(JSON.stringify(completions.at(-1)?.messages)).toContain("matching the required output schema");
+    const structuredMessages = JSON.stringify(completions.at(-1)?.messages);
+    expect(structuredMessages).toContain("matching the required output schema");
+    expect(structuredMessages.match(/slot\.tier1_commitments_tasks/g)).toHaveLength(1);
 
     const beforeTooLong = completions.length;
     await composer.fill("这是一段上下文测试。".repeat(650));

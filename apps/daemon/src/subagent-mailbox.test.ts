@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentToolResult } from "@ai0/protocol";
+import type { AgentToolResult, PreparedAgentRequest } from "@ai0/protocol";
 import { agentModelAdapterFacet, defineExtensionPackage } from "@ai0/sdk";
 import { expect, it } from "vitest";
 import { createDefaultDaemonRuntime } from "./index.js";
@@ -10,12 +10,13 @@ const modelPackageId = "fixture.subagent-model";
 const sessionId = "session:parent";
 const ownerMasterToken = "mailbox-fixture-owner";
 
-it("queues scoped subagent mail, consumes it once in order, and exposes status only to the owning session", async () => {
+it("admits scoped mail once in order and cold-resumes the same child with its settled history", async () => {
   const directory = mkdtempSync(join(tmpdir(), "ai0-subagent-e2e-"));
   const runtime = createDefaultDaemonRuntime({ instanceDir: join(directory, "mailbox.agent"), ownerMasterToken });
   let releaseChild!: () => void;
   const pauseChild = new Promise<void>(resolve => { releaseChild = resolve; });
-  const requests: string[][] = [];
+  const requests: Pick<PreparedAgentRequest, "prompt" | "messages" | "manifest">[] = [];
+  const resumed: Pick<PreparedAgentRequest, "prompt" | "messages">[] = [];
   let subagentId: string;
   const admin = (method: string, path: string, body?: object, authenticated = true) => runtime.adminServer.handleRequest({
     method, path: `/api/admin/v1/runtime/${path}`,
@@ -47,14 +48,20 @@ it("queues scoped subagent mail, consumes it once in order, and exposes status o
       activate(scope) {
         scope.contributeFacet(agentModelAdapterFacet, {
           capabilities: { tools: true, structuredOutput: false },
-          async *model({ prompt, step, signal }) {
+          async *model({ prompt, step, signal, messages, manifest }) {
             const [intent] = prompt.users;
             if (intent === "child-task") {
-              requests.push([...prompt.users]);
+              requests.push({ prompt, messages, manifest });
               if (step === 0) await pauseChild;
               signal.throwIfAborted();
-              if (step < 2) yield { kind: "tool", name: "fixture.advance", id: `child-${step}`, input: {} };
+              if (step < 2) yield { kind: "tool", name: "agent.list_skills", id: `child-${step}`, input: {} };
               else yield { kind: "delta", text: "Subagent complete" };
+            } else if (prompt.users.includes("follow-up") || prompt.users.includes("retry follow-up")) {
+              resumed.push({ prompt, messages });
+              yield { kind: "delta", text: "Subagent continued" };
+            } else if (intent === "unaccepted note") {
+              yield { kind: "error", message: "Fixture model rejected the request" };
+              return;
             } else if (step === 0 && intent === "start") {
               yield { kind: "tool", name: "agent.spawn_background_subagent", id: "spawn", input: { task: "child-task" } };
             } else if (step === 0 && intent === "send") {
@@ -63,6 +70,9 @@ it("queues scoped subagent mail, consumes it once in order, and exposes status o
             } else if (step === 0 && intent === "inspect-and-cancel") {
               yield { kind: "tool", name: "agent.check_subagents", id: "check", input: { subagentId, message: "must be ignored" } };
               yield { kind: "tool", name: "agent.cancel_subagent", id: "cancel", input: { subagentId } };
+            } else if (step === 0 && (intent === "wake" || intent === "fail-child" || intent === "retry-child")) {
+              const message = { wake: "follow-up", "fail-child": "unaccepted note", "retry-child": "retry follow-up" }[intent];
+              yield { kind: "tool", name: "agent.send_subagent_message", id: intent, input: { subagentId, message } };
             }
             yield { kind: "finish" };
           }
@@ -86,15 +96,42 @@ it("queues scoped subagent mail, consumes it once in order, and exposes status o
 
     releaseChild();
     await expect.poll(async () => (await list())[0]?.status).toBe("completed");
-    expect(requests).toEqual([["child-task"], ["child-task", "first note", "second note"], ["child-task"]]);
+    expect(requests.map(request => request.prompt.users)).toEqual([
+      ["child-task"], ["child-task", "first note", "second note"], ["child-task", "first note", "second note"]
+    ]);
+    expect(requests.map(request => request.manifest.fragments.filter(fragment => fragment.source === "agent.subagent_mailbox").length))
+      .toEqual([0, 2, 2]);
+    const lastMessages = requests[2]!.messages;
+    const at = (content: string) => lastMessages.findIndex(message => message.role === "user" && message.content === content);
+    const tool = (callId: string) => lastMessages.findIndex(message => message.role === "tool" && message.callId === callId);
+    expect(tool("child-0")).toBeGreaterThanOrEqual(0);
+    expect(at("first note")).toBeGreaterThan(tool("child-0"));
+    expect(at("second note")).toBeGreaterThan(at("first note"));
+    expect(tool("child-1")).toBeGreaterThan(at("second note"));
     expect((await list())[0]?.inbox).toMatchObject([
       { content: "first note", enteredRequestAtMs: expect.any(Number) },
       { content: "second note", enteredRequestAtMs: expect.any(Number) }
     ]);
-    expect((await turn("send"))[0]).toEqual({ status: "failed", error: "SUBAGENT_ALREADY_FINISHED" });
+    expect((await turn("wake"))[0]).toMatchObject({ status: "verified", value: { subagentId } });
+    await expect.poll(async () => (await list())[0]?.status).toBe("completed");
+    expect(resumed[0]?.prompt.users).toEqual(["follow-up"]);
+    expect(resumed[0]?.messages).toContainEqual({ role: "untrusted_observation", content: "child-task\n\nfirst note\n\nsecond note" });
+    expect(resumed[0]?.messages).toContainEqual(expect.objectContaining({ role: "assistant", content: "Subagent complete" }));
+    expect((await list())[0]?.inbox[2]).toMatchObject({ content: "follow-up", enteredRequestAtMs: expect.any(Number) });
+    expect((await turn("fail-child"))[0]).toMatchObject({ status: "verified", value: { subagentId } });
+    await expect.poll(async () => (await list())[0]?.status).toBe("failed");
+    expect((await list())[0]?.inbox[3]).toMatchObject({ content: "unaccepted note" });
+    expect((await list())[0]?.inbox[3]).not.toHaveProperty("enteredRequestAtMs");
+    expect((await turn("retry-child"))[0]).toMatchObject({ status: "verified", value: { subagentId } });
+    await expect.poll(async () => (await list())[0]?.status).toBe("completed");
+    expect(resumed[1]?.prompt.users).toEqual(["unaccepted note", "retry follow-up"]);
+    expect((await list())[0]?.inbox.slice(3)).toMatchObject([
+      { content: "unaccepted note", enteredRequestAtMs: expect.any(Number) },
+      { content: "retry follow-up", enteredRequestAtMs: expect.any(Number) }
+    ]);
   } finally {
     releaseChild();
-    runtime.close();
+    await runtime.close();
     rmSync(directory, { recursive: true, force: true });
   }
 });

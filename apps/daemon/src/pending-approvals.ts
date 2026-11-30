@@ -27,6 +27,10 @@ export function activeApprovalInstanceId(runtime: Ai0DaemonRuntime): string {
   return readInstanceArchiveConfig(runtime.instanceDir).manifest.instance_id;
 }
 
+export class SuspendedDecisionNotFoundError extends Error {
+  readonly code = "APPROVAL_NOT_FOUND";
+}
+
 export const listPendingApprovals: DaemonAdminHandler = (runtime, request, context) => {
   const query = request.query;
   const instanceId = activeApprovalInstanceId(runtime);

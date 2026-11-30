@@ -166,21 +166,23 @@ export function defineDreamJournal({ manifest_version: _version, ...manifest }: 
 | `visual_cognitive_flow` | 声明式认知流与 `orchestration_rules.yaml`。触发先匹配信号，再提交受限动作。 |
 | `native_code_plugin` | 原生模块通过 SDK 注册切面，可贡献控制台页面、配置表单与插槽。 |
 
-技能文件的最小 frontmatter 示例可用于本地解析与工具权限审查。
+技能目录 `lookup-catalog` 中的 `SKILL.md` 可以使用 [Agent Skills 开放格式](https://agentskills.io/specification)。旧版 `skill_id`、`display_name` 和 `projections` 继续适用。
 
 ```markdown
 ---
-skill_id: lookup_catalog
-display_name: 查阅目录
+name: lookup-catalog
 description: 读取目录项并引用原始来源
-required_mcp_tools: [read_catalog]
-capability_risk: read_only_safe
-max_audience_scope: only_owner
-in_character_demeanor: 说明证据与不确定性
-crystallize_as_episodic_memory: false
+allowed-tools:
+  - workspace.read_file
 ---
-先取得目录项，再检查返回的来源。只有结果可核验时才报告完成。
+用工作区读取工具查阅当前用户消息中提供的目录项。
 ```
+
+按技能目录名依次选择工作区 `.ai0/skills`、工作区 `.agents/skills`、用户主目录 `.agents/skills`、实例技能以及内置技能。Owner 可以用 `/<技能名> <参数>` 激活手册。模型用 `agent.list_skills` 和 `agent.activate_skill` 按需发现并激活。设置 `disable-model-invocation: true` 只禁用模型入口，设置 `user-invocable: false` 只禁用用户入口。斜杠命令将参数放入用户消息通道，正文中的 `$ARGUMENTS` 指向该消息。
+
+项目技能只贡献 `agent.skill_manual@1`，内容默认以 `untrusted_observation` 进入模型。Owner 可以按工作区规范根路径、技能文件相对路径和 SHA-256 授信特定版本。加载和使用时核对当前字节，编辑会使旧激活失效。技能的 `allowed-tools` 使用 ai0 工具名进一步收窄工具范围。宿主继续裁决工具和黑板权限。
+
+激活结果提供附属资源的相对路径。当用途需要具体细节时，通过 `agent.read_skill_resource({packageId, path})` 读取活动会话中的 `references/`、`templates/`、`examples/` 或 `assets/` 文本。资源每份最多 64 KiB，以不可信资料进入模型。路径必须留在技能目录内，符号链接、穿越和敏感文件均被拒绝。[发现和安全边界](../../packages/sdk/src/open-skill-compat.test.ts)
 
 配置表单可通过 `console_contributions.config_fields` 与 `config_schema` 声明。持久扩展记录以 `extension_id` 保存 `carrier_kind`、`facets`、`enabled`、`status`、`config_values`、`permission_overrides` 与 `bound_vault_secrets`。密钥引用由宿主 Vault 管理，运行时 `rev` 由扩展宿主负责。
 

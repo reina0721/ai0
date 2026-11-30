@@ -2,11 +2,12 @@ export * from "./state-observation.js";
 export * from "./value-schema.js";
 export * from "./mcp-pagination.js";
 export * from "@ai0/extension-core";
-import { parse as parseYaml } from "yaml";
 export * from "./facets.js";
 export * from "./agent-facets.js";
 export * from "./carrier-projections.js";
 export * from "./headless-loader.js";
+export * from "./skill-files.js";
+export * from "./skill-markdown.js";
 export * from "./peer-client.js";
 import type { ExtensionPoint, ExtensionScope, ExtensionPackageDefinition } from "@ai0/extension-core";
 
@@ -40,10 +41,8 @@ export const consoleNavigation: ExtensionPoint<ConsoleNavigationItem> = {
 };
 import {
   Ai0ExtensionManifestSchema,
-  SkillMarkdownFrontmatterSchema,
   type Ai0ExtensionManifest,
   type ExtensionFacetId,
-  type SkillMarkdownFrontmatter,
   type ThemeColorPreset,
   type VerifiableTurnTrace
 } from "@ai0/protocol";
@@ -116,14 +115,6 @@ export function defineChannelStageModule<TContainer = unknown>(
   return module;
 }
 
-type ManifestInput = Record<string, unknown>;
-
-export interface ParsedSkillMarkdown<T = SkillMarkdownFrontmatter> {
-  frontmatter: T;
-  body: string;
-  raw_frontmatter: string;
-}
-
 type PackageManifestInput = Omit<Ai0ExtensionManifest, "manifest_version">;
 type PackageInput = Omit<ExtensionPackageDefinition, "manifest"> & {
   manifest: PackageManifestInput;
@@ -151,59 +142,3 @@ export const definePerceptionFilterPlugin = definePlugin("perception.filter");
 export const defineCognitiveOrganPlugin = definePlugin("cognition.context_contributor");
 export const defineMediaPipelinePlugin = definePlugin("expression.media_transcoder");
 export const defineActionSkillPlugin = definePlugin("agent.skill_manual");
-
-const scalar = (source: string): unknown => {
-  const value = source.trim();
-  if (!value) return "";
-  if (value === "true" || value === "false") return value === "true";
-  if (value === "null" || value === "~") return null;
-  if (/^-?\d+(?:\.\d+)?$/.test(value)) return Number(value);
-  if (
-    (value.startsWith('"') && value.endsWith('"')) ||
-    (value.startsWith("'") && value.endsWith("'"))
-  ) {
-    return value.slice(1, -1);
-  }
-  if (value.startsWith("[") && value.endsWith("]")) {
-    const inner = value.slice(1, -1).trim();
-    if (!inner) return [];
-    return inner
-      .split(",")
-      .map((item) => scalar(item))
-      .filter((item) => item !== "");
-  }
-  return value;
-};
-
-/** Parse YAML/JSON frontmatter used by Carrier II SKILL.md manuals. */
-export function parseSkillMarkdownDocument(
-  source: string
-): ParsedSkillMarkdown<SkillMarkdownFrontmatter> {
-  const normalized = source.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
-  const match = normalized.match(/^---\n([\s\S]*?)\n---(?:\n|$)([\s\S]*)$/);
-  if (!match) {
-    throw new SyntaxError("Skill Markdown must begin with a closed YAML frontmatter block");
-  }
-  const raw = match[1] ?? "";
-  let frontmatterObj: ManifestInput = {};
-  if (raw.trim().startsWith("{") || /^projections\s*:/mu.test(raw)) {
-    frontmatterObj = parseYaml(raw);
-  } else {
-    for (const original of raw.split("\n")) {
-      const line = original.replace(/\s+#.*$/, "").trim();
-      if (!line || line.startsWith("#")) continue;
-      const separator = line.indexOf(":");
-      if (separator < 1) continue;
-      const key = line.slice(0, separator).trim();
-      frontmatterObj[key] = scalar(line.slice(separator + 1));
-    }
-  }
-  const parsed = SkillMarkdownFrontmatterSchema.parse(frontmatterObj);
-  return {
-    frontmatter: parsed,
-    body: match[2] ?? "",
-    raw_frontmatter: raw
-  };
-}
-
-export type { ParsedSkillMarkdown as SkillMarkdownDocument };

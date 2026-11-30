@@ -2,7 +2,7 @@ import {
   WorkspaceCode, WorkspaceGrid, WorkspaceItem, WorkspacePage, WorkspaceRow, WorkspaceSection,
   WorkspaceStatus
 } from "./workspace-layout.js";
-import type { VerifiableTurnTrace } from "@ai0/protocol";
+import type { ChannelRunProcess, VerifiableTurnTrace } from "@ai0/protocol";
 import { useState } from "react";
 import { useInRouterContext, useLocation } from "react-router";
 
@@ -127,11 +127,56 @@ export function SandboxLabWorkspace({ snapshot }: { snapshot?: ConsoleLiveSnapsh
 }
 
 const TRACKS: TelemetryTrack[] = ["EVENT", "TRACE", "AGENCY", "SYS"];
+const integer = new Intl.NumberFormat("zh-CN");
+const count = (value: number | undefined) => value === undefined ? "未记录" : integer.format(value);
+const changeLabels = { added: "新增", modified: "修改", deleted: "删除" } as const;
+type TurnEvidence = Pick<ChannelRunProcess, "turnUsage" | "usageCoverage" | "budgetExceeded" | "deliverables">;
+
+function TraceEvidence({ eventId, instanceId }: { eventId: string; instanceId?: string }) {
+  const path = instanceId ? `runtime/turn-evidence/${encodeURIComponent(eventId)}?${new URLSearchParams({ instanceId })}` : undefined;
+  const resource = useAdminResource<TurnEvidence>(path);
+  const { turnUsage, usageCoverage, budgetExceeded, deliverables } = resource.data ?? {};
+  return (
+    <CompactDisclosure defaultExpanded summary="回合用量与交付物">
+      <section aria-label="回合用量与交付物" className="ai0-workspace-stack">
+        {budgetExceeded && <WorkspaceStatus data-tone="warn">已达到 Token 预算</WorkspaceStatus>}
+        {turnUsage && <dl className="ai0-workspace-grid" data-columns={2}>
+          <dt>输入 Token</dt><dd>{count(turnUsage.inputTokens)}</dd>
+          <dt>输出 Token</dt><dd>{count(turnUsage.outputTokens)}</dd>
+          <dt>缓存命中 Token</dt><dd>{count(turnUsage.cachedInputTokens)}</dd>
+          <dt>累计 Token</dt><dd>{count(turnUsage.totalTokens)}</dd>
+        </dl>}
+        {usageCoverage && usageCoverage.metered < usageCoverage.requests &&
+          <small>已计量 {usageCoverage.metered} / {usageCoverage.requests} 次模型请求。</small>}
+        {usageCoverage && usageCoverage.cacheReported < usageCoverage.requests &&
+          <small>缓存用量已报告 {usageCoverage.cacheReported} / {usageCoverage.requests} 次。</small>}
+        {deliverables?.files.map(file => (
+          <WorkspaceItem key={file.path} as="article">
+            <WorkspaceRow><strong>{file.title ?? file.path}</strong><small>{count(file.byteLength)} 字节</small></WorkspaceRow>
+            {file.title && <code>{file.path}</code>}
+            {file.description && <p>{file.description}</p>}
+            <CompactDisclosure summary="SHA-256"><WorkspaceCode>{file.sha256}</WorkspaceCode></CompactDisclosure>
+          </WorkspaceItem>
+        ))}
+        {deliverables && deliverables.changes.length > 0 && <CompactDisclosure summary={`工作区变更（${deliverables.changes.length}）`}>
+          {deliverables.changes.map(change => <WorkspaceRow key={change.path}>
+            <small>{changeLabels[change.kind]} <code>{change.path}</code></small>
+            <code>+{change.addedLines ?? "?"} −{change.deletedLines ?? "?"}</code>
+          </WorkspaceRow>)}
+        </CompactDisclosure>}
+        {deliverables?.partial && <small>统计仅覆盖可读取且在大小限制内的文件。</small>}
+        {!turnUsage && !usageCoverage && !budgetExceeded && !deliverables &&
+          <WorkspaceReadState {...resource} empty="本轮未记录用量或交付物。" onRetry={resource.refresh} />}
+      </section>
+    </CompactDisclosure>
+  );
+}
 
 function Terminal({ snapshot, linkedTrace }: { snapshot?: ConsoleLiveSnapshot; linkedTrace?: string | null }) {
   const [selectedId, setSelectedId] = useState<string | undefined>();
   const [filter, setFilter] = useState("");
   const [tracks, setTracks] = useState(TRACKS);
+  const [evidenceRevision, setEvidenceRevision] = useState(0);
   const resource = useAdminResource<{ traces: VerifiableTurnTrace[] }>("runtime/traces");
   const traces = [...new Map([...(resource.data?.traces ?? []), ...(snapshot?.recentTraces ?? [])]
     .map((trace) => [trace.trace_id, trace] as const)).values()]
@@ -148,7 +193,10 @@ function Terminal({ snapshot, linkedTrace }: { snapshot?: ConsoleLiveSnapshot; l
 
   return (
     <WorkspacePage data-runtime-terminal="true">
-      <WorkspaceHeader title="链路追踪与日志"><RippleButton size="sm" onClick={resource.refresh}>刷新历史</RippleButton></WorkspaceHeader>
+      <WorkspaceHeader title="链路追踪与日志"><RippleButton size="sm" onClick={() => {
+        resource.refresh();
+        setEvidenceRevision(revision => revision + 1);
+      }}>刷新历史</RippleButton></WorkspaceHeader>
       <WorkspaceGrid columns={2}>
         <WorkspaceSection>
           <h2>可验证回合记录</h2>
@@ -181,6 +229,7 @@ function Terminal({ snapshot, linkedTrace }: { snapshot?: ConsoleLiveSnapshot; l
               <CompactDisclosure summary="表达与送达">
                 <p>{steps.step7_emitted_intent.intent_id} · {steps.step8_delivery_receipt?.status ?? "暂无送达回执"}</p>
               </CompactDisclosure>
+              <TraceEvidence key={`${selected.turn_event_id}:${evidenceRevision}`} eventId={selected.turn_event_id} instanceId={snapshot?.instanceId} />
             </WorkspaceItem>
           ) : null}
         </WorkspaceSection>

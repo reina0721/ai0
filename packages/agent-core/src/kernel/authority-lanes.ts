@@ -10,6 +10,7 @@ import {
   type AgentMessageContent,
   type AgentOutputProfile,
   type AgentPromptInput,
+  type AgentReplayTurn,
   type AgentRequestMessage,
   type AgentRound,
   type AgentStepManifest,
@@ -81,12 +82,29 @@ export function orderMessagesForPrefixStability<T extends { role: AuthorityRole 
     .map(({ item }) => item);
 }
 
+export function appendAgentRounds(messages: AgentRequestMessage[], rounds: readonly AgentRound[]) {
+  for (const round of rounds) {
+    messages.push({ role: "assistant", content: round.text, calls: round.receipts.map(receipt => receipt.call) });
+    for (const { call, result } of round.receipts) {
+      messages.push({ role: "tool", callId: call.id, name: call.name, result });
+    }
+  }
+}
+
+export function appendAgentHistory(messages: AgentRequestMessage[], history: readonly AgentReplayTurn[]) {
+  for (const turn of history) {
+    if (turn.user !== undefined) messages.push({ role: turn.userRole ?? "untrusted_observation", content: turn.user });
+    appendAgentRounds(messages, turn.rounds.filter(round => round.text || round.receipts.length));
+  }
+}
+
 export interface KernelStepAssemblyInput {
   stepId: string;
   step: number;
   signal: AbortSignal;
   inputs: readonly AgentPromptInput[];
   rounds: readonly AgentRound[];
+  history?: readonly AgentReplayTurn[];
   tools?: readonly AgentToolAdvertisement[];
   toolManifest?: AgentStepManifest["tools"];
   audience?: AudienceScope;
@@ -158,7 +176,12 @@ export function assembleKernelStep(options: KernelStepAssemblyInput): PreparedAg
 
   const messages: AgentRequestMessage[] = [];
   const promptInputs: AgentPromptInput[] = [];
+  let historyIncluded = false;
   for (const entry of orderedIncluded) {
+    if (!historyIncluded && entry.role === "user") {
+      appendAgentHistory(messages, options.history ?? []);
+      historyIncluded = true;
+    }
     const messageIndex = messages.length;
     fragments[entry.candidateIndex]!.messageIndex = messageIndex;
     messages.push({ role: entry.role, content: entry.content });
@@ -168,14 +191,10 @@ export function assembleKernelStep(options: KernelStepAssemblyInput): PreparedAg
       ...(entry.part.provenanceRefs ? { provenanceRefs: entry.part.provenanceRefs } : {})
     });
   }
+  if (!historyIncluded) appendAgentHistory(messages, options.history ?? []);
 
   const rounds = structuredClone(options.rounds);
-  for (const round of rounds) {
-    messages.push({ role: "assistant", content: round.text, calls: round.receipts.map((receipt) => receipt.call) });
-    for (const { call, result } of round.receipts) {
-      messages.push({ role: "tool", callId: call.id, name: call.name, result });
-    }
-  }
+  appendAgentRounds(messages, rounds);
 
   const tools = options.tools ? structuredClone([...options.tools]) : [];
   const output =

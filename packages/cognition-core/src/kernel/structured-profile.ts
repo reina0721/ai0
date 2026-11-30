@@ -1,4 +1,5 @@
 import { runKernelAgentTurn, singleStepDriver } from "@ai0/agent-core/kernel";
+import { upstreamTokenUsage } from "@ai0/protocol";
 import type { PromptFragmentSource, StructuredModelRequest, StructuredModelResponse, StructuredModelTransport } from "@ai0/protocol";
 
 /** A profile owns the instructions and decoder that must agree on an output shape. */
@@ -72,7 +73,7 @@ export class ProfiledInferenceClient<I, O, ProviderConfig = never> {
           const observation = prepared.prompt.observations.map(item => item.content).join("\n");
           response = await transport.generateStructured({ ...request, system, observation }, prepared.signal, onReasoning);
           yield { kind: "delta", text: JSON.stringify(response.value) ?? "" };
-          yield { kind: "finish" };
+          yield { kind: "finish", usage: upstreamTokenUsage(response.usage) };
         }
       }
     });

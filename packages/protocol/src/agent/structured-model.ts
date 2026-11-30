@@ -24,6 +24,7 @@ export interface StructuredModelRequest<T, ProviderConfig = never> {
   system: string;
   observation: string;
   dynamicLlmConfig?: ProviderConfig;
+  wrapFetch?: (provider: string, send: typeof fetch) => typeof fetch;
   validate(value: Record<string, unknown>): T | undefined;
 }
 

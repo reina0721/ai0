@@ -13,6 +13,7 @@ import { getEffectiveModelContextWindow } from "@ai0/model-providers";
 import {
   ExpressionEnvelopeSchema,
   PolicyGateVerdictSchema,
+  type AgentReplayTurn,
   type AudienceScope,
   type CommunicativeIntentEnvelope,
   type PolicyGateVerdict,
@@ -27,8 +28,7 @@ import {
   readInstanceArchiveConfig,
   readInstanceProfileConfig,
   resolveBoundProviderModel,
-  resolveInstanceTurnModelBinding,
-  resolveRolePreset
+  resolveInstanceTurnModelBinding
 } from "@ai0/storage";
 import { decodeLorebookSimulation } from "./asset-bundler.js";
 import { projectTurnTrace } from "./trace-projector.js";
@@ -51,6 +51,10 @@ interface ChannelTurnState {
   dialogueModelPackageId?: string;
 }
 
+export function deriveChannelSessionId(instanceId: string, target: string, channelId: string, sessionKey: string): string {
+  return createHash("sha256").update(JSON.stringify([instanceId, target, channelId, sessionKey])).digest("hex");
+}
+
 export async function handleChannelTurn(
   runtime: Ai0DaemonRuntime,
   state: ChannelTurnState,
@@ -66,6 +70,10 @@ export async function handleChannelTurn(
     ? AbortSignal.any([options.signal, lifetime])
     : lifetime;
   signal.throwIfAborted();
+  if (options.enableOwnerWorkspaceTools && !options.preview && !isSandbox && !options.scheduledOrigin) {
+    await runtime.refreshCapabilities();
+    signal.throwIfAborted();
+  }
 
   const { storage, retriever, clock, agent, coordinator, extensions: host, target } = runtime.selectTarget(modeKey);
 
@@ -89,11 +97,13 @@ export async function handleChannelTurn(
     config: instanceProfiles
   });
   const audience: AudienceScope = resolved.route.effectiveAudienceScope;
+  if (options.resume && audience !== requestedCeiling) throw new Error("The channel audience changed before suspended turn recovery");
   const archiveConfig = readInstanceArchiveConfig(runtime.instanceDir);
   const { manifest } = archiveConfig;
-  const sessionId = createHash("sha256")
-    .update(JSON.stringify([manifest.instance_id, target, channelId, sessionKey]))
-    .digest("hex");
+  const sessionId = deriveChannelSessionId(manifest.instance_id, target, channelId, sessionKey);
+  if (input.principalId && options.onToolScope) {
+    options.onToolScope(agent.createToolScope({ sessionId, principalId: input.principalId, principalTrust: principal, audience }));
+  }
   const explicitArchiveOverride = manifest.capability_slot_overrides?.reasoning?.mode === "Override";
   const profileBinding = resolved.route.primaryChat;
   const profileConfig = explicitArchiveOverride
@@ -110,7 +120,7 @@ export async function handleChannelTurn(
 
   const routedModel = resolveBoundProviderModel(routedBinding, infrastructure)?.model;
 
-  if (!options.preview) {
+  if (!options.preview && !options.resume && !options.replayScheduledEvent) {
     storage.appendEvent({
       event_id: eventId,
       wall_ts_ms: Date.now(),
@@ -129,6 +139,8 @@ export async function handleChannelTurn(
         modality,
         thread: input.thread,
         session_key: sessionKey,
+        ...(options.enableOwnerWorkspaceTools ? { owner_workspace_tools_admitted: true } : {}),
+        ...(options.scheduledOrigin ? { schedule_id: options.scheduledOrigin.scheduleId, schedule_source_event_id: options.scheduledOrigin.sourceEventId } : {}),
         profile_id: resolved.route.profileId,
         matched_rule_id: resolved.route.matchedRuleId
       }),
@@ -197,16 +209,13 @@ export async function handleChannelTurn(
   const snapBefore = coordinator.getSnapshot();
   const stateRevBefore = snapBefore.state_rev;
   const preState = { ...snapBefore.D2_CONTINUOUS_STATES.values };
-  const primaryRoleMeta = resolveRolePreset(
-    resolved.profile.roleArchetype || studioConfig.agentStudio.primaryRole
-  );
   const effectivePublicMask =
     resolved.route.socialMaskActive || audience !== "only_owner" || principal !== "owner_verified";
   const response = selectResponseContract(host, studioConfig.agentStudio.responseContract, audience);
   const continuous = runtime.getContinuousStates(modeKey);
 
   const previousFocus = state.attention.get(target);
-  const attentionFacet = !options.preview && host.listFacets(cognitionAttentionArbitratorFacet)[0];
+  const attentionFacet = !options.preview && !options.resume && host.listFacets(cognitionAttentionArbitratorFacet)[0];
   const focus =
     attentionFacet &&
     host.invokeFacet(attentionFacet, (facet) =>
@@ -329,25 +338,54 @@ export async function handleChannelTurn(
     : resolved.route.maxContextTokens || studioConfig.agentStudio.maxBlackboardTokens || 2_200;
 
   const replayableTurns = effectivePublicMask ? [] : history.filter(canReplay);
-  let workingTurnText = "";
-  if (!effectivePublicMask) {
-    if (modelWindow === undefined) {
-      workingTurnText = replayableTurns
-        .slice(-24)
-        .map((turn) => `${turn.role}: ${turn.text}`)
-        .join("\n");
-    } else {
-      const charCap = Math.max(0, Math.floor((windowPlan?.maxInputTokens ?? 4096) * 2.2));
-      const picked: string[] = [];
-      let usedChars = 0;
-      for (let i = replayableTurns.length - 1; i >= 0; i--) {
-        const line = `${replayableTurns[i]!.role}: ${replayableTurns[i]!.text}`;
-        if (usedChars + line.length > charCap) break;
-        picked.unshift(line);
-        usedChars += line.length + 1;
-      }
-      workingTurnText = picked.join("\n");
-    }
+  const previousTurns = new Map<string, { user?: string; assistant?: string }>();
+  for (const turn of replayableTurns) {
+    const source = turn.event_id.replace(/:w1$/, "");
+    const pair = previousTurns.get(source) ?? {};
+    pair[turn.role] = turn.text;
+    previousTurns.set(source, pair);
+  }
+  const replayScope = agent.createToolScope({
+    sessionId, principalId: input.principalId ?? "unknown", principalTrust: principal, audience
+  });
+  const versionedReplay = effectivePublicMask ? [] : agent.getSessionReplay(replayScope, (turn, checkpoint) => {
+    const source = turn.sourceEventId;
+    if (!source || !canReplay({ event_id: source, role: "user", text: "" })) return;
+    const current = previousTurns.get(source);
+    if (!current) return;
+    const allowedRoundSources = checkpoint.contextProvenance?.sourceEventIds.every(eventId =>
+      canReplay({ event_id: eventId, role: "user", text: "" }));
+    const canKeepTools = Boolean(current.assistant && allowedRoundSources &&
+      !checkpoint.contextProvenance?.memoryIds.length &&
+      storage.getDecisionTraceByEvent(source)?.steps.step8_delivery_receipt?.status === "completed");
+    return {
+      ...turn,
+      user: current.user !== undefined ? turn.user : undefined,
+      rounds: [
+        ...(canKeepTools ? turn.rounds.filter(round => round.receipts.length).map(round => ({ ...round, text: "" })) : []),
+        ...(current.assistant ? [{ text: current.assistant, receipts: [] }] : [])
+      ]
+    };
+  });
+  const replayByEvent = new Map(versionedReplay.map(turn => [turn.sourceEventId ?? turn.coveredSourceEventIds?.[0], turn]));
+  const shadowedAfterFirst = new Set(versionedReplay.flatMap(turn => turn.coveredSourceEventIds?.slice(1) ?? []));
+  const projectedHistory: AgentReplayTurn[] = [];
+  const historyCharLimit = windowPlan?.useModelWindow
+    ? Math.floor(Math.max(520, effectiveBlackboardBudget - 1200) * 2.2) : 1300;
+  let historyChars = 0;
+  for (const [sourceEventId, pair] of Array.from(previousTurns).reverse()) {
+    if (shadowedAfterFirst.has(sourceEventId)) continue;
+    const turn = replayByEvent.get(sourceEventId) ?? {
+      sourceEventId,
+      user: pair.user,
+      userRole: "untrusted_observation" as const,
+      rounds: pair.assistant ? [{ text: pair.assistant, receipts: [] }] : []
+    };
+    const chars = turn.coveredSourceEventIds && typeof turn.user === "string"
+      ? turn.user.length : (pair.user?.length ?? 0) + (pair.assistant?.length ?? 0) + 18;
+    if (historyChars + chars > historyCharLimit || (modelWindow === undefined && projectedHistory.length >= 12)) break;
+    projectedHistory.unshift(turn);
+    historyChars += chars;
   }
 
   const extraSlots: DynamicBlackboardSlotInput[] = [];
@@ -419,6 +457,9 @@ export async function handleChannelTurn(
   }
 
   signal.throwIfAborted();
+  if (options.resume && (suppressedReplyText !== undefined || policyGateStatus === "INTERCEPTED_POLICY")) {
+    throw new Error("Current channel policy blocks suspended turn recovery");
+  }
   if (!options.preview && policyGateStatus === "INTERCEPTED_POLICY") {
     const ym = new Date(nowMs).toISOString().slice(0, 7);
     storage.incrementPolicyInterventionCount(ym);
@@ -431,12 +472,7 @@ export async function handleChannelTurn(
       tier0_safety_invariants: "",
       narrative_self_text: archiveConfig.narrative,
       memory_projection_text: recalledMemories.slice(0, 6).map((m) => m.content_text).join("\n"),
-      ...(windowPlan?.useModelWindow
-        ? { slot_token_budgets: { "slot.tier1_working_turn": Math.max(520, effectiveBlackboardBudget - 1_200) } }
-        : {}),
-      ...(workingTurnText
-        ? { slot_content: { "slot.tier1_working_turn": workingTurnText } }
-        : {}),
+      slots: { "slot.tier1_working_turn": { max_tokens: 0, enabled: false } },
       ...(extraSlots.length > 0 ? { extra_slots: extraSlots } : {})
     },
     audience
@@ -446,10 +482,12 @@ export async function handleChannelTurn(
   const routeDecision = runtime.computeRouter.routeForRegion("W1_fast_dialogue", computeEnergy, 1.0);
   const routedModelId = dynamicLlmConfig?.model ?? routedModel?.modelId ?? "";
 
-  const contextData: Record<string, string> = {};
-  for (const slot of compiledBlackboard.slots) {
-    if (!slot.locked && slot.content) contextData[slot.slot_id] = slot.content;
-  }
+  // Bounded observations already include every fitted slot in the compiled blackboard.
+  const contextData = response?.implementation.inputFormat === "bounded_observation"
+    ? undefined
+    : Object.fromEntries(compiledBlackboard.slots
+        .filter(slot => !slot.locked && slot.content)
+        .map(slot => [slot.slot_id, slot.content]));
 
   // Stage 4: Generating via ComposedAgentRuntime.runScopedTurn
   options.onStage?.("generating");
@@ -459,6 +497,7 @@ export async function handleChannelTurn(
   let providerUsed = "local";
   let modelUsed = "policy-guard";
   let usage: import("@ai0/protocol").ChannelTokenUsage | undefined;
+  let evidence: Pick<import("@ai0/protocol").ChannelRunProcess,"turnUsage"|"usageCoverage"|"budgetExceeded"|"deliverables"> = {};
   let proposedImpulse: Record<string, string> = {};
 
   if (suppressedReplyText === undefined) {
@@ -477,7 +516,13 @@ export async function handleChannelTurn(
       channelId,
       sessionId,
       principalId: input.principalId,
-      principalTrust: principal
+      principalTrust: principal,
+      modelInstanceId: routedBinding?.modelInstanceId,
+      enableUserQuestions: options.enableUserQuestions,
+      scheduledOrigin: options.scheduledOrigin,
+      enableOwnerWorkspaceTools: !isSandbox && runtime.hasActiveInstance && venue === "private_1on1" &&
+        options.enableOwnerWorkspaceTools === true,
+      resume: options.resume
     });
 
     const synthesisInput: DialogueSynthesisInput = {
@@ -485,14 +530,7 @@ export async function handleChannelTurn(
       userText: filteredText,
       compiledBlackboardText: compiledBlackboard.compiled_prompt_text,
       personaName: studioConfig.agentStudio.displayName,
-      coreSystemPrompt: studioConfig.agentStudio.coreSystemPrompt
-        ? [
-            primaryRoleMeta?.label ? `[Role: ${primaryRoleMeta.label}]` : "",
-            studioConfig.agentStudio.coreSystemPrompt
-          ]
-            .filter(Boolean)
-            .join("\n")
-        : undefined,
+      coreSystemPrompt: studioConfig.agentStudio.coreSystemPrompt,
       signaturePhrases: studioConfig.agentStudio.signaturePhrases,
       bannedCliches: studioConfig.agentStudio.bannedCliches,
       venueType: venue,
@@ -506,7 +544,12 @@ export async function handleChannelTurn(
       contextData,
       promptSources,
       routedModelId,
-      dynamicLlmConfig
+      dynamicLlmConfig,
+      history: projectedHistory,
+      historyCanSend: () => projectedHistory.every(turn => {
+        const sources = turn.coveredSourceEventIds ?? (turn.sourceEventId ? [turn.sourceEventId] : []);
+        return sources.every(eventId => canReplay({ event_id: eventId, role: "user", text: "" }));
+      })
     };
 
     const generated = await infer(synthesisInput, signal, options.onReasoning);
@@ -517,6 +560,7 @@ export async function handleChannelTurn(
     providerUsed = generated.provider_used;
     modelUsed = generated.model_used;
     usage = generated.usage;
+    evidence = { turnUsage:generated.turnUsage, usageCoverage:generated.usageCoverage, budgetExceeded:generated.budgetExceeded, deliverables:generated.deliverables };
 
     const impulses = generated.projectStateImpulses?.(preState) ?? {};
     if (Object.keys(impulses).length > 0) {
@@ -611,6 +655,12 @@ export async function handleChannelTurn(
   const usedKnowledge = knowledgeEvidence.length > 0;
 
   storage.runInTransaction(() => {
+    if (options.scheduledOrigin) {
+      const source = storage.getEventById(options.scheduledOrigin.sourceEventId);
+      if (!source || source.redacted_at_ts_ms != null || JSON.parse(source.payload_json).channel_process_redacted) {
+        throw new Error("Scheduled origin event was withdrawn");
+      }
+    }
     storage.saveTurnDecisionTrace(trace);
     if (usedMemoryIds.length > 0) {
       storage.sqlite
@@ -671,7 +721,7 @@ export async function handleChannelTurn(
     compiledBlackboard,
     route: routeDecision,
     provider: { name: providerUsed, model: modelUsed },
-    usage,
+    usage, ...evidence,
     resolvedRoute: { ...resolved.route, primaryChat: routedBinding ?? resolved.route.primaryChat }
   };
 }

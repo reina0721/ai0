@@ -149,6 +149,14 @@ function MessageRow() {
               {turn.status === "interrupted" ? "回复已打断" : turn.status === "failed" ? "未完成回复" : "已取消请求"}
             </small>
           ) : null}
+          {!isUser && turn.process?.deliverables && <section aria-label="本轮交付物" className="ai0-chat-process">
+            {turn.process.deliverables.files.map(file=><div key={file.path}><strong>{file.title ?? file.path}</strong>
+              <p><code>{file.path}</code> · {file.byteLength} 字节</p>{file.description && <p>{file.description}</p>}
+              <details><summary>文件摘要</summary><code>{file.sha256}</code></details></div>)}
+            {turn.process.deliverables.changes.length>0 && <details><summary>工作区变更（{turn.process.deliverables.changes.length}）</summary>
+              {turn.process.deliverables.changes.map(file=><p key={file.path}><code>{file.path}</code> +{file.addedLines ?? "?"} −{file.deletedLines ?? "?"}</p>)}</details>}
+            {turn.process.deliverables.partial && <small>当前统计只覆盖可读取且在大小限制内的文件。</small>}
+          </section>}
           {!isUser && turn.unconfirmed ? <small className="ai0-chat-message__result">送达待确认</small> : null}
           <div className="ai0-chat-message__actions">
             {text && !pending ? (
@@ -233,6 +241,7 @@ function WebChatThread({ mode, visible, host, hostState, instanceId }: {
   const connected = Boolean(hostState.authToken && hostState.connected && online && !offline);
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const [steerDraft, setSteerDraft] = useState("");
   const [inspection, setInspection] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
@@ -420,6 +429,17 @@ function WebChatThread({ mode, visible, host, hostState, instanceId }: {
                     <Button variant="outlined" startIcon={<ArrowDownToLine size={14} aria-hidden="true" />} onClick={session.restoreHistory}>恢复对话显示</Button>
                   </div>
                 ) : null}
+                {session.running && latestTurn?.status === "generating" && latestTurn.canSteer && (
+                  <form className="ai0-chat-composer" onSubmit={event => {
+                    event.preventDefault();
+                    void session.steer(steerDraft).then(sent => { if (sent) setSteerDraft(""); });
+                  }}>
+                    <InputBase className="ai0-chat-composer__input" placeholder="补充当前任务的要求…"
+                      inputProps={{ "aria-label": "在途调向", maxLength: 8000 }} value={steerDraft}
+                      onChange={event => setSteerDraft(event.target.value)} />
+                    <Button type="submit" variant="outlined" disabled={!steerDraft.trim() || session.steering}>调向</Button>
+                  </form>
+                )}
                 <ComposerPrimitive.Root className="ai0-chat-composer">
                   {visible && <ContributedActions host={host} />}
                   <ComposerPrimitive.Input

@@ -5,13 +5,14 @@ const CORE_PACKAGE_DEPENDENCIES = {
   "agent-core": ["protocol", "extension-core"],
   "perception-core": ["protocol", "extension-core"],
   "expression-core": ["protocol", "extension-core"],
-  storage: ["protocol"],
-  sdk: ["protocol", "extension-core"],
+  storage: ["protocol", "character-card"],
+  sdk: ["protocol", "extension-core", "character-card"],
   "cognition-core": ["protocol", "extension-core", "agent-core"],
   "agent-runtime": ["protocol", "extension-core", "agent-core", "perception-core", "cognition-core", "expression-core"],
   gateway: ["protocol", "extension-core", "perception-core", "cognition-core", "expression-core", "storage"]
 };
 export const SHARED_LIBRARY_DEPENDENCIES = {
+  "character-card": ["protocol"],
   "model-providers": []
 };
 export const INTERNAL_ALLOWLIST = { ...CORE_PACKAGE_DEPENDENCIES, ...SHARED_LIBRARY_DEPENDENCIES };

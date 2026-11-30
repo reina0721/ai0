@@ -21,6 +21,7 @@ export interface LlmProviderConfig {
   apiKeys?: readonly string[];
   keyRotationStrategy?: KeyRotationStrategy;
   customHeaders?: Readonly<Record<string, string>>;
+  strictToolNames?: boolean;
   model?: string;
   temperature?: number;
   reasoningEffort?: ReasoningEffort;
@@ -54,7 +55,7 @@ export type UpstreamStreamMessage =
   | { role: "system"; content: string }
   | { role: "user"; content: ModelMessageContent }
   | { role: "assistant"; content: string; calls?: readonly ModelToolCall[] }
-  | { role: "tool"; callId: string; name: string; result: string };
+  | { role: "tool"; callId: string; name: string; result: string; media?: { mimeType: string; data: string } };
 
 export type ModelStreamEvent =
   | { kind: "delta" | "reasoning_delta"; text: string }
@@ -111,6 +112,7 @@ export interface StructuredModelRequest<T, ProviderConfig = LlmProviderConfig> {
   system: string;
   observation: string;
   dynamicLlmConfig?: ProviderConfig;
+  wrapFetch?: (provider: string, send: typeof fetch) => typeof fetch;
   validate(value: Record<string, unknown>): T | undefined;
 }
 

@@ -79,6 +79,8 @@ export class SensoryCoverageBucketManager {
 export type InputLifecycle = "activity" | "interim" | "commit" | "retract";
 export interface DebounceInputEvent {
   frame?: UniversalObservationFrame; lifecycle: InputLifecycle; text?: string; virtual_ts_ms?: number;
+  /** Opaque host partition for coalescing admitted events. */
+  debounceScope?: string;
 }
 export interface DebounceBatch {
   frames: UniversalObservationFrame[]; text: string; debounce_merged_events: number; first_virtual_ts_ms: number;

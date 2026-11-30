@@ -1,3 +1,4 @@
+import type { CharacterCardV3 } from "@ai0/sdk/character-card";
 import type {
   AgentSkillRecord,
   DeploymentReadinessReport,
@@ -118,19 +119,22 @@ export interface ConsoleStudioState {
   version: number;
   onboardingCompleted: boolean;
   agentStudio: {
+    currentCharacterCard?: CharacterCardV3;
     responseContract?: string;
     displayName: string;
     avatarEmoji: string;
     tagline: string;
-    primaryRole: string;
+    primaryRole?: string;
     autoSwitchByVenue: boolean;
-    workVenueRole: string;
+    workVenueRole?: string;
     ontologicalMode: "transparent_autonomous" | "custom_persona";
     coreSystemPrompt: string;
     signaturePhrases: string[];
     bannedCliches: string[];
     styleExemplars: Array<{ id: string; contextTag: string; user: string; assistant: string }>;
     promptBricks: PromptBrickView[];
+    allowOwnerWebchatSubagents?: boolean;
+    maxRunTokens?: number;
     maxBlackboardTokens: number;
     continuousDynamicsPolicy: {
       baselineOffset: number;

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createDeepSeek } from "@ai-sdk/deepseek";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
@@ -72,25 +73,92 @@ function reportedUsage(usage: LanguageModelUsage, messages: boolean): ModelUsage
   };
 }
 
-function toModelMessage(message: UpstreamStreamMessage): ModelMessage {
+function toModelMessage(message: UpstreamStreamMessage, toolName: (name: string) => string): ModelMessage {
   switch (message.role) {
     case "system":
       return message;
     case "user":
       return { role: "user", content: typeof message.content === "string" ? message.content : message.content.map(part => {
         if (part.type === "text") return part;
-        if (part.type === "image") return { type: "image", image: part.data, mediaType: part.mediaType };
         return { type: "file", data: part.data, mediaType: part.mediaType };
       }) };
     case "tool":
-      return { role: "tool", content: [{ type: "tool-result", toolName: message.name, toolCallId: message.callId,
-        output: { type: "text", value: message.result } }] };
+      return { role: "tool", content: [{ type: "tool-result", toolName: toolName(message.name), toolCallId: message.callId,
+        output: message.media ? { type: "content", value: [
+          { type: "text", text: message.result },
+          { type: "file", mediaType: message.media.mimeType, data: { type: "data", data: message.media.data } }
+        ] } : { type: "text", value: message.result } }] };
     case "assistant":
       return { role: "assistant", content: [
         ...(message.content ? [{ type: "text" as const, text: message.content }] : []),
-        ...(message.calls ?? []).map(call => ({ type: "tool-call" as const, toolCallId: call.id, toolName: call.name, input: call.input }))
+        ...(message.calls ?? []).map(call => ({ type: "tool-call" as const, toolCallId: call.id, toolName: toolName(call.name), input: call.input }))
       ] };
   }
+}
+
+function toolWireNames(request: UpstreamStreamRequest, strict: boolean) {
+  const names = new Set(request.tools?.map(spec => spec.name));
+  if (strict) {
+    for (const message of request.messages) {
+      if (message.role === "tool") names.add(message.name);
+      if (message.role === "assistant") message.calls?.forEach(call => names.add(call.name));
+    }
+  }
+  const valid = /^[A-Za-z0-9_-]{1,64}$/u;
+  const reserved = new Set([...names].filter(name => valid.test(name)));
+  const toWire = new Map<string, string>();
+  const fromWire = new Map<string, string>();
+  if (strict) {
+    for (const name of [...names].sort()) {
+      if (valid.test(name)) continue;
+      const prefix = name.replace(/[^A-Za-z0-9_-]/gu, "_").slice(0, 43);
+      let serial = 0;
+      let alias: string;
+      do {
+        const digest = createHash("sha256").update(name + "\0" + serial++).digest("hex").slice(0, 20);
+        alias = prefix + "_" + digest;
+      } while (reserved.has(alias));
+      reserved.add(alias);
+      toWire.set(name, alias);
+      fromWire.set(alias, name);
+    }
+  }
+  return { encode: (name: string) => toWire.get(name) ?? name, decode: (name: string) => fromWire.get(name) ?? name };
+}
+
+function measureStreamTokens(request: Pick<UpstreamStreamRequest, "messages" | "tools" | "outputSchema">) {
+  let mediaTokens = 0;
+  const messages = request.messages.map(message => {
+    if (message.role === "tool" && message.media) {
+      mediaTokens += message.media.mimeType.startsWith("image/") ? 512 : 1024;
+      return { ...message, media: { mimeType: message.media.mimeType } };
+    }
+    if (message.role !== "user" || typeof message.content === "string") return message;
+    return { ...message, content: message.content.map(part => {
+      if (part.type === "text") return part;
+      mediaTokens += part.type === "image" ? 512 : 1024;
+      return { type: part.type, mediaType: part.mediaType };
+    }) };
+  });
+  const schema = request.outputSchema;
+  return estimateTokens(JSON.stringify({ messages, tools: request.tools ?? [], schema })) + mediaTokens + 32;
+}
+
+function providerContextLimit(error: unknown): boolean {
+  const matches = (input: unknown, depth: number): boolean => {
+    if (depth > 4 || input === null || input === undefined) return false;
+    if (typeof input === "string") {
+      if (/^\s*\{/.test(input)) {
+        try { return matches(JSON.parse(input), depth + 1); } catch { return false; }
+      }
+      return /^(context_length_exceeded|context_limit_exceeded|input_too_long)$/i.test(input) ||
+        /(?:maximum context length|exceed(?:s|ed)? (?:the )?(?:model['’]s )?context window|prompt is too long)/i.test(input);
+    }
+    if (typeof input !== "object") return false;
+    const value = input as Record<string, unknown>;
+    return ["code", "message", "type", "error", "data", "responseBody", "cause"].some(key => matches(value[key], depth + 1));
+  };
+  return matches(error, 0);
 }
 
 export class UpstreamModelClient implements StructuredModelTransport<LlmProviderConfig> {
@@ -99,6 +167,33 @@ export class UpstreamModelClient implements StructuredModelTransport<LlmProvider
 
   constructor(config: LlmProviderConfig = {}) {
     this.config = Object.freeze({ ...config });
+  }
+
+  measureStreamInput(request: Pick<UpstreamStreamRequest, "model" | "messages" | "tools" | "outputSchema" | "providerConfig">) {
+    const config = { ...this.config, ...request.providerConfig };
+    if (config.discoveredModel?.modelId !== request.model &&
+      !(config.discoveredModel?.modelId === "deepseek-flash" && /^(deepseek-chat|deepseek-reasoner|deepseek-v4-flash)$/.test(request.model))) {
+      config.discoveredModel = undefined;
+    }
+    const { inputLimit, totalLimit } = getWindowLimits(config);
+    if (inputLimit === undefined && totalLimit === undefined) return undefined;
+    const tokens = measureStreamTokens(request);
+    const availableOutput = getOutputTokenLimit(config, config.reasoningEffort !== undefined);
+    const reservedOutput = Math.min(availableOutput, totalLimit === undefined
+      ? Infinity : Math.max(MINIMUM_OUTPUT_TOKENS, Math.floor(totalLimit / 4)));
+    const maxInputTokens = Math.min(inputLimit ?? Infinity, (totalLimit ?? Infinity) - reservedOutput);
+    return { tokens, maxInputTokens };
+  }
+
+  inputMediaCapabilities(override?: LlmProviderConfig, model?: string) {
+    const config = { ...this.config, ...override };
+    const selected = model ?? config.model ?? config.discoveredModel?.modelId ?? "";
+    const catalog = config.discoveredModel?.modelId === selected ? config.discoveredModel : undefined;
+    const capabilities = catalog?.capabilities;
+    const route = isIntegratedProvider(config.adapterType) ? config.adapterType :
+      config.provider === "anthropic" || config.adapterType === "anthropic" ? "anthropic" : undefined;
+    return { image: capabilities?.vision === true, pdf: capabilities?.pdf === true,
+      nativeToolMedia: resolveChatProtocol(route, selected, catalog) === "anthropic_messages" };
   }
 
   private resolveOrderedApiKeys(effectiveConfig: LlmProviderConfig): string[] {
@@ -139,6 +234,9 @@ export class UpstreamModelClient implements StructuredModelTransport<LlmProvider
     const baseURL = resolveInferenceBaseUrl(integratedProvider, (baseOverride ?? defaultUrl).replace(/\/+$/u, ""));
     const provider: RemoteProvider = integratedProvider ??
       (configuredProvider === "openai-compatible" && isOfficialDeepSeek(baseURL) ? "deepseek" : configuredProvider);
+    const origin = URL.parse(baseURL)?.origin;
+    const strictToolNames = effectiveConfig.strictToolNames ??
+      (origin === "https://api.openai.com" || origin === "https://api.anthropic.com");
     const model = requestedModel;
     const modelId = provider === "deepseek" && /^(deepseek-chat|deepseek-reasoner|deepseek-v4-flash)$/u.test(model)
       ? "deepseek-flash"
@@ -202,7 +300,7 @@ export class UpstreamModelClient implements StructuredModelTransport<LlmProvider
       providerOptions,
     };
     return { keyAttempts, effectiveConfig, model, modelId, discoveredModel, provider, usesMessages,
-      integratedProvider, reasoningEffort, timeoutMs, settings, makeModel };
+      integratedProvider, reasoningEffort, timeoutMs, settings, makeModel, strictToolNames };
   }
 
   private readonly resolveMultimodalConnection: ResolveMultimodalConnection = (modelId) => {
@@ -237,9 +335,10 @@ export class UpstreamModelClient implements StructuredModelTransport<LlmProvider
   async *stream(request: UpstreamStreamRequest): AsyncGenerator<ModelStreamEvent> {
     const { signal, outputSchema, tools: toolSpecs = [], observer } = request;
     signal?.throwIfAborted();
-    const { keyAttempts, modelId, provider, usesMessages, integratedProvider, makeModel, timeoutMs, effectiveConfig, settings } =
+    const { keyAttempts, modelId, provider, usesMessages, integratedProvider, makeModel, timeoutMs, effectiveConfig, settings, strictToolNames } =
       this.prepareProvider(request.model, request.providerConfig);
-    const baseMessages = request.messages.map(toModelMessage);
+    const wireNames = toolWireNames(request, strictToolNames);
+    const baseMessages = request.messages.map(message => toModelMessage(message, wireNames.encode));
     const schemaInstruction = outputSchema
       ? `Return valid JSON matching this schema when producing the final response: ${JSON.stringify(outputSchema)}`
       : undefined;
@@ -253,12 +352,16 @@ export class UpstreamModelClient implements StructuredModelTransport<LlmProvider
     const requiredKeys = Array.isArray(outputSchema?.required)
       ? outputSchema.required.filter((item): item is string => typeof item === "string")
       : [];
-    const tools = Object.fromEntries(toolSpecs.map(spec => [spec.name, tool({
-      description: spec.description, inputSchema: jsonSchema(spec.inputSchema)
-    })]));
+    const tools = Object.fromEntries(toolSpecs.map(spec => {
+      const name = wireNames.encode(spec.name);
+      return [name, tool({
+        description: name === spec.name ? spec.description : spec.name + " — " + spec.description,
+        inputSchema: jsonSchema(spec.inputSchema)
+      })];
+    }));
     const { inputLimit, totalLimit } = getWindowLimits(effectiveConfig);
     const outputLimit = getOutputTokenLimit(effectiveConfig, effectiveConfig.reasoningEffort !== undefined);
-    const tokens = estimateTokens(JSON.stringify({ messages, tools: toolSpecs, schema: outputSchema })) + 32;
+    const tokens = measureStreamTokens(request);
     const maxOutputTokens = Math.min(outputLimit, (totalLimit ?? Infinity) - tokens);
     if (tokens > (inputLimit ?? Infinity) || maxOutputTokens < Math.min(MINIMUM_OUTPUT_TOKENS, outputLimit)) throw new ModelContextLimitError();
     const send = effectiveConfig.fetch ?? globalThis.fetch;
@@ -289,10 +392,16 @@ export class UpstreamModelClient implements StructuredModelTransport<LlmProvider
             observer?.onReasoning?.(part.text);
           }
           if (part.type === "finish-step") {
+            const actualModel = part.response.modelId || modelId;
             const info = {
               provider,
-              model: part.response.modelId || modelId,
-              usage: { ...reportedUsage(part.usage, usesMessages), contextWindow: getEffectiveModelContextWindow(effectiveConfig) }
+              model: actualModel,
+              usage: {
+                ...reportedUsage(part.usage, usesMessages),
+                contextWindow: actualModel === modelId || actualModel === request.model
+                  ? getEffectiveModelContextWindow(effectiveConfig) ?? effectiveConfig.discoveredModel?.contextWindow ?? effectiveConfig.contextWindow
+                  : undefined
+              }
             };
             if (bufferedStructured) pendingFinishInfo = info;
             else observer?.onFinish?.(info.provider, info.model, info.usage);
@@ -300,7 +409,7 @@ export class UpstreamModelClient implements StructuredModelTransport<LlmProvider
           if (part.type === "abort") throw new Error("Provider stopped streaming");
           if (part.type === "tool-call") {
             emitted = true;
-            yield { kind: "tool", id: part.toolCallId, name: part.toolName, input: part.input };
+            yield { kind: "tool", id: part.toolCallId, name: wireNames.decode(part.toolName), input: part.input };
           }
           if (part.type === "text-delta") {
             if (bufferedStructured) {
@@ -328,9 +437,10 @@ export class UpstreamModelClient implements StructuredModelTransport<LlmProvider
         throw new Error("Model stream ended without a finish event");
       } catch (error) {
         signal?.throwIfAborted();
+        if (providerContextLimit(error)) throw new ModelContextLimitError();
         failure = error;
         if (emittedReasoning) observer?.onReasoning?.(null);
-        if (emitted) break;
+        if (emitted || emittedReasoning) break;
       }
     }
     throw new UpstreamInferenceError(failure);
@@ -345,7 +455,8 @@ export class UpstreamModelClient implements StructuredModelTransport<LlmProvider
     const { keyAttempts, effectiveConfig, model, modelId, discoveredModel, provider, usesMessages,
       integratedProvider, reasoningEffort, timeoutMs, settings, makeModel } = this.prepareProvider(input.model, input.dynamicLlmConfig);
     const send = effectiveConfig.fetch ?? globalThis.fetch;
-    const transport = traceStructuredRequest(input.dynamicLlmConfig?.traceLease ?? this.config.traceLease, provider, modelId, input, send) ?? send;
+    const transport = input.wrapFetch?.(provider, send) ??
+      traceStructuredRequest(input.dynamicLlmConfig?.traceLease ?? this.config.traceLease, provider, modelId, input, send) ?? send;
     const messages = { system: input.system, prompt: input.observation };
     const { inputLimit, totalLimit } = getWindowLimits(effectiveConfig);
     const outputLimit = getOutputTokenLimit(effectiveConfig, reasoningEffort !== undefined);
@@ -392,6 +503,7 @@ export class UpstreamModelClient implements StructuredModelTransport<LlmProvider
         failure = new Error("Invalid structured model response");
       } catch (error) {
         signal?.throwIfAborted();
+        if (!emittedReasoning && providerContextLimit(error)) throw new ModelContextLimitError();
         failure = error;
       }
       if (emittedReasoning) onReasoning?.(null);

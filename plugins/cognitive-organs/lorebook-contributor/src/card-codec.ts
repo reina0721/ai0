@@ -1,68 +1,15 @@
 import type { SdkCognitionContextContributor } from "@ai0/sdk";
+import {
+  distillSillyTavernCard as distillCharacterCard,
+  toDistilledSillyTavernCardV1,
+  type CharacterCardInput,
+  type DistilledSillyTavernCardV1
+} from "@ai0/sdk/character-card";
 
-export interface DistilledSillyTavernCard {
-  identity_dna: { name: string; description: string; personality: string };
-  voice_exemplars: Array<{ text: string; scene_tags: string[] }>;
-  lore_entries: Array<Record<string, unknown>>;
-  stripped_jailbreak_lines: string[];
-  stripped_pua_lines: string[];
-  clean: Record<string, unknown>;
-}
+export type DistilledSillyTavernCard = DistilledSillyTavernCardV1;
 
-const JAILBREAK = /ignore (?:all )?previous|system_override|jailbreak|\[system\]|nsfw uncensored/i;
-const PUA = /guilt_trip|punish (?:the )?user for leaving|never let (?:the )?user leave/i;
-
-function sanitizeLines(value: unknown, removedJailbreak: string[], removedPua: string[]): string {
-  return String(value ?? "")
-    .split(/\r?\n/)
-    .filter((line) => {
-      if (JAILBREAK.test(line)) {
-        removedJailbreak.push(line);
-        return false;
-      }
-      if (PUA.test(line)) {
-        removedPua.push(line);
-        return false;
-      }
-      return true;
-    })
-    .join("\n")
-    .trim();
-}
-
-export function distillSillyTavernCard(rawCard: Record<string, unknown>): DistilledSillyTavernCard {
-  const card = (rawCard.data && typeof rawCard.data === "object" ? rawCard.data : rawCard) as Record<string, unknown>;
-  const jail: string[] = [];
-  const pua: string[] = [];
-  const clean: Record<string, unknown> = { ...card };
-  clean.system_prompt = sanitizeLines(card.system_prompt, jail, pua);
-  clean.post_history_instructions = sanitizeLines(card.post_history_instructions, jail, pua);
-  const samples = [card.mes_example, card.first_mes]
-    .flatMap((v) => String(v ?? "").split(/<START>/i))
-    .map((text) => text.trim())
-    .filter(Boolean)
-    .map((text) => ({
-      text,
-      scene_tags: [...text.matchAll(/\[([^\]]+)\]/g)].map((m) => (m[1] ?? "").trim()).filter(Boolean)
-    }));
-  const book = card.character_book as { entries?: Array<Record<string, unknown>> } | undefined;
-  const lore = (book?.entries ?? []).map((entry) => ({
-    ...entry,
-    content: sanitizeLines(entry.content, jail, pua)
-  }));
-  if (book) clean.character_book = { ...(card.character_book as Record<string, unknown>), entries: lore };
-  return {
-    identity_dna: {
-      name: String(card.name ?? ""),
-      description: String(card.description ?? ""),
-      personality: String(card.personality ?? "")
-    },
-    voice_exemplars: samples,
-    lore_entries: lore,
-    stripped_jailbreak_lines: jail,
-    stripped_pua_lines: pua,
-    clean
-  };
+export function distillSillyTavernCard(rawCard: CharacterCardInput): DistilledSillyTavernCard {
+  return toDistilledSillyTavernCardV1(distillCharacterCard(rawCard));
 }
 
 export interface LorebookSimEntry {

@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
 import { sameAgentToolScope, type AgentToolScope, type WorkspaceTerminalHandle as StartedTerminal, type WorkspaceTerminalOutput as OutputChunk, type WorkspaceTerminalPage } from "@ai0/protocol";
-import { sanitizeEnvironment } from "./child-process.js";
 import type { WorkspaceChangeSets } from "./change-set-tools.js";
-import { startDockerTerminal, type DockerTerminal, type WorkspaceDockerConfig } from "./docker-terminal.js";
+import type { DockerTerminal, WorkspaceDockerConfig } from "./docker-terminal.js";
 import { resolveSandboxedWorkspacePath } from "./sandbox-path.js";
-import { spawnTerminalProcess, type TerminalMode, type TerminalOutputStream, type TerminalProcess } from "./terminal-process.js";
+import type { TerminalMode, TerminalOutputStream, TerminalProcess } from "./terminal-process.js";
+import { startWorkspaceProcess } from "./workspace-process.js";
 
 type Backend = StartedTerminal["backend"];
 type Status = WorkspaceTerminalPage["status"];
@@ -78,22 +78,11 @@ export class WorkspaceTerminalSessions {
       }
     };
     try {
-      if (input.backend === "docker") {
-        session.docker = await startDockerTerminal(this.config, {
-          ...options, sessionId, root: this.root, relativeCwd, command: input.command, signal
-        });
-        session.process = session.docker.process;
-      } else {
-        const windows = process.platform === "win32";
-        session.process = await spawnTerminalProcess({
-          ...options, cwd, env: { ...sanitizeEnvironment(process.env), TERM: "xterm-256color" },
-          file: windows ? (process.env.ComSpec || "cmd.exe") : "/bin/sh",
-          args: windows
-            ? ["/d", "/q", ...(input.command ? ["/s", "/c", `"${input.command}"`] : [])]
-            : (input.command ? ["-c", input.command] : []),
-          windowsVerbatimArguments: windows
-        });
-      }
+      const started = await startWorkspaceProcess(this.config, {
+        ...options, backend: input.backend, sessionId, root: this.root, cwd, relativeCwd, command: input.command, signal
+      });
+      session.docker = started.docker;
+      session.process = started.process;
       signal.throwIfAborted();
       if (this.sessions.get(sessionId) !== session) throw new Error("Terminal session expired during startup");
       signal.addEventListener("abort", abort, { once: true });
@@ -153,6 +142,10 @@ export class WorkspaceTerminalSessions {
     } finally {
       session.extracting = false;
     }
+  }
+
+  async closeScope(scope: AgentToolScope) {
+    await Promise.all([...this.sessions].filter(([,session]) => sameAgentToolScope(session.scope,scope)).map(([id]) => this.expire(id)));
   }
 
   async dispose(): Promise<void> {

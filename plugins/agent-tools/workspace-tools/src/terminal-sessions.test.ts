@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
-import type { AgentToolScope } from "@ai0/protocol";
+import type { AgentBackgroundJobSpec, AgentToolScope } from "@ai0/protocol";
 import { WorkspaceChangeSets } from "./change-set-tools.js";
+import { createCommandTool } from "./command-tool.js";
 import { WorkspaceTerminalSessions } from "./terminal-sessions.js";
 import { WorkspaceTransaction } from "./workspace-transaction.js";
 
@@ -65,6 +66,42 @@ async function fixture(run: (root: string, sessions: WorkspaceTerminalSessions, 
 }
 
 describe("workspace terminal lifecycle", () => {
+  it.skipIf(!dockerImage)("runs a one-shot command in the isolated Docker backend and keeps its exit code", async () => fixture(async root => {
+    writeFileSync(join(root, "subject.txt"), "host");
+    const tool = createCommandTool(root, { docker_image: dockerImage, docker_wsl_distribution: dockerDistribution }, 20_000, 20_000);
+    const result = await tool.execute({
+      kind: "tool", id: "command", name: tool.name,
+      input: { backend: "docker", command: "printf container > subject.txt; cat subject.txt; printf problem >&2; exit 7" }
+    }, signal);
+    expect(result).toMatchObject({ status: "verified", value: {
+      exitCode: 7, stdout: "container", stderr: "problem", timedOut: false
+    } });
+    expect(readFileSync(join(root, "subject.txt"), "utf8")).toBe("host");
+  }), 30_000);
+
+  it.skipIf(!dockerImage)("settles a background Docker command with a scoped change preview and leaves host files untouched", async () => fixture(async (root, _sessions, changeSets) => {
+    writeFileSync(join(root, "subject.txt"), "host");
+    const tool = createCommandTool(root, { docker_image: dockerImage, docker_wsl_distribution: dockerDistribution }, 20_000, 20_000, undefined, changeSets);
+    let spec: AgentBackgroundJobSpec | undefined;
+    const result = await tool.execute({
+      kind: "tool", id: "command", name: tool.name,
+      input: { backend: "docker", command: "printf staged > subject.txt; printf done", previewChanges: true, runInBackground: true }
+    }, signal, {
+      scope: owner, audience: owner.audience,
+      backgroundJobs: { start(job) { spec = job; return { jobId: "job_docker" }; } }
+    });
+    expect(result).toEqual({ status: "verified", value: { jobId: "job_docker" } });
+    const outcome = await spec!.run({ signal, write() {} }) as { preview: { changeSetId: string } };
+    expect(outcome).toMatchObject({
+      exitCode: 0, execution: "exited", stdoutBytes: 4, stderrBytes: 0,
+      preview: { changeSetId: expect.any(String), fileCount: 1 }
+    });
+    const changeSet = changeSets.inspect(owner, outcome.preview.changeSetId);
+    expect(changeSet.files).toEqual([expect.objectContaining({ path: "subject.txt" })]);
+    expect(() => changeSets.inspect(other, outcome.preview.changeSetId)).toThrow();
+    expect(readFileSync(join(root, "subject.txt"), "utf8")).toBe("host");
+  }), 30_000);
+
   it("resumes scoped pipe output and supports separated streams and cancellation", async () => fixture(async (_, sessions) => {
     const abort = new AbortController();
     const { sessionId } = await sessions.start(owner, { backend: "host", mode: "pipe" }, abort.signal);

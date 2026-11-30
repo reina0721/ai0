@@ -4,6 +4,7 @@ import {
   DeliveryReceiptSchema,
   InteractionChannelSchema,
   type AgentSkillRecord,
+  type AgentSkillManual,
   type AgentToolDefinition,
   type AgentToolResult,
   type AgentValueSchema,
@@ -25,6 +26,7 @@ import {
   expressionRealizerFacet,
   perceptionSourceFacet
 } from "./facets.js";
+import { bindSkillFiles } from "./skill-files.js";
 
 export interface ConfiguredCarriers {
   servers: readonly McpServerConfig[];
@@ -56,6 +58,7 @@ export interface McpCarrierTransport {
 export interface CarrierProjectionSource {
   value?: unknown;
   allowedTools?: readonly string[];
+  manual?: Omit<AgentSkillManual, "id" | "instructions" | "allowedTools">;
   read?(signal: AbortSignal): Promise<string>;
   reportReadFailure?(failed: boolean): void;
   tool?: AgentToolDefinition;
@@ -170,7 +173,12 @@ export function passiveConsoleSlot(raw: unknown) {
 export const defaultCarrierProjectors: CarrierProjectors = new Map<string, CarrierProjectionRoute>([
   ["agent.skill_manual@1", (scope, source, route) => {
     if (typeof source.value !== "string") throw new Error("Manual requires local instructional text");
-    scope.contributeFacet(agentSkillManualFacet, { id: route.source, instructions: source.value, allowedTools: source.allowedTools });
+    scope.contributeFacet(agentSkillManualFacet, {
+      ...source.manual,
+      id: route.source,
+      instructions: source.value.replaceAll("$ARGUMENTS", "[arguments from the current user message]"),
+      allowedTools: source.allowedTools
+    });
   }],
   ["agent.context_contributor@1", (scope, source, route) => {
     if (!source.read && typeof source.value !== "string") throw new Error("Context requires a readable source");
@@ -339,8 +347,8 @@ export interface MountCarrierProjectionsOptions {
   reportReadFailure?(route: CarrierProjection, failed: boolean): void;
 }
 
-export function resolveEffectiveSkillProjections(skill: Pick<AgentSkillRecord, "projections" | "bodyMarkdown">): readonly CarrierProjection[] {
-  if (skill.projections !== undefined) return skill.projections;
+export function resolveEffectiveSkillProjections(skill: Pick<AgentSkillRecord, "projections" | "bodyMarkdown" | "workspaceRoot">): readonly CarrierProjection[] {
+  if (!skill.workspaceRoot && skill.projections !== undefined) return skill.projections;
   if (!skill.bodyMarkdown.trim()) return [];
   return [{ source: "body", facet: "agent.skill_manual", version: 1 }];
 }
@@ -356,11 +364,14 @@ export function mountCarrierProjections(
   scope.onDispose(() => lifetime.abort());
   const compileSchema = options.compileSchema ?? compileJsonSchemaValueValidator;
   const skills = origin?.kind === "skill" && skillSources(origin.skill);
-  const routes = manifest.projections ?? (origin?.kind === "skill" ? resolveEffectiveSkillProjections(origin.skill) : []);
+  const routes = origin?.kind === "skill" && origin.skill.workspaceRoot
+    ? resolveEffectiveSkillProjections(origin.skill)
+    : manifest.projections ?? (origin?.kind === "skill" ? resolveEffectiveSkillProjections(origin.skill) : []);
   for (const route of routes) {
     const target = route.facet + "@" + route.version;
     try {
-      const project = options.projectors?.get(target) ?? defaultCarrierProjectors.get(target);
+      const project = (origin?.kind === "skill" && origin.skill.workspaceRoot ? undefined : options.projectors?.get(target))
+        ?? defaultCarrierProjectors.get(target);
       if (!project) throw new Error("Unsupported target version");
       let source: CarrierProjectionSource | undefined;
       if (origin?.kind === "mcp") {
@@ -374,9 +385,22 @@ export function mountCarrierProjections(
       }
       if (!source) throw new Error("Unknown carrier source");
       if (origin?.kind === "skill") {
+        const { skill } = origin;
+        const allowlist = skill.requiredMcpTools.length ? skill.requiredMcpTools : undefined;
+        const allowedTools = skill.allowedTools && allowlist
+          ? skill.allowedTools.filter(tool => allowlist.includes(tool))
+          : skill.allowedTools ?? allowlist;
         source = {
           ...source,
-          allowedTools: origin.skill.requiredMcpTools.length > 0 ? origin.skill.requiredMcpTools : undefined
+          allowedTools,
+          manual: route.facet === "agent.skill_manual" ? {
+            slug: skill.slug,
+            whenToUse: skill.whenToUse,
+            invocationPolicy: skill.invocationPolicy,
+            originTrust: skill.originTrust,
+            documentDigest: skill.documentDigest,
+            ...(skill.documentDigest ? bindSkillFiles(skill) : {})
+          } : undefined
         };
       }
       project(scope, source, route, lifetime.signal);

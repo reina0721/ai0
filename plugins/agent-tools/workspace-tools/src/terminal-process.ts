@@ -1,7 +1,7 @@
 import { spawn, type SpawnOptionsWithoutStdio } from "node:child_process";
 import { createRequire } from "node:module";
 import type * as NodePty from "@lydell/node-pty";
-import { terminateChildTree } from "./child-process.js";
+import { terminateChildTree, terminateProcessGroup } from "./child-process.js";
 
 export type TerminalOutputStream = "stdout" | "stderr" | "pty";
 export type TerminalMode = "pipe" | "pty";
@@ -21,6 +21,8 @@ export interface TerminalSpawn {
   columns: number;
   rows: number;
   windowsVerbatimArguments?: boolean;
+  closeInput?: boolean;
+  outputBytes?: (stream: "stdout" | "stderr", chunk: Buffer) => void;
   output: (stream: TerminalOutputStream, text: string) => void;
   exit: (code: number | null) => void;
 }
@@ -59,9 +61,16 @@ export async function spawnTerminalProcess(options: TerminalSpawn): Promise<Term
   };
   const child = spawn(file, args, spawnOptions);
   let running = true;
-  child.stdout.setEncoding("utf8").on("data", (text: string) => output("stdout", text));
-  child.stderr.setEncoding("utf8").on("data", (text: string) => output("stderr", text));
+  const { outputBytes } = options;
+  if (outputBytes) {
+    child.stdout.on("data", (chunk: Buffer) => outputBytes("stdout", chunk));
+    child.stderr.on("data", (chunk: Buffer) => outputBytes("stderr", chunk));
+  } else {
+    child.stdout.setEncoding("utf8").on("data", (text: string) => output("stdout", text));
+    child.stderr.setEncoding("utf8").on("data", (text: string) => output("stderr", text));
+  }
   child.stdin.on("error", () => {});
+  if (options.closeInput) child.stdin.end();
   const exited = new Promise<void>(resolve => {
     child.once("close", code => {
       running = false;
@@ -87,14 +96,7 @@ export async function spawnTerminalProcess(options: TerminalSpawn): Promise<Term
     resize() { throw new Error("Only PTY sessions can be resized"); },
     async close() {
       if (!child.pid || !running) return;
-      if (process.platform === "win32") await terminateChildTree(child.pid, () => child.kill());
-      else {
-        try {
-          process.kill(-child.pid, "SIGKILL");
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
-        }
-      }
+      await terminateProcessGroup(child.pid, () => child.kill());
       await waitForExit(exited);
     }
   };

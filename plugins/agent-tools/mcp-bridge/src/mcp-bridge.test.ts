@@ -35,9 +35,15 @@ describe("builtin.mcp-bridge persistent session pool & stdio MCP client bridge",
           "  if (msg.id === undefined) return;",
           "  let result = {};",
           '  if (msg.method === "initialize") {',
-          '    result = { protocolVersion: msg.params.protocolVersion, serverInfo: { name: "demo-mcp", version: "1.0.0" }, capabilities: { tools: { listChanged: true }, resources: { subscribe: true } } };',
+          '    result = { protocolVersion: msg.params.protocolVersion, serverInfo: { name: "demo-mcp", version: "1.0.0" }, capabilities: { tools: { listChanged: true }, resources: { subscribe: true }, prompts: {} } };',
           '  } else if (msg.method === "tools/list") {',
           "    result = { tools };",
+          '  } else if (msg.method === "resources/templates/list") {',
+          '    result = { resourceTemplates: [{ uriTemplate: "memo://{id}", name: "Memo" }] };',
+          '  } else if (msg.method === "prompts/list") {',
+          '    result = msg.params?.cursor ? { prompts: [{ name: "second" }] } : { nextCursor: "page2", prompts: [{ name: "summary", arguments: [{ name: "topic", required: true }] }] };',
+          '  } else if (msg.method === "prompts/get") {',
+          '    result = { messages: [{ role: "user", content: { type: "text", text: msg.params.arguments.topic } }] };',
           '  } else if (msg.method === "resources/list") {',
           "    result = { resources };",
           '  } else if (msg.method === "tools/call" && msg.params?.name === "echo_upper") {',
@@ -76,7 +82,7 @@ describe("builtin.mcp-bridge persistent session pool & stdio MCP client bridge",
       const tools = createMcpBridgeToolDefinitions(config, pool!);
 
       const byName = new Map(tools.map((t) => [t.name, t]));
-      expect([...byName.keys()]).toEqual(["mcp.list_servers_and_tools", "mcp.call_tool", "mcp.read_resource"]);
+      expect([...byName.keys()]).toEqual(["mcp.list_servers_and_tools", "mcp.call_tool", "mcp.get_prompt", "mcp.read_resource"]);
       expect(byName.get("mcp.call_tool")?.resultTaint).toBe("untrusted_external");
       expect(byName.get("mcp.read_resource")?.resultTaint).toBe("untrusted_external");
 
@@ -92,12 +98,19 @@ describe("builtin.mcp-bridge persistent session pool & stdio MCP client bridge",
             {
               server: "demo",
               transport: "stdio",
-              resources: [{ uri: "memo://architecture" }]
+              resources: [{ uri: "memo://architecture" }],
+              prompts: [{ name: "summary" }, { name: "second" }],
+              resourceTemplates: [{ uriTemplate: "memo://{id}" }]
             }
           ]
         }
       });
 
+      const prompt = byName.get("mcp.get_prompt")!;
+      expect(prompt.resultTaint).toBe("untrusted_external");
+      expect(await prompt.execute({ kind: "tool", id: "prompt", name: prompt.name, input: {
+        server: "demo", name: "summary", arguments: { topic: "review" }
+      } }, signal)).toMatchObject({ status: "verified", value: { messages: [{ role: "user", content: { text: "review" } }] } });
       const bump1 = await byName.get("mcp.call_tool")!.execute(
         { kind: "tool", id: "b1", name: "mcp.call_tool", input: { server: "demo", tool: "bump_counter", arguments: {} } },
         signal

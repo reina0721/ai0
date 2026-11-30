@@ -214,9 +214,7 @@
 .ai0-modal-card.MuiDialog-paper { padding: 14px; display: grid; gap: 12px; }
 .ai0-onboarding-header, .ai0-onboarding-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ai0-onboarding-footer, .ai0-onboarding-actions { flex-wrap: wrap; }
-.ai0-onboarding-grid, .ai0-onboarding-roles { display: grid; gap: 8px; }
-.ai0-onboarding-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 268px), 1fr)); }
-.ai0-onboarding-roles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); }
+.ai0-onboarding-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 268px), 1fr)); }
 .ai0-onboarding-section { display: grid; align-content: start; gap: 9px; padding: 10px; border: 1px solid var(--ai0-line); border-radius: 9px; }
 .ai0-onboarding-field { display: grid; gap: 4px; }
 .ai0-onboarding-field > :is(label, span) { font-size: 12px; font-weight: 560; }

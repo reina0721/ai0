@@ -9,14 +9,14 @@ import {
   InstanceConsoleStudioConfigSchema,
   listHostBlueprints,
   listHostCharacterCards,
+  parseCharacterCardV3,
   readConsoleStudioConfig,
   readInstanceArchiveConfig,
   writeExtensionRuntimeConfig,
-  type CoWorkTaskEntry,
-  type RolePresetId
+  type CoWorkTaskEntry
 } from "@ai0/storage";
 import { type Ai0DaemonRuntime } from "./index.js";
-import { completeOnboarding, lifecycleErrorResponse } from "./instance-lifecycle.js";
+import { completeOnboarding, lifecycleErrorResponse, LifecycleRequestError } from "./instance-lifecycle.js";
 import {
   createNewAgentInstance,
   createPrivacyScrubbedReleasePackage,
@@ -28,7 +28,7 @@ import {
 } from "./studio-instance.js";
 import { dispatchOrAdvanceCoWorkTask } from "./studio-tasks.js";
 import { readConversation } from "./studio-conversations.js";
-import { updateStudioConfig } from "./studio-config.js";
+import { prepareStudioConfigPatch, updateStudioConfig } from "./studio-config.js";
 import { parseMode, readJsonObject, isOwnerRequest } from "./http-helpers.js";
 
 function acceptStudioTaskEdits(runtime: Ai0DaemonRuntime, proposed: unknown): CoWorkTaskEntry[] | undefined {
@@ -84,7 +84,10 @@ export function registerStudioHttpRoutes(app: Hono, runtime: Ai0DaemonRuntime): 
     const patch = (
       typeof body.patch === "object" && body.patch !== null ? body.patch : body
     ) as Record<string, unknown>;
-    if (("agency" in patch || "ecosystem" in patch) && !isOwnerRequest(runtime, c)) {
+    const studioPatch = patch.agentStudio;
+    const editsIdentity = studioPatch !== null && typeof studioPatch === "object" &&
+      ["currentCharacterCard", "displayName", "coreSystemPrompt"].some(field => Object.hasOwn(studioPatch, field));
+    if (("agency" in patch || "ecosystem" in patch || editsIdentity) && !isOwnerRequest(runtime, c)) {
       return c.json({ error: "UNAUTHORIZED" }, 401);
     }
     if ("agency" in patch) {
@@ -161,6 +164,7 @@ export function registerStudioHttpRoutes(app: Hono, runtime: Ai0DaemonRuntime): 
     ) as typeof base | undefined;
     const parsed = InstanceConsoleStudioConfigSchema.safeParse(override ?? base);
     if (!parsed.success) return c.json({ error: "INVALID_STUDIO_DRAFT" }, 400);
+    const draft = override ? prepareStudioConfigPatch(base, parsed.data) : base;
     const turn = {
       text: typeof body.text === "string" ? body.text : "",
       principalId: "owner:local",
@@ -173,7 +177,7 @@ export function registerStudioHttpRoutes(app: Hono, runtime: Ai0DaemonRuntime): 
       venue_type: "private_1on1" | "public_livestream"
     ) => {
       try {
-        return await runtime.previewChannelRequest({ ...turn, audience_scope, venue_type }, parsed.data);
+        return await runtime.previewChannelRequest({ ...turn, audience_scope, venue_type }, draft);
       } catch (error) {
         if (error instanceof ResponseContractUnavailable) return { unavailable: true, reason: error.message };
         throw error;
@@ -185,22 +189,27 @@ export function registerStudioHttpRoutes(app: Hono, runtime: Ai0DaemonRuntime): 
   });
 
   app.post("/api/studio/distill-apply", async (c) => {
-    const body = await readJsonObject(c);
-    const card = (
-      typeof body.card === "object" && body.card !== null ? body.card : body
-    ) as Record<string, unknown>;
-    const result = await distillAndOptionallyApplyCard(runtime, {
-      card,
-      asset: body.asset,
-      format: typeof body.format === "string" ? body.format : undefined,
-      provider: typeof body.provider === "string" ? body.provider : undefined,
-      apply: body.apply === true,
-      roleArchetype:
-        typeof body.roleArchetype === "string" && body.roleArchetype.trim()
-          ? (body.roleArchetype.trim() as RolePresetId)
-          : undefined
-    });
-    return c.json({ ok: true, ...result });
+    const { asset, card, base64Png, format, provider, apply: applyValue, roleArchetype: _legacyRole, ...inlineCard } = await readJsonObject(c);
+    const apply = applyValue === true;
+    if (apply && !isOwnerRequest(runtime, c)) return c.json({ error: "UNAUTHORIZED" }, 401);
+    try {
+      const result = await distillAndOptionallyApplyCard(runtime, {
+        asset: asset ?? card ?? (typeof base64Png === "string"
+          ? parseCharacterCardV3(Buffer.from(base64Png, "base64"))
+          : inlineCard),
+        format: typeof format === "string" ? format : undefined,
+        provider: typeof provider === "string" ? provider.trim() || undefined : undefined,
+        apply
+      });
+      return c.json({ ok: true, ...result });
+    } catch (error) {
+      if (error instanceof Error) {
+        if (error.message === "ASSET_CODEC_UNAVAILABLE") return c.json({ error: error.message }, 404);
+        if (error.message === "AMBIGUOUS_ASSET_CODEC") return c.json({ error: error.message }, 409);
+      }
+      const failure = lifecycleErrorResponse(error);
+      return c.json(failure.body, failure.status);
+    }
   });
 
   app.post("/api/studio/co-work-task", async (c) => {
@@ -264,6 +273,8 @@ export function registerStudioHttpRoutes(app: Hono, runtime: Ai0DaemonRuntime): 
   });
 
   app.post("/api/studio/publish-pack", async (c) => {
+    if (!isOwnerRequest(runtime, c)) return c.json({ error: "UNAUTHORIZED" }, 401);
+    if (!runtime.hasActiveInstance) return c.json({ error: "NO_ACTIVE_INSTANCE" }, 409);
     const body = await readJsonObject(c);
     const result = createPrivacyScrubbedReleasePackage(runtime, {
       packageType: body.packageType === "ai0pack" ? "ai0pack" : "blueprint-template",
@@ -279,13 +290,24 @@ export function registerStudioHttpRoutes(app: Hono, runtime: Ai0DaemonRuntime): 
   app.post("/api/studio/instances", async (c) => {
     if (!isOwnerRequest(runtime, c)) return c.json({ error: "UNAUTHORIZED" }, 401);
     const body = await readJsonObject(c);
-    const result = createNewAgentInstance(runtime, {
-      slug: String(body.slug ?? ""),
-      displayName: String(body.displayName ?? "New Agent"),
-      primaryRole: typeof body.primaryRole === "string" && body.primaryRole.trim() ? body.primaryRole.trim() : "assistant",
-      avatarEmoji: typeof body.avatarEmoji === "string" ? body.avatarEmoji : undefined
-    });
-    return c.json(result);
+    try {
+      const { card } = body;
+      if (card !== undefined && typeof card !== "string" &&
+        (card === null || typeof card !== "object" || Array.isArray(card))) {
+        throw new LifecycleRequestError(400, "INVALID_CHARACTER_CARD");
+      }
+      return c.json(createNewAgentInstance(runtime, {
+        slug: typeof body.slug === "string" ? body.slug : undefined,
+        displayName: typeof body.displayName === "string" ? body.displayName : undefined,
+        coreSystemPrompt: typeof body.coreSystemPrompt === "string" ? body.coreSystemPrompt : undefined,
+        cardId: typeof body.cardId === "string" ? body.cardId.trim() || undefined : undefined,
+        card: card as string | Record<string, unknown> | undefined,
+        avatarEmoji: typeof body.avatarEmoji === "string" ? body.avatarEmoji : undefined
+      }));
+    } catch (error) {
+      const failure = lifecycleErrorResponse(error);
+      return c.json(failure.body, failure.status);
+    }
   });
 
   app.get("/api/studio/blueprints", (c) => c.json({ blueprints: listHostBlueprints(runtime.hostDir) }));

@@ -25,6 +25,7 @@ export interface ModelRequestRecord<Prepared = never> {
   attempts: Array<{
     number: number;
     provider: string;
+    preparedFingerprint?: string;
     serializedFingerprint?: string;
     fields: Array<{ pointer: string; fingerprint: string; sourceIds: string[] }>;
     modelFields?: Record<string, unknown>;
@@ -123,12 +124,20 @@ export class ModelRequestJournal<Prepared = never> {
             const serialized = init?.body ?? (url instanceof Request ? await url.clone().text() : undefined);
             if (typeof serialized === "string") {
               serializedFingerprint = requestFingerprint(serialized);
-              body = JSON.parse(serialized);
+              body = JSON.parse(serialized, (key, value: unknown) => {
+                if (typeof value === "string" && (/^data:[^;,]+;base64,/i.test(value) || key === "data" && /^[A-Za-z0-9+/=]+$/.test(value) && value.length > 8)) {
+                  return "[binary:" + requestFingerprint(value) + "]";
+                }
+                return value;
+              });
             }
           } catch { /* Preserve transport behaviour for unsupported bodies. */ }
           if (this.records.get(stepId) === entry) {
             const { fields, selected } = describeWire(body && typeof body === "object" ? body as Record<string, unknown> : {}, logical);
-            entry.attempts.push({ number: entry.attempts.length + 1, provider, fields, serializedFingerprint, recordedAt: this.options.now?.(),
+            const prepared = registration.kind === "prepared" ? registration.assembly : entry.prepared;
+            const preparedFingerprint = prepared && typeof prepared === "object" && "fingerprint" in prepared &&
+              typeof prepared.fingerprint === "string" ? prepared.fingerprint : undefined;
+            entry.attempts.push({ number: entry.attempts.length + 1, provider, fields, serializedFingerprint, preparedFingerprint, recordedAt: this.options.now?.(),
               ...(this.options.captureBodies ? { modelFields: selected } : {}) });
           }
         }

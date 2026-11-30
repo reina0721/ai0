@@ -127,7 +127,10 @@ it("lists sandbox approvals across restarts and isolates live and separate archi
     expect(await (await read()).json()).toEqual({ total: 1, approvals: [{
       checkpointId: suspended[2], sessionId: "second", toolName: "confirm_fixture", createdAtMs: expect.any(Number)
     }] });
-    expect((await decide(suspended[1]!, selectedTarget, { action: "approve" })).status).toBe(404);
+    const repeated = await decide(suspended[1]!, selectedTarget, { action: "approve", modifiedInput: { draft: "approved" } });
+    expect(repeated.status).toBe(200);
+    expect(await repeated.json()).toEqual(await approved.json());
+    expect((await decide(suspended[1]!, selectedTarget, { action: "approve" })).status).toBe(409);
     expect(executedInputs).toEqual([{ draft: "approved" }]);
   } finally {
     runtime.close();

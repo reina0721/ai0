@@ -8,6 +8,11 @@
       "development": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./character-card": {
+      "development": "./src/character-card.ts",
+      "types": "./dist/character-card.d.ts",
+      "default": "./dist/character-card.js"
     }
   },
   "types": "./dist/index.d.ts",
@@ -16,6 +21,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@ai0/character-card": "workspace:*",
     "@ai0/extension-core": "workspace:*",
     "@ai0/protocol": "workspace:*",
     "yaml": "^2.9.1"

@@ -1,6 +1,6 @@
 import { countDeliveredSources, turnKnowledgeSources } from "@ai0/storage";
-import { ExtensionComposition, ExtensionCoreHost } from "@ai0/sdk";
-import { type ComposedAgentRuntime } from "@ai0/agent-runtime";
+import { canonicalSkillWorkspace, discoverDirectorySkills, ExtensionComposition, ExtensionCoreHost, parseWorkspaceSkillGrants, preferSkillRecords } from "@ai0/sdk";
+import { SuspendedTurnCheckpointFormatError, SuspendedTurnDependencyError, type ComposedAgentRuntime, type HostScheduler } from "@ai0/agent-runtime";
 import { rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { ConsoleLiveSnapshot } from "@ai0/console-webui";
@@ -14,14 +14,14 @@ import {
   VirtualClock,
   type CoordinatorDecisionTrace as KernelTurnTrace
 } from "@ai0/cognition-core";
-import type { AgentBindings, AgentOptions } from "@ai0/agent-core";
+import { computeToolInputDigest, SuspendedTurnDecisionError, type AgentBindings, type AgentOptions } from "@ai0/agent-core";
 import {
   ProviderNotConfiguredError,
   UpstreamModelClient,
   type LlmProviderConfig,
   type ModelRequestJournal
 } from "@ai0/model-providers";
-import type { AgentModelAdapter, AgentStepManifest, ApprovalResumeDecision, DeploymentReadinessReport } from "@ai0/protocol";
+import { AgentUserQuestionsSchema, sameAgentToolScope, SuspendedTurnRecoveryContextSchema, validateAgentUserQuestionAnswers, type AgentModelAdapter, type AgentStepManifest, type ApprovalResumeDecision, type DeploymentReadinessReport } from "@ai0/protocol";
 import {
   CoordinatorStorageMutator,
   deleteExtensionRuntimeState,
@@ -48,10 +48,12 @@ import { listAvailableAgentInstances } from "./studio-instance.js";
 import { ChannelRequestPreview } from "./channel-inference.js";
 import { resolveHostChatProvider, resolveProviderConfig } from "./runtime-provider.js";
 import { AI0_OPENCODE_USER_AGENT } from "./host-provider-presets.js";
+import { activeApprovalInstanceId, SuspendedDecisionNotFoundError } from "./pending-approvals.js";
 import { createUpstreamAgentAdapter, recordPreparedModelStep, tracePreparedRequest } from "./upstream-agent-adapter.js";
 import { RuntimePluginLoader, type InstallExternalPluginInput } from "./plugin-loader.js";
 import { handleChannelTurn, eventKnowledgeCollections } from "./channel-turn.js";
-import type { ChannelTurnExecutionOptions, ChannelTurnInput } from "./channel-turn-contracts.js";
+import { migrateLegacySessionReplay } from "./legacy-session-replay.js";
+import { ChannelTurnSuspended, type ChannelTurnExecutionOptions, type ChannelTurnInput } from "./channel-turn-contracts.js";
 import { buildConsoleLiveSnapshot } from "./console-snapshot.js";
 import { loadSandboxClock, sandboxDatabasePath } from "./sandbox-state.js";
 
@@ -60,11 +62,19 @@ export type StudioTaskModelAdapterFactory = (
   config: LlmProviderConfig
 ) => AgentModelAdapter | undefined;
 
+function suspendedDecisionKey(decision: ApprovalResumeDecision): string {
+  if (decision.action !== "answer_questions") return computeToolInputDigest(decision);
+  return computeToolInputDigest({ ...decision, answers: decision.answers.map(answer => ({ ...answer, selected: [...answer.selected].sort() }))
+    .sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0) });
+}
+
 export class Ai0DaemonRuntime {
+  private hostSchedulers?: Readonly<Record<"live" | "sandbox", HostScheduler>>;
   private closing?: Promise<void>;
   readonly channelUpstream: UpstreamModelClient;
   readonly channelFallbackModel?: string;
   private readonly attention = new Map<string, { channelId: string | null; switchedAt: number }>();
+  private readonly suspendedResponses = new WeakMap<CoordinatorStorageMutator, Map<string, { decisionKey: string; response: Promise<unknown> }>>();
   private readonly revoked = new Map<string, AbortController>();
   private readonly capabilityTimer: ReturnType<typeof setInterval>;
   private readonly lastIntentEventIds = { live: new Map<string, string>(), sandbox: new Map<string, string>() };
@@ -191,6 +201,7 @@ export class Ai0DaemonRuntime {
   }
 
   beginLiveRollback(): void {
+    this.hostSchedulers?.live.pause();
     this.archiveLifetimes.live.abort();
     this.modelRequests.live.clear();
     this.lastIntentEventIds.live.clear();
@@ -256,8 +267,8 @@ export class Ai0DaemonRuntime {
     let nextSandboxStorage: CoordinatorStorageMutator | undefined;
     try {
       nextSandboxStorage = new CoordinatorStorageMutator(sandboxDatabasePath(this.hostDir, layout.rootPath));
-      this.replaceLiveStorage(nextStorage);
-      this.replaceSandboxStorage(nextSandboxStorage);
+      this.replaceLiveStorage(nextStorage, layout.rootPath);
+      this.replaceSandboxStorage(nextSandboxStorage, layout.rootPath);
     } catch (error) {
       if (this.liveStorage === nextStorage) this.replaceLiveStorage(previousStorage);
       if (this.sandboxStorage === nextSandboxStorage) this.replaceSandboxStorage(previousSandboxStorage);
@@ -355,14 +366,33 @@ export class Ai0DaemonRuntime {
     const overrides = new Map<string, boolean>(config.ecosystem.plugins.map((item) => [item.id, item.enabled]));
     for (const [extId, entry] of Object.entries(persistedExtState.extensions)) {
       if (typeof entry.enabled === "boolean") overrides.set(extId, entry.enabled);
-      if (entry.config_values && Object.keys(entry.config_values).length > 0) {
-        this.pluginLoader.seedPersistedConfig(this.extensionHost, extId, entry.config_values);
-        this.pluginLoader.seedPersistedConfig(this.sandboxExtensionHost, extId, entry.config_values);
+      if (extId === "builtin.workspace-tools" || (entry.config_values && Object.keys(entry.config_values).length > 0)) {
+        this.pluginLoader.seedPersistedConfig(this.extensionHost, extId, entry.config_values ?? {});
+        this.pluginLoader.seedPersistedConfig(this.sandboxExtensionHost, extId, entry.config_values ?? {});
       }
     }
+    const workspaceConfig = this.pluginLoader.getPluginConfig(this.extensionHost, "builtin.workspace-tools").config;
+    let workspaceRoot: string | undefined;
+    try {
+      if (typeof workspaceConfig.workspace_root === "string" && workspaceConfig.workspace_root.trim()) {
+        workspaceRoot = canonicalSkillWorkspace(workspaceConfig.workspace_root.trim());
+      }
+    } catch { /* An unavailable root contributes no project skills. */ }
+    let workspaceSkillGrants: ReturnType<typeof parseWorkspaceSkillGrants> | undefined;
+    try {
+      if (workspaceRoot && typeof workspaceConfig.workspace_skill_grants_json === "string" && workspaceConfig.workspace_skill_grants_json.trim()) {
+        const grant: unknown = JSON.parse(workspaceConfig.workspace_skill_grants_json);
+        if (grant && typeof grant === "object" && "root" in grant && grant.root === workspaceRoot && "skills" in grant) {
+          workspaceSkillGrants = parseWorkspaceSkillGrants(JSON.stringify(grant.skills));
+        }
+      }
+    } catch { /* Malformed grants confer no trust. */ }
     this.pluginLoader.reload(overrides, {
       servers: readHostInfrastructureConfig(this.hostDir).mcpServers,
-      skills: listAgentSkills(this.instanceDir, this.bundledSkillsDir),
+      skills: [
+        ...preferSkillRecords(discoverDirectorySkills({ workspaceRoot, workspaceSkillGrants })),
+        ...listAgentSkills(this.instanceDir, this.bundledSkillsDir)
+      ],
       grants: Object.fromEntries(
         Object.entries(persistedExtState.extensions).map(([id, item]) => [id, item.permission_overrides])
       )
@@ -375,6 +405,7 @@ export class Ai0DaemonRuntime {
     }
     this.pendingRefresh = Promise.all([
       this.pluginLoader.mountIntoHost(this.extensionHost, this.compositions[0]!, {
+        workspaceSkillRoot: workspaceRoot,
         admitObservation: (evidence) => {
           this.liveAgent.sensoryCoverage.upsert({
             channel_id: "mcp",
@@ -420,7 +451,13 @@ export class Ai0DaemonRuntime {
     const rev = this.pluginLoader.configure(host, id, config, expected);
     if (mode === "live") {
       const plugin = this.pluginLoader.getPlugin(id);
-      writeExtensionRuntimeConfig(this.instanceDir, id, { ...config }, {
+      const persisted = { ...config };
+      if (id === "builtin.workspace-tools") {
+        const current = this.pluginLoader.getPluginConfig(host, id).config;
+        persisted.command_timeout_ms = current.command_timeout_ms;
+        persisted.command_default_timeout_ms = current.command_default_timeout_ms;
+      }
+      writeExtensionRuntimeConfig(this.instanceDir, id, persisted, {
         carrier_kind: plugin?.manifest.carrier_kind,
         facets: plugin?.manifest.facets,
         enabled: plugin?.enabled ?? true,
@@ -483,7 +520,10 @@ export class Ai0DaemonRuntime {
     return "channel.default";
   }
 
-  replaceLiveStorage(nextStorage: CoordinatorStorageMutator): void {
+  replaceLiveStorage(nextStorage: CoordinatorStorageMutator, instanceDir = this.instanceDir): void {
+    const archiveInstanceId = readInstanceArchiveConfig(instanceDir).manifest.instance_id;
+    migrateLegacySessionReplay(nextStorage, { archiveInstanceId, scopeInstanceId: instanceDir, target: "live", traceTarget: "live" });
+    this.hostSchedulers?.live.pause();
     this.liveStorage = nextStorage;
     this.liveRetriever = new HybridMemoryRetriever(nextStorage);
     this.liveHardForget = new HardForgetEngine(nextStorage.sqlite);
@@ -492,9 +532,13 @@ export class Ai0DaemonRuntime {
     this.coordinator.reconcileInterruptedWorkOnRestore();
     this.liveAgent.taskWorker.hydrateFromCoordinator();
     if (this.archiveLifetimes.live.signal.aborted) this.resetTargetLifetime("live");
+    this.hostSchedulers?.live.start();
   }
 
-  private replaceSandboxStorage(nextStorage: CoordinatorStorageMutator): void {
+  private replaceSandboxStorage(nextStorage: CoordinatorStorageMutator, instanceDir = this.instanceDir): void {
+    const archiveInstanceId = readInstanceArchiveConfig(instanceDir).manifest.instance_id;
+    migrateLegacySessionReplay(nextStorage, { archiveInstanceId, scopeInstanceId: instanceDir, target: "sandbox", traceTarget: "sandbox:console" });
+    this.hostSchedulers?.sandbox.pause();
     this.sandboxClock.restoreSandboxTimeline(loadSandboxClock(nextStorage, this.virtualClock.nowMs()));
     this.mutableState.virtualOffsetHours = (this.sandboxClock.nowMs() - this.virtualClock.nowMs()) / 3_600_000;
     this.currentSandboxStorage = nextStorage;
@@ -503,13 +547,23 @@ export class Ai0DaemonRuntime {
     this.sandboxCoordinator.restoreCheckpoint();
     this.sandboxCoordinator.reconcileInterruptedWorkOnRestore();
     this.sandboxAgent.taskWorker.hydrateFromCoordinator();
+    this.hostSchedulers?.sandbox.start();
   }
+
+  attachHostSchedulers(schedulers: Readonly<Record<"live" | "sandbox", HostScheduler>>): void {
+    this.hostSchedulers = schedulers;
+    for (const scheduler of Object.values(schedulers)) scheduler.start();
+  }
+
+  getHostScheduler(mode: "live" | "sandbox"): HostScheduler | undefined { return this.hostSchedulers?.[mode]; }
 
   async runAgent(
     input: Omit<AgentOptions, "bindings" | "adapter" | "model" | "executeTool"> & {
       bindings?: Omit<AgentBindings, "host">;
       mode?: "live" | "sandbox";
       ownerSessionId?: string;
+      enableUserQuestions?: boolean;
+      userText?: string;
     }
   ) {
     const { mode = "live", ownerSessionId, bindings, onStep, ...options } = input;
@@ -526,15 +580,25 @@ export class Ai0DaemonRuntime {
       modelInstanceId = hostChat?.binding.modelInstanceId;
       adapter = createUpstreamAgentAdapter(new UpstreamModelClient({ userAgent: AI0_OPENCODE_USER_AGENT, ...config }), config.model, { trace });
     }
+    const studioBudget = readConsoleStudioConfig(this.instanceDir).agentStudio.maxRunTokens;
+    const maxRunTokens = studioBudget === undefined ? options.maxRunTokens : Math.min(options.maxRunTokens ?? studioBudget, studioBudget);
     const scoped = await agent.runScopedTurn({
       runId: options.runId,
       ...(ownerSessionId ? { sessionId: ownerSessionId, principalId: "owner:local", principalTrust: "owner_verified" as const } : {}),
       inputs: options.inputs,
+      userText: options.userText,
+      history: ownerSessionId && agent.sessionGraph.getSession(ownerSessionId)?.channelId === "channel.headless"
+        ? agent.getSessionReplay(agent.createToolScope({
+          sessionId: ownerSessionId, principalId: "owner:local", principalTrust: "owner_verified",
+          audience: bindings?.audience ?? "only_owner"
+        }))
+        : options.history,
       projections: options.projections,
       signal,
       adapter,
       modelId: options.modelId,
       modelInstanceId,
+      enableUserQuestions: options.enableUserQuestions,
       modelPackageId: bindings?.modelPackageId,
       manualPackageIds: bindings?.manualPackageIds,
       audienceScope: bindings?.audience,
@@ -542,7 +606,7 @@ export class Ai0DaemonRuntime {
       allowsTool: bindings?.allowsTool,
       checkToolApproval: bindings?.checkToolApproval,
       profile: options.profile,
-      maxSteps: options.maxSteps,
+      maxSteps: options.maxSteps, maxRunTokens,
       onDelta: options.onDelta,
       onReasoningDelta: options.onReasoningDelta,
       onLifecycleEvent: options.onLifecycleEvent,
@@ -561,12 +625,141 @@ export class Ai0DaemonRuntime {
     mode: "live" | "sandbox" = "live",
     signal?: AbortSignal
   ) {
-    const agent = this.selectTarget(mode).agent;
+    const { agent, storage } = this.selectTarget(mode);
+    const instanceId = activeApprovalInstanceId(this);
+    const responder = "owner:local";
+    const audience = "only_owner";
+    const decisionKey = suspendedDecisionKey(decision);
+    const expectSameDecision = (saved: string) => {
+      if (suspendedDecisionKey(JSON.parse(saved)) !== decisionKey) {
+        throw new SuspendedTurnDecisionError("This suspended interaction already has a different decision");
+      }
+    };
+    const receipt = storage.getSuspendedDecisionReceipt(checkpointId, instanceId, mode, responder, audience);
+    if (receipt) {
+      const origin = storage.getEventById(receipt.source_event_id);
+      if ((origin && (origin.redacted_at_ts_ms != null || JSON.parse(origin.payload_json).channel_process_redacted ||
+        origin.principal_id !== receipt.source_principal || origin.audience_scope !== receipt.source_audience ||
+        origin.source_channel_id !== receipt.source_channel_id)) || (!origin && receipt.source_event_id.startsWith("evt_channel_"))) {
+        throw new SuspendedDecisionNotFoundError("Suspended turn source is unavailable");
+      }
+      expectSameDecision(receipt.decision_json);
+      return JSON.parse(receipt.result_json) as unknown;
+    }
+    const pending = this.suspendedResponses.get(storage) ?? new Map<string, { decisionKey: string; response: Promise<unknown> }>();
+    const inFlight = pending.get(checkpointId);
+    if (inFlight) {
+      if (inFlight.decisionKey !== decisionKey) throw new SuspendedTurnDecisionError("This suspended interaction already has a different decision");
+      return inFlight.response;
+    }
+    const saved = storage.getSuspendedTurnCheckpointJson(checkpointId);
+    if (!saved) throw new SuspendedDecisionNotFoundError("Suspended interaction was not found");
+    let metadata: { recoveryContext?: unknown };
+    try { metadata = JSON.parse(saved); }
+    catch { throw new SuspendedTurnCheckpointFormatError(checkpointId); }
+    const context = SuspendedTurnRecoveryContextSchema.safeParse(metadata?.recoveryContext);
+    if (!context.success) throw new SuspendedTurnCheckpointFormatError(checkpointId);
+    const source = context.data.observation;
+    if (context.data.toolScope && !sameAgentToolScope(context.data.toolScope, agent.createToolScope({
+      sessionId: context.data.sessionId, principalId: source.principalId, principalTrust: source.principalTrust, audience: source.audienceScope
+    }))) throw new SuspendedDecisionNotFoundError("Suspended interaction belongs to another scope");
+    const claimed = storage.getSuspendedTurnDecisionJson(checkpointId);
+    if (claimed) expectSameDecision(claimed);
+    const stableDecision = claimed ? JSON.parse(claimed) as ApprovalResumeDecision : decision;
+    const response = this.applySuspendedDecision(checkpointId, stableDecision, mode, signal).then(result => {
+      storage.runInTransaction(() => {
+        if (context.data.scoped?.channelRun) {
+          const origin = storage.getEventById(source.eventId);
+          if (!origin || origin.redacted_at_ts_ms != null || JSON.parse(origin.payload_json).channel_process_redacted) {
+            throw new SuspendedDecisionNotFoundError("Suspended turn source is unavailable");
+          }
+        }
+        storage.saveSuspendedDecisionReceipt({
+          checkpoint_id: checkpointId, instance_id: instanceId, target_mode: mode, responder_id: responder, response_audience: audience,
+          source_event_id: source.eventId, source_channel_id: source.channelId, source_principal: source.principalId, source_audience: source.audienceScope,
+          decision_json: storage.getSuspendedTurnDecisionJson(checkpointId) ?? JSON.stringify(stableDecision), result_json: JSON.stringify(result)
+        });
+        if (context.data.scoped?.channelRun) storage.clearChannelSuspension(source.eventId, checkpointId);
+        storage.deleteSuspendedTurnCheckpointJson(checkpointId);
+      });
+      return result;
+    });
+    pending.set(checkpointId, { decisionKey, response });
+    this.suspendedResponses.set(storage, pending);
+    try { return await response; }
+    finally { pending.delete(checkpointId); }
+  }
+
+  private async applySuspendedDecision(
+    checkpointId: string,
+    decision: ApprovalResumeDecision,
+    mode: "live" | "sandbox",
+    signal?: AbortSignal
+  ) {
+    const { agent, storage } = this.selectTarget(mode);
     const lifetime = this.targetSignal(mode);
     const combinedSignal = signal
       ? AbortSignal.any([signal, lifetime])
       : lifetime;
+    const saved = storage.getSuspendedTurnCheckpointJson(checkpointId);
+    let payloadValue: { runId?: unknown; recoveryContext?: unknown; suspensionKind?: unknown; questions?: unknown } | undefined;
+    try { payloadValue = saved ? JSON.parse(saved) : undefined; }
+    catch { throw new SuspendedTurnCheckpointFormatError(checkpointId); }
+    const recovery = payloadValue && SuspendedTurnRecoveryContextSchema.safeParse(payloadValue.recoveryContext);
+    if (recovery && recovery.success && recovery.data.scoped?.channelRun) {
+      const { observation } = recovery.data;
+      if ((payloadValue?.suspensionKind === "user_question") !== (decision.action === "answer_questions")) {
+        throw new SuspendedTurnDecisionError("Decision does not match the suspended interaction");
+      }
+      if (decision.action === "answer_questions") {
+        try {
+          decision = { action: "answer_questions", answers: validateAgentUserQuestionAnswers(AgentUserQuestionsSchema.parse(payloadValue?.questions), decision.answers) };
+        } catch (error) {
+          throw new SuspendedTurnDecisionError(error instanceof Error ? error.message : String(error));
+        }
+      }
+      const event = storage.getEventById(observation.eventId);
+      const payload = event && JSON.parse(event.payload_json);
+      if (!event || event.redacted_at_ts_ms != null || payload.channel_process_redacted ||
+        event.principal_id !== observation.principalId ||
+        event.audience_scope !== observation.audienceScope || event.source_channel_id !== observation.channelId) {
+        throw new SuspendedTurnDependencyError("The original channel run is unavailable");
+      }
+      const existing = storage.getDecisionTraceByEvent(event.event_id);
+      if (existing) {
+        return { eventId: event.event_id, status: "finished" as const };
+      }
+      const currentCheckpointId = payload.channel_suspension?.checkpointId;
+      if (currentCheckpointId !== checkpointId) {
+        const next = typeof currentCheckpointId === "string" && storage.getSuspendedTurnCheckpointJson(currentCheckpointId);
+        if (next && payloadValue?.runId === JSON.parse(next).runId && storage.getSuspendedTurnDecisionJson(checkpointId)) {
+          return { eventId: event.event_id, status: "suspended_for_approval" as const, checkpointId: currentCheckpointId };
+        }
+        throw new SuspendedTurnDependencyError("The original suspended channel run is unavailable");
+      }
+      try {
+        const turn = await this.handleChannelTurn({ mode, channel_id: event.source_channel_id, text: event.summary_text,
+          principalId: event.principal_id, audience_scope: event.audience_scope,
+          thread: typeof payload.thread === "string" ? payload.thread : undefined,
+          venue_type: event.venue_type === "internal_background" ? undefined : event.venue_type, modality: event.modality }, {
+          eventId: event.event_id, signal: combinedSignal, enableUserQuestions: true, deferDeliveryReceipt: true,
+          enableOwnerWorkspaceTools: payload.owner_workspace_tools_admitted === true,
+          resume: { checkpointId, decision }
+        });
+        storage.runInTransaction(() => {
+          const process = storage.getChannelRunProcess(event.event_id);
+          storage.saveChannelRunProcess(event.event_id, { ...process,
+            stages: [...(process?.stages ?? []), { stage: "committed" }, { stage: "delivering" }],
+            provider: turn.provider, usage: turn.usage, turnUsage:turn.turnUsage, usageCoverage:turn.usageCoverage, budgetExceeded:turn.budgetExceeded, deliverables:turn.deliverables });
+        });
+        return { eventId: event.event_id, status: "finished" as const };
+      } catch (error) {
+        if (!(error instanceof ChannelTurnSuspended)) throw error;
+        return { eventId: event.event_id, status: "suspended_for_approval" as const, checkpointId: error.checkpoint.checkpointId };
+      }
+    }
     return agent.resumeSuspendedTurn(checkpointId, decision, combinedSignal, {
+      retainSuspendedCheckpoint: true,
       resolveModelInstance: modelInstanceId => {
         const infrastructure = readHostInfrastructureConfig(this.hostDir);
         const config = resolveProviderConfig(infrastructure, { modelInstanceId }, this.hostDir);
@@ -722,17 +915,28 @@ export class Ai0DaemonRuntime {
     this.liveAgent.stop();
     this.sandboxAgent.stop();
     this.duplexPeerBus.closeAll();
-    this.closing = Promise.all([
+    const schedulers = Object.values(this.hostSchedulers ?? {});
+    const needsDrain = this.liveAgent.hasPendingSubagents() || this.sandboxAgent.hasPendingSubagents() ||
+      schedulers.some(scheduler => scheduler.hasPendingDispatch());
+    const closeStorage = () => {
+      this.liveStorage.close();
+      this.sandboxStorage.close();
+      for (const forkStorage of this.mutableState.sandboxForks.values()) forkStorage.close();
+      rmSync(this.sandboxDir, { recursive: true, force: true });
+    };
+    this.closing = Promise.allSettled([
+      ...schedulers.map(scheduler => scheduler.stop()),
+      this.liveAgent.drainSubagents(),
+      this.sandboxAgent.drainSubagents(),
       this.extensionHost.dispose(),
       this.sandboxExtensionHost.dispose(),
       ...this.compositions.map(composition => composition.dispose())
-    ]).then(() => undefined);
-    this.liveStorage.close();
-    this.sandboxStorage.close();
-    for (const forkStorage of this.mutableState.sandboxForks.values()) {
-      forkStorage.close();
-    }
-    rmSync(this.sandboxDir, { recursive: true, force: true });
+    ]).then(results => {
+      const failed = results.find(result => result.status === "rejected");
+      if (failed?.status === "rejected") throw failed.reason;
+    });
+    if (needsDrain) this.closing = this.closing.finally(closeStorage);
+    else closeStorage();
     return this.closing;
   }
 }

@@ -84,12 +84,13 @@ export function createInstanceAdminHandlers({ opportunities }: InstanceAdminReso
     "instance.distill": async (runtime, request, context) => {
       await runtime.refreshCapabilities();
       const body = bodyOf(request.body);
-      return decodeProfileCard(
+      const result = await decodeProfileCard(
         selected(runtime, context.target_instance).extensions,
         body.asset ?? body.card ?? body,
         typeof body.format === "string" ? body.format : undefined,
         typeof body.provider === "string" ? body.provider : undefined
       );
+      return result.distilled;
     },
     "instance.referenceBooks.simulate": async (runtime, request, context) => {
       await runtime.refreshCapabilities();

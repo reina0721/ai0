@@ -501,6 +501,16 @@ function buildPlan(
     }
   }
 
+  if (rootEventIds.size && sql.tableExists("agent_schedules")) {
+    const scheduled = sql.all<{ event_id: string }>(`WITH RECURSIVE scheduled_events(event_id) AS (
+      SELECT value FROM json_each(?)
+      UNION
+      SELECT e.event_id FROM event_log AS e JOIN scheduled_events AS source
+        ON CASE WHEN json_valid(e.payload_json) THEN json_extract(e.payload_json, '$.schedule_source_event_id') END = source.event_id
+    ) SELECT event_id FROM scheduled_events`, [JSON.stringify([...rootEventIds])]);
+    for (const { event_id } of scheduled) rootEventIds.add(event_id);
+  }
+
   const taintedIds = new Set<string>();
   const forwardQueue = [...requestedMemoryIds];
   for (const eventId of rootEventIds) {
@@ -692,6 +702,7 @@ function chooseTombstoneId(
       return row.redacted_by_event;
     }
   }
+
   return makeId("evt_redaction", redactedAt);
 }
 
@@ -758,6 +769,26 @@ function mutateFromPlan(
        WHERE event_id = ?`,
       [OWNER_REDACTION, redactedAt, tombstoneId, eventId],
     );
+  }
+
+  if (sql.tableExists("suspended_turn_decision_receipts")) {
+    const events = [...new Set([...plan.root_event_ids, ...plan.traces.map(trace => trace.turn_event_id)])];
+    sql.run("DELETE FROM suspended_turn_decision_receipts WHERE source_event_id IN (SELECT value FROM json_each(?))", [JSON.stringify(events)]);
+  }
+  if (sql.tableExists("sessions") && sql.all<{ name: string }>("PRAGMA table_info(sessions)").some(column => column.name === "metadata_json")) {
+    const events = JSON.stringify([...new Set([...plan.root_event_ids, ...plan.traces.map(trace => trace.turn_event_id)])]);
+    const subagents = sql.all<{ session_id: string }>(
+      `SELECT session_id FROM sessions WHERE EXISTS (
+        SELECT 1 FROM json_each(json_extract(metadata_json, '$."agent.subagent@1".sourceEventIds'))
+        WHERE value IN (SELECT value FROM json_each(?)))`, [events]);
+    for (const { session_id } of subagents) {
+      sql.run("DELETE FROM session_checkpoints WHERE session_id=?", [session_id]);
+      sql.run("UPDATE sessions SET title=?, metadata_json=NULL, head_checkpoint_id=NULL, status='archived' WHERE session_id=?", [OWNER_REDACTION, session_id]);
+    }
+  }
+  if (sql.tableExists("agent_schedules")) {
+    const events = [...new Set([...plan.root_event_ids, ...plan.traces.map(trace => trace.turn_event_id)])];
+    sql.run("DELETE FROM agent_schedules WHERE source_event_id IN (SELECT value FROM json_each(?))", [JSON.stringify(events)]);
   }
 
   const reprojectedById = new Map(plan.reprojected.map((entry) => [entry.memory_id, entry]));

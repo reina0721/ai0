@@ -1,7 +1,10 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { CharacterCardV3Schema, exportCurrentCharacterCard } from "@ai0/sdk/character-card";
 import {
   readConsoleStudioConfig,
+  setStudioCharacterCard,
   writeConsoleStudioConfig,
   type InstanceConsoleStudioConfig
 } from "@ai0/storage";
@@ -26,13 +29,32 @@ function deepMerge<T extends Record<string, unknown>>(base: T, patch: Record<str
   return result as T;
 }
 
+export function prepareStudioConfigPatch(
+  current: InstanceConsoleStudioConfig,
+  patch: Record<string, unknown>
+): InstanceConsoleStudioConfig {
+  const studioPatch = patch.agentStudio;
+  if (!studioPatch || typeof studioPatch !== "object" || Array.isArray(studioPatch)) return deepMerge(current, patch);
+  // A new card replaces the former role's entire asset. Legacy clients may echo the unchanged card
+  // with an edit to the aggregate prompt in the same request.
+  const { currentCharacterCard, ...settings } = studioPatch as Record<string, unknown>;
+  const merged = deepMerge(current, { ...patch, agentStudio: settings });
+  const previous = current.agentStudio;
+  if (currentCharacterCard !== undefined && !isDeepStrictEqual(currentCharacterCard, previous.currentCharacterCard)) {
+    setStudioCharacterCard(merged, CharacterCardV3Schema.parse(currentCharacterCard));
+  } else if (previous.currentCharacterCard && (merged.agentStudio.displayName !== previous.displayName ||
+      merged.agentStudio.coreSystemPrompt !== previous.coreSystemPrompt)) {
+    setStudioCharacterCard(merged, exportCurrentCharacterCard(previous.currentCharacterCard, merged.agentStudio));
+  }
+  return merged;
+}
+
 export function updateStudioConfig(
   runtime: Ai0DaemonRuntime,
   patch: Record<string, unknown>
 ): InstanceConsoleStudioConfig {
   const current = readConsoleStudioConfig(runtime.instanceDir);
-  const merged = deepMerge(current, patch);
-  const saved = writeConsoleStudioConfig(runtime.instanceDir, merged);
+  const saved = writeConsoleStudioConfig(runtime.instanceDir, prepareStudioConfigPatch(current, patch));
   runtime.mutableState.scheduleAnchors = saved.agentStudio.scheduleAnchors.map((a) => ({
     hour: a.hour,
     energy: a.energy

@@ -1,6 +1,16 @@
 import { createHash } from "node:crypto";
 import type { AgentToolResult } from "@ai0/protocol";
 
+export function pendingToolReconciliation(code = "TOOL_OUTCOME_UNKNOWN", error?: string): AgentToolResult {
+  return { status: "unverified", value: { execution: "unknown", reconciliation: "required", code, ...(error ? { error } : {}) } };
+}
+
+export function requiresToolReconciliation(result: AgentToolResult): boolean {
+  if (result.status !== "unverified" || typeof result.value !== "object" || result.value === null) return false;
+  return "execution" in result.value && result.value.execution === "unknown" &&
+    "reconciliation" in result.value && result.value.reconciliation === "required";
+}
+
 export interface ExecutionIdempotencyEntry {
   readonly idempotencyKey: string;
   readonly scopeId: string;
@@ -24,7 +34,7 @@ function canonicalizeValue(value: unknown): unknown {
   }
   if (value !== null && typeof value === "object") {
     const rec = value as Record<string, unknown>;
-    const out: Record<string, unknown> = {};
+    const out: Record<string, unknown> = Object.create(null);
     for (const key of Object.keys(rec).sort()) {
       if (rec[key] !== undefined) {
         out[key] = canonicalizeValue(rec[key]);
@@ -99,8 +109,8 @@ export class ExecutionIdempotencyLedger implements ExecutionIdempotencyStorePort
 
   set(entry: ExecutionIdempotencyEntry): void {
     const cloned = structuredClone(entry);
-    this.memoryEntries.set(entry.idempotencyKey, cloned);
     this.backingStore?.set(cloned);
+    this.memoryEntries.set(entry.idempotencyKey, cloned);
   }
 
   listByScope(scopeId: string): readonly ExecutionIdempotencyEntry[] {

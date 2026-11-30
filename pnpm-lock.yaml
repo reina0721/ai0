@@ -17,6 +17,9 @@ importers:
       '@ai0/agent-runtime':
         specifier: workspace:*
         version: link:packages/agent-runtime
+      '@ai0/character-card':
+        specifier: workspace:*
+        version: link:packages/character-card
       '@ai0/cognition-core':
         specifier: workspace:*
         version: link:packages/cognition-core
@@ -205,6 +208,15 @@ importers:
         specifier: workspace:*
         version: link:../protocol
 
+  packages/character-card:
+    dependencies:
+      '@ai0/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
+
   packages/cognition-core:
     dependencies:
       '@ai0/agent-core':
@@ -301,6 +313,9 @@ importers:
 
   packages/sdk:
     dependencies:
+      '@ai0/character-card':
+        specifier: workspace:*
+        version: link:../character-card
       '@ai0/extension-core':
         specifier: workspace:*
         version: link:../extension-core
@@ -313,6 +328,9 @@ importers:
 
   packages/storage:
     dependencies:
+      '@ai0/character-card':
+        specifier: workspace:*
+        version: link:../character-card
       '@ai0/protocol':
         specifier: workspace:*
         version: link:../protocol
@@ -358,6 +376,12 @@ importers:
       '@ai0/sdk':
         specifier: workspace:*
         version: link:../../../packages/sdk
+      parse5:
+        specifier: 8.1.1
+        version: 8.1.1
+      undici:
+        specifier: 7.30.2
+        version: 7.30.2
       zod:
         specifier: ^3.24.0
         version: 3.25.76
@@ -376,6 +400,9 @@ importers:
       diff:
         specifier: 9.0.0
         version: 9.0.0
+      ignore:
+        specifier: 7.0.17
+        version: 7.0.17
       typescript:
         specifier: 5.9.3
         version: 5.9.3
@@ -2785,6 +2812,10 @@ packages:
   iconv-lite@0.7.3:
     resolution: {integrity: sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ==, tarball: https://registry.npmjs.org/iconv-lite/-/iconv-lite-0.7.3.tgz}
     engines: {node: '>=0.10.0'}
+
+  ignore@7.0.17:
+    resolution: {integrity: sha512-0c3zcBRlWmcKhcIQWckzkYncJRv5HHB8O32wO/FcWL8DDXWDJgiEF6SX9ThbTv5h/eZ+xJK+VvDjjQ+cQJhp3Q==, tarball: https://registry.npmjs.org/ignore/-/ignore-7.0.17.tgz}
+    engines: {node: '>= 4'}
 
   import-fresh@3.3.1:
     resolution: {integrity: sha512-TR3KfrTZTYLPB6jUjfx6MF9WcWrHL9su5TObK4ZkYgBdWKPOFoSoQIdEuTuR82pmtxH2spWG9h6etwfr1pLBqQ==, tarball: https://registry.npmjs.org/import-fresh/-/import-fresh-3.3.1.tgz}
@@ -6217,6 +6248,8 @@ snapshots:
   iconv-lite@0.7.3:
     dependencies:
       safer-buffer: 2.1.2
+
+  ignore@7.0.17: {}
 
   import-fresh@3.3.1:
     dependencies:

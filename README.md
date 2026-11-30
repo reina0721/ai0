@@ -441,12 +441,15 @@ pnpm verify:boundaries          # 13 条 AST 架构不变量静态门禁
 pnpm build && pnpm typecheck    # 全仓 24 个工作区项目构建与类型检查
 pnpm test:local                 # 使用临时目录与可控上游运行 Vitest 回归
 pnpm test:live-provider         # 在临时宿主探测真实 OpenCode Go 模型并完成一轮对话
+pnpm test:live-media            # 在独立 CLI 中读取临时 PNG/PDF 并验证真实模型回答
 pnpm verify:all                 # 架构、构建、类型、回归、浏览器及真实提供方检查
 pnpm replay:golden              # 黄金回归场景明暗消融回放（22/22 断言）
 pnpm dev                        # 启动守护进程与 Owner 控制台 (http://127.0.0.1:4173)
 ```
 
 `pnpm test:live-provider` 需要在进程环境中设置 `AI0_LIVE_OPENCODE_GO_API_KEY` 和 `AI0_LIVE_OPENCODE_GO_MODEL`。模型 ID 必须是该 Key 可调用的聊天模型。测试通过环境变量引用获取凭据，并在临时宿主中验证模型探测、通道对话和追踪落库。缺少变量时命令会指出缺失项并返回失败。`pnpm verify:all` 也会运行此检查，可控上游回归可独立运行 `pnpm test:local`。
+
+`pnpm test:live-media` 使用 `AI0_LIVE_MEDIA_API_KEY` 和 `AI0_LIVE_MEDIA_MODEL`，模型需同时支持工具调用、图片和 PDF。 `AI0_LIVE_MEDIA_PROVIDER` 默认是 `anthropic`，也可设为 `openai-compatible`。直连使用对应的官方 API 根地址，自定义网关通过 `AI0_LIVE_MEDIA_BASE_URL` 指定 HTTPS API 根地址。测试仅发送临时生成的图片和 PDF，校验真实模型识别的颜色、形状与文档验证码。无有效凭据时，可通过 `pnpm exec vitest run apps/daemon/src/cli-media-http.test.ts` 验证同一路径到本地 HTTP 服务的实际出站消息。 [媒体验收](docs/architecture/10-agent-workspace-tools.md)
 
 ### 2. 脱离 WebUI 与 HTTP 网关运行独立通用 Agent CLI（`pnpm agent`）
 

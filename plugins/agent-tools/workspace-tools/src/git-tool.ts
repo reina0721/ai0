@@ -17,7 +17,7 @@ const GitStatusDiffResultSchema = z.object({
   truncated: z.boolean()
 });
 
-function runGitReadOnly(
+export function runGitReadOnly(
   workspaceRoot: string,
   args: readonly string[],
   signal: AbortSignal,
@@ -25,11 +25,11 @@ function runGitReadOnly(
 ): Promise<{ code: number | null; stdout: string; stderr: string; truncated: boolean }> {
   return new Promise((resolvePromise, rejectPromise) => {
     signal.throwIfAborted();
-    const child = spawn("git", [...args], {
+    const child = spawn("git", ["--no-pager", "--literal-pathspecs", "-c", "core.fsmonitor=false", ...args], {
       cwd: workspaceRoot,
       shell: false,
       windowsHide: true,
-      env: sanitizeEnvironment(process.env)
+      env: { ...sanitizeEnvironment(process.env), GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null", GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" }
     });
     const chunks: Buffer[] = [];
     let totalBytes = 0;
@@ -147,7 +147,7 @@ export function createGitTool(workspaceRoot: string, maxReadBytes: number): Agen
         signal,
         32_768
       );
-      const diffArgs = ["diff", ...(input.staged ? ["--cached"] : []), ...pathFilter];
+      const diffArgs = ["diff", "--no-ext-diff", "--no-textconv", ...(input.staged ? ["--cached"] : []), ...pathFilter];
       const diffRes = await runGitReadOnly(workspaceRoot, diffArgs, signal, maxDiff);
 
       return {

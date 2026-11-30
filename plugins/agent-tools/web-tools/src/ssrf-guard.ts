@@ -1,4 +1,5 @@
 import { lookup as dnsLookup } from "node:dns/promises";
+import { addAbortListener } from "node:events";
 import { isIP } from "node:net";
 
 export class WebSsrfBlockedError extends Error {
@@ -9,6 +10,11 @@ export class WebSsrfBlockedError extends Error {
 }
 
 export type DnsLookupFn = (hostname: string) => Promise<readonly { address: string; family: number }[]>;
+
+export interface PublicUrlDestination {
+  readonly url: URL;
+  readonly addresses: ReadonlyArray<{ readonly address: string; readonly family: 4 | 6 }>;
+}
 
 function parseIpv4Octets(ip: string): [number, number, number, number] | undefined {
   const parts = ip.split(".");
@@ -27,6 +33,7 @@ function isBlockedIpv4(octets: [number, number, number, number]): boolean {
   if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local & cloud metadata (169.254.169.254)
   if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12 RFC1918
   if (a === 192 && b === 0 && (c === 0 || c === 2)) return true; // 192.0.0.0/24, TEST-NET-1
+  if (a === 192 && b === 88 && c === 99) return true; // deprecated 6to4 relay anycast
   if (a === 192 && b === 168) return true; // 192.168.0.0/16 RFC1918
   if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 benchmark
   if (a === 198 && b === 51 && c === 100) return true; // TEST-NET-2
@@ -36,7 +43,8 @@ function isBlockedIpv4(octets: [number, number, number, number]): boolean {
 }
 
 export function isBlockedIpAddress(rawAddress: string): boolean {
-  const clean = rawAddress.trim().replace(/^\[|\]$/gu, "").split("%")[0]!.toLowerCase();
+  const clean = rawAddress.trim().replace(/^\[|\]$/gu, "").toLowerCase();
+  if (clean.includes("%")) return true; // An interface-scoped address is not a public target.
   const family = isIP(clean);
   if (family === 4) {
     const octets = parseIpv4Octets(clean);
@@ -46,46 +54,49 @@ export function isBlockedIpAddress(rawAddress: string): boolean {
     return true;
   }
 
-  if (clean === "::" || clean === "::1") return true;
-  if (clean.startsWith("fe8") || clean.startsWith("fe9") || clean.startsWith("fea") || clean.startsWith("feb")) {
-    return true; // fe80::/10 link-local
-  }
-  if (clean.startsWith("fc") || clean.startsWith("fd")) {
-    return true; // fc00::/7 unique local
-  }
-  if (clean.startsWith("ff")) {
-    return true; // ff00::/8 multicast
-  }
-  if (clean.startsWith("2001:db8:") || clean === "2001:db8") {
-    return true; // documentation
+  // URL normalization collapses expanded zero groups and dotted IPv4 tails.
+  const ipv6 = new URL(`http://[${clean}]`).hostname.slice(1, -1);
+  if (ipv6.startsWith("::ffff:")) {
+    const [hi, lo] = ipv6.slice("::ffff:".length).split(":").map(value => Number.parseInt(value, 16));
+    return isBlockedIpv4([hi! >> 8, hi! & 0xff, lo! >> 8, lo! & 0xff]);
   }
 
-  // IPv4-mapped IPv6 in dotted form (::ffff:127.0.0.1) or hex form (::ffff:7f00:1)
-  if (clean.startsWith("::ffff:")) {
-    const tail = clean.slice("::ffff:".length);
-    const dotted = parseIpv4Octets(tail);
-    if (dotted) return isBlockedIpv4(dotted);
-    const hexParts = tail.split(":");
-    if (hexParts.length === 2) {
-      const hi = parseInt(hexParts[0]!, 16);
-      const lo = parseInt(hexParts[1]!, 16);
-      if (Number.isFinite(hi) && Number.isFinite(lo)) {
-        return isBlockedIpv4([(hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff]);
-      }
-    }
-    return true;
-  }
-
-  return false;
+  const [first, second = 0] = ipv6.split(":").map(value => value ? Number.parseInt(value, 16) : 0);
+  // Direct HTTPS targets use global unicast. Exclude special-use ranges, including
+  // transition mechanisms and documentation prefixes inside 2000::/3.
+  return first! < 0x2000 || first! >= 0x4000 ||
+    (first === 0x2001 && (second < 0x0200 || second === 0x0db8)) ||
+    first === 0x2002 || (first === 0x3fff && second < 0x1000);
 }
 
 const defaultDnsLookup: DnsLookupFn = async (hostname: string) =>
-  dnsLookup(hostname, { all: true, verbatim: true });
+  dnsLookup(hostname, { all: true, order: "verbatim" });
 
-export async function assertSafePublicUrl(
+async function resolveWithSignal(hostname: string, lookupFn: DnsLookupFn, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  if (!signal) return lookupFn(hostname);
+  let subscription: Disposable | undefined;
+  const cancelled = new Promise<never>((_resolve, reject) => {
+    subscription = addAbortListener(signal, () => reject(signal.reason));
+  });
+  try {
+    const records = await Promise.race([lookupFn(hostname), cancelled]);
+    signal.throwIfAborted();
+    return records;
+  } finally {
+    subscription?.[Symbol.dispose]();
+  }
+}
+
+export async function resolveSafePublicUrl(
   rawUrl: string,
-  lookupFn: DnsLookupFn = defaultDnsLookup
-): Promise<URL> {
+  { lookupFn = defaultDnsLookup, signal, checkRoute }: {
+    lookupFn?: DnsLookupFn;
+    signal?: AbortSignal;
+    checkRoute?: (url: URL) => void;
+  } = {}
+): Promise<PublicUrlDestination> {
+  signal?.throwIfAborted();
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -101,32 +112,41 @@ export async function assertSafePublicUrl(
   }
 
   const hostname = parsed.hostname.replace(/^\[|\]$/gu, "").toLowerCase();
+  const domain = hostname.replace(/\.$/u, "");
   if (
-    !hostname ||
-    hostname === "localhost" ||
-    hostname.endsWith(".localhost") ||
-    hostname.endsWith(".local") ||
-    hostname.endsWith(".internal") ||
-    hostname === "metadata.google.internal"
+    !domain ||
+    domain === "localhost" ||
+    domain.endsWith(".localhost") ||
+    domain.endsWith(".local") ||
+    domain.endsWith(".internal")
   ) {
     throw new WebSsrfBlockedError(`Blocked internal hostname: ${hostname}`);
   }
 
-  if (isIP(hostname) !== 0) {
+  const literalFamily = isIP(hostname);
+  if (literalFamily === 4 || literalFamily === 6) {
     if (isBlockedIpAddress(hostname)) {
       throw new WebSsrfBlockedError(`Blocked private or loopback IP literal: ${hostname}`);
     }
-    return parsed;
+    checkRoute?.(parsed);
+    return { url: parsed, addresses: [{ address: hostname, family: literalFamily }] };
   }
 
-  const resolved = await lookupFn(hostname);
+  checkRoute?.(parsed);
+  const resolved = await resolveWithSignal(hostname, lookupFn, signal);
   if (!resolved.length) {
     throw new WebSsrfBlockedError(`DNS resolution returned no addresses for ${hostname}`);
   }
-  for (const record of resolved) {
-    if (isBlockedIpAddress(record.address)) {
-      throw new WebSsrfBlockedError(`Blocked SSRF target ${hostname} -> ${record.address}`);
+  const addresses: Array<{ address: string; family: 4 | 6 }> = [];
+  for (const { address, family } of resolved) {
+    if ((family !== 4 && family !== 6) || family !== isIP(address) || isBlockedIpAddress(address)) {
+      throw new WebSsrfBlockedError(`Blocked SSRF target ${hostname} -> ${address}`);
     }
+    addresses.push({ address, family });
   }
-  return parsed;
+  return { url: parsed, addresses };
+}
+
+export async function assertSafePublicUrl(rawUrl: string, lookupFn?: DnsLookupFn): Promise<URL> {
+  return (await resolveSafePublicUrl(rawUrl, { lookupFn })).url;
 }

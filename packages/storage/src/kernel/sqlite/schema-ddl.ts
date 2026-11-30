@@ -1,3 +1,4 @@
+import { installSessionSearch } from "./session-search.js";
 import type { DatabaseSync } from "node:sqlite";
 
 /** Connection invariants. These are reapplied whenever a database is opened. */
@@ -193,7 +194,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at_ms           INTEGER NOT NULL,
     updated_at_ms           INTEGER NOT NULL,
     status                  TEXT NOT NULL CHECK (status IN ('active', 'suspended', 'archived')),
-    preempted_goals_json    TEXT NOT NULL DEFAULT '[]'
+    preempted_goals_json    TEXT NOT NULL DEFAULT '[]',
+    metadata_json           TEXT DEFAULT NULL
 );
 
 CREATE TABLE IF NOT EXISTS session_checkpoints (
@@ -241,10 +243,53 @@ CREATE TABLE IF NOT EXISTS suspended_turn_checkpoints (
     checkpoint_id           TEXT PRIMARY KEY,
     run_id                  TEXT NOT NULL,
     payload_json            TEXT NOT NULL,
-    created_virtual_ts      INTEGER NOT NULL
+    created_virtual_ts      INTEGER NOT NULL,
+    resume_decision_json    TEXT DEFAULT NULL,
+    resume_result_json      TEXT DEFAULT NULL,
+    resume_claim_token      TEXT DEFAULT NULL,
+    resume_claim_pid        INTEGER DEFAULT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_pending_approvals_page
     ON suspended_turn_checkpoints(created_virtual_ts DESC, checkpoint_id DESC);
+
+CREATE TABLE IF NOT EXISTS suspended_turn_decision_receipts (
+    checkpoint_id      TEXT PRIMARY KEY,
+    instance_id        TEXT NOT NULL,
+    target_mode        TEXT NOT NULL,
+    responder_id       TEXT NOT NULL,
+    response_audience  TEXT NOT NULL,
+    source_event_id    TEXT NOT NULL,
+    source_channel_id  TEXT NOT NULL,
+    source_principal   TEXT NOT NULL,
+    source_audience    TEXT NOT NULL,
+    decision_json      TEXT NOT NULL,
+    result_json        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_suspended_decisions_source ON suspended_turn_decision_receipts(source_event_id);
+
+CREATE TABLE IF NOT EXISTS agent_schedules (
+    id                TEXT PRIMARY KEY,
+    scope_key         TEXT NOT NULL,
+    source_event_id   TEXT NOT NULL,
+    revision          INTEGER NOT NULL,
+    status            TEXT NOT NULL,
+    due_ms            INTEGER NOT NULL,
+    record_json       TEXT NOT NULL,
+    attempts          INTEGER NOT NULL DEFAULT 0,
+    claim_token       TEXT DEFAULT NULL,
+    claim_pid         INTEGER DEFAULT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_schedules_due ON agent_schedules(status, due_ms, id);
+CREATE INDEX IF NOT EXISTS idx_agent_schedules_scope ON agent_schedules(scope_key);
+CREATE INDEX IF NOT EXISTS idx_agent_schedules_source ON agent_schedules(source_event_id);
+
+CREATE TABLE IF NOT EXISTS webhook_deliveries (
+    source_id   TEXT NOT NULL,
+    body_digest TEXT NOT NULL,
+    received_ms INTEGER NOT NULL,
+    session_id  TEXT NOT NULL,
+    PRIMARY KEY(source_id, body_digest)
+);
 
 CREATE TABLE IF NOT EXISTS dynamic_contract_ledger (
     contract_key            TEXT PRIMARY KEY,
@@ -361,12 +406,26 @@ export function applyStorageSchema(database: DatabaseSync): void {
   database.exec("BEGIN IMMEDIATE");
   try {
     database.exec(SQLITE_SCHEMA_DDL);
+    installSessionSearch(database);
     const contractColumns = database.prepare("PRAGMA table_info(dynamic_contract_ledger)").all();
     if (!contractColumns.some(({ name }) => name === "tier")) {
       database.exec("ALTER TABLE dynamic_contract_ledger ADD COLUMN tier TEXT DEFAULT NULL");
     }
     if (!contractColumns.some(({ name }) => name === "schema_fingerprint")) {
       database.exec("ALTER TABLE dynamic_contract_ledger ADD COLUMN schema_fingerprint TEXT DEFAULT NULL");
+    }
+    const sessionColumns = database.prepare("PRAGMA table_info(sessions)").all();
+    if (!sessionColumns.some(({ name }) => name === "metadata_json")) {
+      database.exec("ALTER TABLE sessions ADD COLUMN metadata_json TEXT DEFAULT NULL");
+    }
+    const checkpointColumns = database.prepare("PRAGMA table_info(suspended_turn_checkpoints)").all();
+    if (!checkpointColumns.some(({ name }) => name === "resume_decision_json")) {
+      database.exec(`ALTER TABLE suspended_turn_checkpoints ADD COLUMN resume_decision_json TEXT DEFAULT NULL;
+        ALTER TABLE suspended_turn_checkpoints ADD COLUMN resume_claim_token TEXT DEFAULT NULL;
+        ALTER TABLE suspended_turn_checkpoints ADD COLUMN resume_claim_pid INTEGER DEFAULT NULL`);
+    }
+    if (!checkpointColumns.some(({ name }) => name === "resume_result_json")) {
+      database.exec("ALTER TABLE suspended_turn_checkpoints ADD COLUMN resume_result_json TEXT DEFAULT NULL");
     }
     database.exec("COMMIT");
   } catch (error) {

@@ -389,6 +389,10 @@ const CallMcpToolInputSchema = z.object({
   arguments: z.record(z.unknown()).optional()
 });
 
+const GetMcpPromptInputSchema = z.object({
+  server: z.string().min(1), name: z.string().min(1), arguments: z.record(z.string()).optional()
+}).strict();
+
 const ReadMcpResourceInputSchema = z.object({
   server: z.string().min(1),
   uri: z.string().min(1)
@@ -407,7 +411,7 @@ export function createMcpBridgeToolDefinitions(
     {
       name: "mcp.list_servers_and_tools",
       description:
-        "Probe configured MCP servers and list their available tools (with input schemas) and readable resource URIs.",
+        "Probe configured MCP servers and list their available tools (with input schemas) resources, URI templates and parameterized prompts.",
       capabilityRisk: "read_only_safe",
       resultTaint: "untrusted_external",
       concurrencySafe: true,
@@ -454,7 +458,33 @@ export function createMcpBridgeToolDefinitions(
                   }
                 }
               }
+              const discoveryErrors: { method:string; message:string }[] = [];
+              function optionalDiscoveryError(method:string,error:unknown) {
+                operationSignal.throwIfAborted();
+                if (error instanceof Error && "code" in error && error.code === -32601) return;
+                discoveryErrors.push({method,message:(error instanceof Error ? error.message : String(error)).slice(0,500)});
+              }
+              const resourceTemplates = [];
+              if (capabilities?.resources) {
+                try {
+                  for await (const page of iterateMcpPages(
+                    (cursor, signal) => client.listResourceTemplates({ cursor }, { signal, timeout: timeoutMs }), operationSignal
+                  )) resourceTemplates.push(...page.resourceTemplates);
+                } catch (error) {
+                  // Older resource-only servers implement resources/list but omit templates/list.
+                  optionalDiscoveryError("resources/templates/list",error);
+                }
+              }
+              const prompts = [];
+              if (capabilities?.prompts) {
+                try {
+                  for await (const page of iterateMcpPages(
+                    (cursor, signal) => client.listPrompts({ cursor }, { signal, timeout: timeoutMs }), operationSignal
+                  )) prompts.push(...page.prompts);
+                } catch (error) { optionalDiscoveryError("prompts/list",error); }
+              }
               return {
+                prompts, resourceTemplates, ...(discoveryErrors.length ? { discoveryErrors } : {}),
                 server: name,
                 transport: spec.transport,
                 tools,
@@ -523,6 +553,32 @@ export function createMcpBridgeToolDefinitions(
         }
       },
       project: (value) => value
+    },
+    {
+      name: "mcp.get_prompt",
+      description: "Read a parameterized MCP prompt as external reference material.",
+      capabilityRisk: "read_only_safe",
+      resultTaint: "untrusted_external",
+      concurrencySafe: true,
+      inputSchema: zodValueSchema(GetMcpPromptInputSchema, {
+        type: "object", required: ["server", "name"], additionalProperties: false,
+        properties: { server: { type: "string" }, name: { type: "string" }, arguments: { type: "object", additionalProperties: { type: "string" } } }
+      }),
+      resultSchema: zodValueSchema(z.object({ server: z.string(), name: z.string(), messages: z.array(z.unknown()), description: z.string().optional() }), { type: "object" }),
+      async execute(call, signal) {
+        try {
+          const { server, name, arguments: args } = GetMcpPromptInputSchema.parse(call.input);
+          const result = await pool.withClient(server, signal, async client => {
+            if (!client.getServerCapabilities()?.prompts) throw new Error("Server does not advertise prompts");
+            return client.getPrompt({ name, arguments: args }, { signal, timeout: timeoutMs });
+          });
+          return { status: "verified", value: { server, name, messages: result.messages, description: result.description } };
+        } catch (error) {
+          signal.throwIfAborted();
+          return { status: "failed", error: error instanceof Error ? error.message : String(error) };
+        }
+      },
+      project: value => value
     },
     {
       name: "mcp.read_resource",

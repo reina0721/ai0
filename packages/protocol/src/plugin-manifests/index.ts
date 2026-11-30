@@ -43,7 +43,6 @@ export const WellKnownExtensionFacetIdSchema = z.enum([
   "agent.context_contributor",
   "agent.context_compactor",
   "agent.execution_guard",
-  "agent.sandbox_driver",
   "perception.ingress",
   "perception.source",
   "perception.transducer",
@@ -299,12 +298,30 @@ export const CapabilityRiskSchema = z.enum([
 ]);
 export type CapabilityRisk = z.infer<typeof CapabilityRiskSchema>;
 
-/** Carrier II: YAML frontmatter parsed from SKILL.md (persona fields optional with clean defaults). */
+export const SkillInvocationPolicySchema = z.object({
+  modelInvocable: z.boolean(),
+  userInvocable: z.boolean()
+});
+export const SkillOriginTrustSchema = z.enum(["trusted_host", "trusted_workspace", "untrusted_workspace"]);
+export const OpenSkillNameSchema = z.string().max(64).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u);
+const allowedSkillTools = z.union([z.array(z.string().min(1)), z.string().transform(value => value.trim().split(/\s+/u).filter(Boolean))]);
+
+/** Carrier II accepts Agent Skills metadata and the original ai0 extensions. */
 export const SkillMarkdownFrontmatterSchema = z.object({
   projections: z.array(CarrierProjectionSchema).optional(),
-  skill_id: z.string(),
-  display_name: z.string(),
+  name: OpenSkillNameSchema.optional(),
+  skill_id: z.string().min(1).optional(),
+  display_name: z.string().min(1).optional(),
   description: z.string().default(""),
+  "when-to-use": z.string().optional(),
+  when_to_use: z.string().optional(),
+  "allowed-tools": allowedSkillTools.optional(),
+  allowed_tools: allowedSkillTools.optional(),
+  "disable-model-invocation": z.boolean().optional(),
+  "user-invocable": z.boolean().optional(),
+  metadata: z.record(z.unknown()).optional(),
+  license: z.string().optional(),
+  compatibility: z.string().optional(),
   required_mcp_tools: z.array(z.string()).default([]),
   capability_risk: CapabilityRiskSchema.default("read_only_safe"),
   max_audience_scope: AudienceScopeSchema.default("only_owner"),
@@ -312,7 +329,38 @@ export const SkillMarkdownFrontmatterSchema = z.object({
   crystallize_as_episodic_memory: z.boolean().default(false),
   required_vault_secrets: z.array(z.string()).optional(),
   config_schema: z.record(z.unknown()).optional()
-});
+}).superRefine((record, context) => {
+  if ((!record.skill_id || !record.display_name) && (!record.name || !record.description.trim())) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "Expected name and description or skill_id and display_name" });
+  }
+  if (record["allowed-tools"] !== undefined && record.allowed_tools !== undefined) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "Specify only one allowed-tools spelling" });
+  }
+}).transform(record => ({
+  ...record,
+  skill_id: record.skill_id ?? `skill.${record.name!}`,
+  display_name: record.display_name ?? record.name!,
+  when_to_use: record.when_to_use ?? record["when-to-use"],
+  allowed_tools: record.allowed_tools ?? record["allowed-tools"],
+  invocation_policy: {
+    modelInvocable: record["disable-model-invocation"] !== true,
+    userInvocable: record["user-invocable"] !== false
+  }
+}));
+
+export function assertSafeSkillFrontmatter(value: unknown): asserts value is Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new TypeError("Expected a YAML mapping");
+  const pending: object[] = [value];
+  while (pending.length) {
+    const mapping = pending.pop()!;
+    for (const [key, entry] of Object.entries(mapping)) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        throw new TypeError("Forbidden Skill YAML mapping key");
+      }
+      if (entry && typeof entry === "object") pending.push(entry);
+    }
+  }
+}
 export type SkillMarkdownFrontmatter = z.infer<
   typeof SkillMarkdownFrontmatterSchema
 >;

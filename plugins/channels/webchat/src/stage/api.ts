@@ -3,7 +3,7 @@ import { channelRunStages, type ChannelRunPresentation, type ChannelReasoningEve
 import type { Ai0StageMode } from "@ai0/sdk";
 
 export type WebChatStage = ChannelRunStage;
-export type WebChatStatus = "accepted" | "generating" | "delivering" | "completed" | "interrupted" | "cancelled" | "held_pending_compliant_channel" | "failed";
+export type WebChatStatus = "accepted" | "generating" | "delivering" | "suspended_for_approval" | "completed" | "interrupted" | "cancelled" | "held_pending_compliant_channel" | "failed";
 
 export interface WebChatReceipt {
   status: "completed" | "interrupted";
@@ -50,7 +50,7 @@ export class WebChatHttpError extends Error {
 }
 
 const WEBCHAT_STATUSES = new Set<WebChatStatus>([
-  "accepted", "generating", "delivering", "completed", "interrupted", "cancelled", "held_pending_compliant_channel", "failed"
+  "accepted", "generating", "delivering", "suspended_for_approval", "completed", "interrupted", "cancelled", "held_pending_compliant_channel", "failed"
 ]);
 
 function readWebChatStream(body: ReadableStream<Uint8Array<ArrayBuffer>>): ReadableStream<WebChatStreamChunk> {
@@ -134,6 +134,9 @@ export function createWebChatProtocolApi(
     },
     stop(requestId: string, spokenCharOffset: number, signal: AbortSignal) {
       return readJson<WebChatRun>(`${runPath(requestId)}/stop`, signal, { mode, channelId, spokenCharOffset });
+    },
+    steer(requestId: string, text: string, signal: AbortSignal) {
+      return readJson<{ inputId: string; status: "queued" }>(`${runPath(requestId)}/steer`, signal, { mode, channelId, text });
     },
     receipt(requestId: string, spokenCharOffset: number, signal: AbortSignal) {
       return readJson<WebChatRun>(`${runPath(requestId)}/receipt`, signal, { mode, channelId, spokenCharOffset });

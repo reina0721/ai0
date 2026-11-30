@@ -1,7 +1,202 @@
 import { expect, test } from "@playwright/test";
+import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const stagePath = "/webchat";
 const runPath = "/api/channel-runs";
+
+test("renders persisted turn token totals and a registered deliverable from the daemon", async ({ page, request }) => {
+  const root = mkdtempSync(join(tmpdir(), "ai0-playwright-evidence-"));
+  const file = join(root, "evidence.md");
+  const after = "original\nchanged\nnew\n";
+  const sha256 = createHash("sha256").update(after).digest("hex");
+  const prompt = "核对交付验收 @evidence.md#L2-L2";
+  writeFileSync(file, "original\nold evidence\n");
+  const reply = "交付记录已保存。";
+  const requests: { hasTool: boolean; sawMention: boolean }[] = [];
+  const server = createServer(async (incoming, response) => {
+    const chunks = [];
+    for await (const chunk of incoming) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (!body.stream) {
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
+      return;
+    }
+    const caseRequest = JSON.stringify(body.messages).includes("核对交付验收");
+    const hasTool = body.tools?.some(({ function: spec }: { function: { name: string } }) => spec.name === "agent.present_deliverable") ?? false;
+    const registered = body.messages?.some((message: { role: string }) => message.role === "tool");
+    if (caseRequest) requests.push({ hasTool, sawMention: JSON.stringify(body.messages).includes("old evidence") });
+    const register = caseRequest && hasTool && !registered;
+    if (register) writeFileSync(file, after);
+    const delta = register
+      ? { tool_calls: [{ index: 0, id: "register-consumer-deliverable", type: "function", function: {
+        name: "agent.present_deliverable", arguments: JSON.stringify({ path: "evidence.md", title: "验收记录", description: "浏览器验证交付物" })
+      } }] }
+      : { content: JSON.stringify({ surface_utterance: reply, theatrical_subtext: "", masked_placeholder: "", chosen_strategy: "answer",
+        interaction_frame: "serious_factual", vocal_emotion_tag: "neutral", facial_expression: "neutral", valence_impulse: "none" }) };
+    const frame = (delta: object, finish: string | null) => ({ id: "fixture-evidence", object: "chat.completion.chunk", model: body.model,
+      choices: [{ index: 0, delta, finish_reason: finish }] });
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.end([frame(delta, null), { ...frame({}, register ? "tool_calls" : "stop"), usage: {
+      prompt_tokens: register ? 120 : 180, completion_tokens: register ? 5 : 10,
+      prompt_tokens_details: { cached_tokens: register ? 30 : 60 }
+    } }].map(event => `data: ${JSON.stringify(event)}\n\n`).join("") + "data: [DONE]\n\n");
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const bootstrap = await (await request.get("/api/studio/bootstrap?mode=live")).json();
+  const headers = { "x-ai0-owner-token": bootstrap.ownerToken };
+  const plugins: { id: string; enabled: boolean }[] = bootstrap.snapshot.studioConfig.ecosystem.plugins;
+  const source = "/api/admin/v1/integrations/sources";
+  const sourceId = "browser-turn-evidence";
+  const toolConfig = "/api/admin/v1/extensions/builtin.workspace-tools/config?target_instance=live";
+  const original = await (await request.get(toolConfig, { headers })).json();
+  let sourceInstalled = false;
+  async function configure(url: string, method: string, data?: object) {
+    const response = await request.fetch(url, { method, headers, data });
+    expect(response.ok(), await response.text()).toBe(true);
+    return response.json();
+  }
+  try {
+    await configure("/api/studio/config", "POST", { ecosystem: { plugins: plugins.map(plugin =>
+      plugin.id === "builtin.workspace-tools" ? { ...plugin, enabled: true } : plugin) } });
+    await configure(toolConfig, "PUT", { config: { workspace_root: root, owner_webchat_tools: "workspace.read_file" } });
+    const endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}/inference/go/openai/v1`;
+    const provider = await configure(source, "POST", { id: sourceId, label: sourceId, vendor: "OpenCode Go", adapterType: "opencode_go",
+      baseUrl: endpoint, supportedCapabilities: ["chat"], initialApiKey: "browser-evidence-fixture", initialModels: ["glm-5.3-flash"] });
+    sourceInstalled = true;
+    await configure(`/api/admin/v1/integrations/models/${provider.models[0].id}/test`, "POST", {});
+    await page.goto(stagePath);
+    const live = page.locator('[data-webchat-target="live"]');
+    const sent = page.waitForRequest(value => value.method() === "POST" && new URL(value.url()).pathname === runPath);
+    const delivered = page.waitForResponse(value => value.ok() && value.url().endsWith("/receipt"));
+    await live.getByRole("textbox", { name: "输入聊天消息" }).fill(prompt);
+    await live.getByRole("button", { name: "发送", exact: true }).click();
+    const { requestId } = (await sent).postDataJSON();
+    const receipt = await (await delivered).json();
+    expect(receipt.process, JSON.stringify(requests)).toMatchObject({
+      turnUsage: { inputTokens: 300, outputTokens: 15, cachedInputTokens: 90, totalTokens: 315 },
+      deliverables: { files: [{ path: "evidence.md", title: "验收记录", sha256 }],
+        changes: [{ path: "evidence.md", addedLines: 2, deletedLines: 1 }] }
+    });
+    expect(requests).toEqual([{ hasTool: true, sawMention: true }, { hasTool: true, sawMention: true }]);
+    const assistant = live.locator(`[data-message-turn-id="${requestId}"][data-message-role="assistant"]`);
+    const card = assistant.getByRole("region", { name: "本轮交付物" });
+    for (let view = 0; view < 2; view++) {
+      await expect(assistant).toHaveAttribute("data-message-status", "completed");
+      await expect(card.getByText("验收记录", { exact: true })).toBeVisible();
+      await card.getByText("文件摘要", { exact: true }).click();
+      await expect(card.getByText(sha256, { exact: true })).toBeVisible();
+      await card.getByText("工作区变更（1）", { exact: true }).click();
+      await expect(card).toContainText("evidence.md +2 −1");
+      const usage = live.locator(".ai0-chat-usage");
+      await usage.locator("summary").click();
+      await expect(usage.getByText("300 / 15", { exact: true })).toBeVisible();
+      await expect(usage.getByText("90", { exact: true })).toBeVisible();
+      if (!view) await page.reload();
+    }
+    const evidenceEndpoint = `/api/admin/v1/runtime/turn-evidence/${encodeURIComponent(receipt.eventId)}`;
+    const evidenceParams = new URLSearchParams({ instanceId: bootstrap.snapshot.instanceId, target_instance: "live" });
+    expect((await request.get(`${evidenceEndpoint}?${evidenceParams}`)).status()).toBe(401);
+    expect((await request.get(`${evidenceEndpoint}?instanceId=other-instance&target_instance=live`, { headers })).status()).toBe(404);
+    expect((await request.get(`${evidenceEndpoint}?instanceId=${encodeURIComponent(bootstrap.snapshot.instanceId)}&target_instance=sandbox:console`, { headers })).status()).toBe(404);
+    const consoleEvidence = page.waitForResponse(value => new URL(value.url()).pathname === evidenceEndpoint);
+    await page.goto(`/system/observability?mode=live&trace=${encodeURIComponent(receipt.traceId)}`);
+    const evidence = await consoleEvidence;
+    expect(evidence.status()).toBe(200);
+    expect(await evidence.json()).toEqual({ turnUsage: receipt.process.turnUsage, usageCoverage: receipt.process.usageCoverage,
+      deliverables: receipt.process.deliverables });
+    const tracePanel = page.getByRole("region", { name: "回合用量与交付物" });
+    await expect(tracePanel.getByText("300", { exact: true })).toBeVisible();
+    await expect(tracePanel.getByText("15", { exact: true })).toBeVisible();
+    await expect(tracePanel.getByText("90", { exact: true })).toBeVisible();
+    await expect(tracePanel.getByText("315", { exact: true })).toBeVisible();
+    await expect(tracePanel.getByText("验收记录", { exact: true })).toBeVisible();
+    await tracePanel.getByText("SHA-256", { exact: true }).click();
+    await expect(tracePanel.getByText(sha256, { exact: true })).toBeVisible();
+    await tracePanel.getByText("工作区变更（1）", { exact: true }).click();
+    await expect(tracePanel.getByText("+2 −1", { exact: true })).toBeVisible();
+    await configure("/api/admin/v1/memory/hard-forget?target_instance=live", "POST", { target_event_ids: [receipt.eventId] });
+    expect((await request.get(`${evidenceEndpoint}?${evidenceParams}`, { headers })).status()).toBe(404);
+  } finally {
+    await Promise.allSettled([
+      ...(sourceInstalled ? [configure(`${source}/${sourceId}`, "DELETE")] : []),
+      configure(toolConfig, "PUT", { config: original.config ?? {} })
+    ]);
+    await configure("/api/studio/config", "POST", { ecosystem: { plugins } });
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("receives a persistent schedule in the same WebChat conversation and acknowledges delivery", async ({ page, request }) => {
+  const bootstrap = await (await request.get("/api/studio/bootstrap?mode=live")).json();
+  await page.goto(stagePath);
+  const live = page.locator('[data-webchat-target="live"]');
+  const form = live.getByRole("textbox", { name: "输入聊天消息" });
+  const first = page.waitForRequest(value => value.method() === "POST" && new URL(value.url()).pathname === runPath);
+  const delivered = page.waitForResponse(value => value.ok() && value.url().endsWith("/receipt"));
+  await form.fill("请在此会话追踪调度测试");
+  await live.getByRole("button", { name: "发送", exact: true }).click();
+  const { requestId, channelId } = (await first).postDataJSON();
+  await delivered;
+  const headers = { "x-ai0-owner-token": bootstrap.ownerToken };
+  const endpoint = `${runPath}/${requestId}/schedules?mode=live&channelId=${encodeURIComponent(channelId)}`;
+  const created = await request.post(endpoint, { headers, data: {
+    title: "浏览器调度验收", prompt: "继续原会话并报告状态", rule: { kind: "after", afterSeconds: 1 }
+  } });
+  expect(created.status(), await created.text()).toBe(201);
+  await expect(live.locator('[data-message-role="user"]').getByText(/Scheduled Task: 浏览器调度验收/u)).toBeVisible({ timeout: 12000 });
+  const { schedules } = await (await request.get(endpoint, { headers })).json();
+  const wake = schedules.find((value: { title: string }) => value.title === "浏览器调度验收");
+  expect(wake?.status).toBe("completed");
+  await expect(live.locator(`[data-message-role="assistant"][data-message-turn-id="${wake?.lastDelivery?.runId}"]`))
+    .toHaveAttribute("data-message-status", "completed", { timeout: 12000 });
+});
+
+test("waits at a user question and confirms delivery on the same WebChat run after it resumes", async ({ page }) => {
+  const reply = "已按回答续跑。🧭";
+  let requestId: string | undefined;
+  let answered = false;
+  let receipt: unknown;
+  await page.route(url => url.pathname === runPath, async route => {
+    expect(route.request().method()).toBe("POST");
+    requestId = route.request().postDataJSON().requestId;
+    const frame = { type: "data-turn", data: { requestId, targetInstance: "live", status: "suspended_for_approval", suspensionKind: "user_question" } };
+    await route.fulfill({ contentType: "text/event-stream", body: `data: ${JSON.stringify(frame)}\n\ndata: [DONE]\n\n` });
+  });
+  await page.route(url => url.pathname.startsWith(`${runPath}/`), async route => {
+    const method = route.request().method();
+    const path = new URL(route.request().url()).pathname;
+    expect(requestId).toBeTruthy();
+    if (method === "GET") {
+      expect(path).toBe(`${runPath}/${requestId}`);
+      await route.fulfill({ json: answered
+        ? { requestId, targetInstance: "live", status: "delivering", deliveryFinished: true, text: reply }
+        : { requestId, targetInstance: "live", status: "suspended_for_approval", suspensionKind: "user_question" } });
+      return;
+    }
+    expect(method).toBe("POST");
+    expect(path).toBe(`${runPath}/${requestId}/receipt`);
+    receipt = route.request().postDataJSON();
+    await route.fulfill({ json: { requestId, targetInstance: "live", status: "completed", deliveryFinished: true, text: reply,
+      receipt: { status: "completed", spokenCharOffset: Array.from(reply).length } } });
+  });
+  await page.goto(stagePath);
+  const live = page.locator('[data-webchat-target="live"]');
+  await live.getByRole("textbox", { name: "输入聊天消息" }).fill("请评审后续跑");
+  await live.getByRole("button", { name: "发送", exact: true }).click();
+  await expect(live.getByText("请在控制台待办中回答 Agent 的提问。")).toBeVisible();
+  expect(receipt).toBeUndefined();
+  answered = true;
+  await expect(live.getByText(reply, { exact: true })).toBeVisible();
+  await expect(live.locator(`[data-message-turn-id="${requestId}"][data-message-role="assistant"]`)).toHaveAttribute("data-message-status", "completed");
+  expect(receipt).toMatchObject({ mode: "live", spokenCharOffset: Array.from(reply).length });
+});
 
 test("persists one private WebChat turn and keeps drafts isolated by target", async ({ page }) => {
   const pageErrors: string[] = [];

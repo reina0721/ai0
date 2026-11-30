@@ -180,6 +180,8 @@ rpc.onRequest("initialize", () => ({
     definitionProvider: true,
     referencesProvider: true,
     hoverProvider: true,
+    workspaceSymbolProvider: true,
+    renameProvider: true,
     diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: false }
   }
 }));
@@ -212,6 +214,21 @@ for (const method of ["definition", "references"] as const) {
       .slice(0, 500);
   });
 }
+rpc.onRequest("textDocument/rename", (q: Query & { newName:string }) => {
+  const {file,src,program} = resolveQuery(q);
+  const at = offset(src,q.position);
+  const info = service.getRenameInfo(file,at,{allowRenameOfImportPath:false});
+  if (!info.canRename) throw new Error(info.localizedErrorMessage);
+  const changes: Record<string,{ range: ReturnType<typeof range>; newText:string }[]> = {};
+  for (const item of service.findRenameLocations(file,at,false,false,true) ?? []) {
+    const path = authorized(item.fileName);
+    const source = path && program?.getSourceFile(path);
+    if (!path || !source) throw new Error("Rename target outside project");
+    (changes[pathToFileURL(path).href] ??= []).push({range:range(source,item.textSpan),
+      newText:(item.prefixText ?? "") + q.newName + (item.suffixText ?? "")});
+  }
+  return {changes};
+});
 rpc.onRequest("textDocument/hover", (q: Query) => {
   const { file, src } = resolveQuery(q);
   const info = service.getQuickInfoAtPosition(file, offset(src, q.position));
@@ -235,6 +252,27 @@ rpc.onRequest("textDocument/diagnostic", (q: Query) => {
         range: range(src, { start: d.start ?? 0, length: d.length ?? 0 })
       }))
   };
+});
+const symbolKinds: Readonly<Record<string, number>> = {
+  class: 5, method: 6, property: 7, enum: 10, interface: 11, function: 12, const: 14,
+  constructor: 9, module: 2, type: 26
+};
+rpc.onRequest("workspace/symbol", ({ query }: { query: string }) => {
+  const file = documents.keys().next().value;
+  if (!file) return [];
+  refresh(file);
+  const program = service.getProgram();
+  return service.getNavigateToItems(query, 500, undefined, true, true).flatMap(item => {
+    const target = authorized(item.fileName);
+    const source = target && program?.getSourceFile(target);
+    if (!source || !target) return [];
+    return [{
+      name: item.name,
+      kind: symbolKinds[item.kind] ?? 13,
+      containerName: item.containerName,
+      location: { uri: pathToFileURL(target).href, range: range(source, item.textSpan) }
+    }];
+  });
 });
 rpc.onRequest("shutdown", () => {
   service.dispose();

@@ -26,6 +26,8 @@ import {
 } from "@ai0/protocol";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("../../../", import.meta.url)));
+const workspaceToolsId = "builtin.workspace-tools";
+const legacyCommandTimeoutMs = 15_000;
 
 export interface DiscoveredPlugin {
   readonly carrier?: CarrierOrigin;
@@ -153,7 +155,12 @@ export class RuntimePluginLoader {
   seedPersistedConfig(host: ExtensionCoreHost, id: string, config: Readonly<Record<string, unknown>>): void {
     const entries = this.configurations.get(host) ?? new Map();
     if (!entries.has(id)) {
-      entries.set(id, { rev: 0, config: { ...config } });
+      const persisted = { ...config };
+      if (id === workspaceToolsId && persisted.command_default_timeout_ms === undefined) {
+        persisted.command_timeout_ms ??= legacyCommandTimeoutMs;
+        persisted.command_default_timeout_ms = persisted.command_timeout_ms;
+      }
+      entries.set(id, { rev: 0, config: persisted });
       this.configurations.set(host, entries);
     }
   }
@@ -166,7 +173,13 @@ export class RuntimePluginLoader {
       throw new Error("Extension unavailable or revision conflict");
     }
     this.configurations.set(host, entries);
-    entries.set(id, { rev: current + 1, config: { ...config } });
+    const next = { ...config };
+    if (id === workspaceToolsId) {
+      const existing = this.getPluginConfig(host, id).config;
+      next.command_timeout_ms ??= existing.command_timeout_ms;
+      next.command_default_timeout_ms ??= existing.command_default_timeout_ms;
+    }
+    entries.set(id, { rev: current + 1, config: next });
     this.revisionValue++;
     return current + 1;
   }
@@ -296,7 +309,8 @@ export class RuntimePluginLoader {
       const projections = carrier.kind === "skill" ? resolveEffectiveSkillProjections(carrier.skill) : (carrier.server.projections ?? []);
       if (!projections.length) continue;
       const id = "carrier:" + carrier.kind + ":" + item.id;
-      const grant = this.configured?.grants?.[id];
+      const workspaceSkill = carrier.kind === "skill" && carrier.skill.workspaceRoot !== undefined;
+      const grant = workspaceSkill ? undefined : this.configured?.grants?.[id];
       const declaredScope = carrier.kind === "skill" ? carrier.skill.maxAudienceScope : "public_all";
       const ceiling = grant?.max_audience_scope ?? "only_owner";
       const audience = ceiling === "public_all" || declaredScope === ceiling
@@ -304,6 +318,7 @@ export class RuntimePluginLoader {
       const manifest = Ai0ExtensionManifestSchema.parse({
         manifest_version: "2.0.0", extension_id: id, version: "1", author: item.id,
         display_name: carrier.kind === "skill" ? carrier.skill.displayName : carrier.server.name,
+        ...(carrier.kind === "skill" ? { description: carrier.skill.description } : {}),
         carrier_kind: carrier.kind === "skill" ? "markdown_skill_manual" : "zero_code_protocol_bridge",
         facets: [...new Set(projections.map(route => route.facet))], projections: [...projections],
         permissions: { max_audience_scope: audience,
@@ -506,7 +521,19 @@ export class RuntimePluginLoader {
 
   async mountIntoHost(host: ExtensionCoreHost, composition: ExtensionComposition, policy: {
     allowMcp?: boolean; admitObservation?: (observation: AdmittedSourceObservation) => void;
+    workspaceSkillRoot?: string;
   } = {}): Promise<void> {
+    const preferredSkillIds = new Set<string>();
+    const seenSlugs = new Set<string>();
+    for (const plugin of this.discovered.values()) {
+      const skill = plugin.carrier?.kind === "skill" ? plugin.carrier.skill : undefined;
+      if (!skill || !plugin.enabled || seenSlugs.has(skill.slug) ||
+        (skill.workspaceRoot && skill.workspaceRoot !== policy.workspaceSkillRoot)) continue;
+      seenSlugs.add(skill.slug);
+      preferredSkillIds.add(plugin.manifest.extension_id);
+    }
+    const allowedHere = (plugin: DiscoveredPlugin) =>
+      plugin.carrier?.kind !== "skill" || preferredSkillIds.has(plugin.manifest.extension_id);
     const scopes = this.scopes.get(host) ?? new Map<string, { generation: string; dispose(): Promise<void> }>();
     this.scopes.set(host, scopes);
     const errors = this.errors.get(host) ?? new Map<string, string>();
@@ -514,7 +541,7 @@ export class RuntimePluginLoader {
     const cleanup = [];
     for (const [id, scope] of scopes) {
       const next = this.getPlugin(id);
-      if (next?.enabled && this.generation(host, id) === scope.generation) continue;
+      if (next?.enabled && allowedHere(next) && this.generation(host, id) === scope.generation) continue;
       errors.delete(id);
       scopes.delete(id);
       cleanup.push(scope.dispose());
@@ -522,7 +549,7 @@ export class RuntimePluginLoader {
     if (cleanup.length) await Promise.all(cleanup);
     for (const plugin of this.discovered.values()) {
       const { manifest } = plugin;
-      if (!plugin.enabled || scopes.has(manifest.extension_id)) continue;
+      if (!plugin.enabled || !allowedHere(plugin) || scopes.has(manifest.extension_id)) continue;
       const generation = this.generation(host, manifest.extension_id)!;
       const settings = this.getPluginConfig(host, manifest.extension_id);
       const fiber = composition.mount(manifest.extension_id, async scope => {

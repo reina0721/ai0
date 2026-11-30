@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { ContinuousStateDescriptorSchema } from "../cognition/index.js";
 import { BodyAnchorDescriptorSchema } from "../perception/index.js";
-import { CharacterCardV3Schema, type CharacterCardV3 } from "../character-card-v3/index.js";
 
 export const CapabilitySelectionModeSchema = z.enum(["Inherit", "Override"]);
 export type CapabilitySelectionMode = z.infer<typeof CapabilitySelectionModeSchema>;
@@ -20,11 +19,6 @@ export type CapabilitySlotSelection = z.infer<typeof CapabilitySlotSelectionSche
  */
 export const CapabilitySlotOverridesSchema = z.record(z.string().min(1), CapabilitySlotSelectionSchema);
 export type CapabilitySlotOverrides = z.infer<typeof CapabilitySlotOverridesSchema>;
-
-const BlueprintCardExtensionSchema = z.object({
-  capability_slot_overrides: CapabilitySlotOverridesSchema.default({}),
-  state_descriptors: z.array(ContinuousStateDescriptorSchema).default([])
-}).strict();
 
 export interface ResolvedCapabilityBinding {
   readonly modelInstanceId?: string;
@@ -87,91 +81,3 @@ export const AgentBlueprintV1Schema = z.object({
   extensions: z.record(z.string(), z.unknown()).default({})
 });
 export type AgentBlueprintV1 = z.infer<typeof AgentBlueprintV1Schema>;
-
-/**
- * Lossless pure adapter from Character Card V3 (`chara_card_v3`) into `AgentBlueprintV1`.
- * Preserves unknown `extensions.<namespace>` fields inside `extensions.ccv3_raw` for round-trip export.
- */
-export function blueprintFromCharacterCardV3(
-  rawCard: CharacterCardV3,
-  blueprintId?: string
-): AgentBlueprintV1 {
-  const card = CharacterCardV3Schema.parse(structuredClone(rawCard));
-  const id =
-    blueprintId ??
-    `bp_${card.data.name.toLowerCase().replace(/[^a-z0-9_-]+/giu, "_").replace(/^_+|_+$/gu, "") || "imported"}`;
-  const extension = BlueprintCardExtensionSchema.parse(card.data.extensions["ai0.blueprint.v1"] ?? {});
-  const instructionParts = [card.data.system_prompt, card.data.personality, card.data.scenario]
-    .map((part) => part.trim())
-    .filter(Boolean);
-
-  return AgentBlueprintV1Schema.parse({
-    spec: "agent_blueprint_v1",
-    spec_version: "1.0",
-    blueprint_id: id,
-    display_name: card.data.name,
-    description: card.data.description,
-    system_instructions: instructionParts.join("\n\n"),
-    post_history_instructions: card.data.post_history_instructions,
-    opening_utterance: card.data.first_mes,
-    alternate_openings: card.data.alternate_greetings,
-    capability_slot_overrides: extension.capability_slot_overrides,
-    state_descriptors: extension.state_descriptors,
-    tags: card.data.tags,
-    author: card.data.creator,
-    version: card.data.character_version || "1.0.0",
-    extensions: {
-      ...structuredClone(card.data.extensions),
-      ...(card.data.character_book ? { character_book: structuredClone(card.data.character_book) } : {}),
-      ccv3_fields: {
-        personality: card.data.personality,
-        scenario: card.data.scenario,
-        mes_example: card.data.mes_example,
-        creator_notes: card.data.creator_notes,
-        system_prompt: card.data.system_prompt,
-        character_version: card.data.character_version
-      }
-    }
-  });
-}
-
-export function blueprintToCharacterCardV3(blueprintInput: AgentBlueprintV1): CharacterCardV3 {
-  const bp = AgentBlueprintV1Schema.parse(structuredClone(blueprintInput));
-  const rawExtensions = structuredClone(bp.extensions);
-  const ccv3Fields =
-    typeof rawExtensions.ccv3_fields === "object" && rawExtensions.ccv3_fields !== null
-      ? (rawExtensions.ccv3_fields as Record<string, string>)
-      : {};
-  const characterBook = rawExtensions.character_book;
-  delete rawExtensions.ccv3_fields;
-  delete rawExtensions.character_book;
-
-  if (Object.keys(bp.capability_slot_overrides).length > 0 || bp.state_descriptors.length > 0) {
-    rawExtensions["ai0.blueprint.v1"] = {
-      capability_slot_overrides: bp.capability_slot_overrides,
-      state_descriptors: bp.state_descriptors
-    };
-  }
-
-  return CharacterCardV3Schema.parse({
-    spec: "chara_card_v3",
-    spec_version: "3.0",
-    data: {
-      name: bp.display_name,
-      description: bp.description,
-      personality: ccv3Fields.personality ?? "",
-      scenario: ccv3Fields.scenario ?? "",
-      first_mes: bp.opening_utterance,
-      mes_example: ccv3Fields.mes_example ?? "",
-      creator_notes: ccv3Fields.creator_notes ?? "",
-      system_prompt: ccv3Fields.system_prompt ?? bp.system_instructions,
-      post_history_instructions: bp.post_history_instructions,
-      alternate_greetings: bp.alternate_openings,
-      tags: bp.tags,
-      creator: bp.author,
-      character_version: ccv3Fields.character_version ?? bp.version,
-      ...(characterBook ? { character_book: characterBook } : {}),
-      extensions: rawExtensions
-    }
-  });
-}

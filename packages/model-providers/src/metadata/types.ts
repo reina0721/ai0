@@ -21,6 +21,7 @@ export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
 export interface ModelCapabilities {
   readonly vision: boolean;
+  readonly pdf?: boolean;
   readonly tools: boolean;
   readonly reasoning: boolean;
   readonly streaming: boolean;

@@ -13,6 +13,7 @@ export {
   projectPromptInputs,
   resumeKernelAgentTurn,
   runKernelAgentTurn,
+  SuspendedTurnDecisionError,
   singleStepDriver,
   toolLoopDriver,
   type AgentDriver,
@@ -31,4 +32,5 @@ export {
   type StepJournalPort,
   type ToolPreExecutionCheckResult
 } from "./kernel/index.js";
+export { createLoopHygieneGuard, type LoopHygieneGuardConfig } from "./kernel/execution-hygiene-guard.js";
 export * from "./subsystems/index.js";

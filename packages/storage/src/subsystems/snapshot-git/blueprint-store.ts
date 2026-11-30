@@ -1,23 +1,32 @@
+import { readInstanceSourceBlueprint, readStoredSourceCard } from "./instance-source-card.js";
 import { atomicWriteJson } from "./atomic-file.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { inflateSync } from "node:zlib";
+import { join, resolve } from "node:path";
 import {
-  AgentBlueprintV1Schema,
-  blueprintFromCharacterCardV3,
-  blueprintToCharacterCardV3,
-  CharacterCardV3Schema,
   type AgentBlueprintV1,
   type CapabilitySlotOverrides,
   type CharacterCardV3,
   type HostInfrastructureConfig
 } from "@ai0/protocol";
-import YAML from "yaml";
+import {
+  CharacterLibrary,
+  blueprintFromCharacterCardV3,
+  sanitizeAgentBlueprint,
+  sanitizeCharacterCardV3
+} from "@ai0/character-card";
+import { parseAgentBlueprint, parseCharacterCardV3 } from "@ai0/character-card/node";
 import { z } from "zod";
-import { createDefaultConsoleStudioConfig, writeConsoleStudioConfig } from "./console-studio-config.js";
+import {
+  createDefaultConsoleStudioConfig,
+  getConsoleStudioConfigPath,
+  readConsoleStudioConfig,
+  setStudioCharacterCard,
+  writeConsoleStudioConfig
+} from "./console-studio-config.js";
 import { readHostInfrastructureConfig } from "./host-infrastructure-store.js";
-import { createDefaultInstanceArchiveConfig, InstanceDirectoryLayout, writeInstanceArchiveConfig } from "./instance-directory.js";
+import { createDefaultInstanceArchiveConfig, InstanceDirectoryLayout, readInstanceArchiveConfig, writeInstanceArchiveConfig } from "./instance-directory.js";
+
 import { createDefaultInstanceProfileConfig, writeInstanceProfileConfig } from "./instance-profile-store.js";
 
 const HostOwnerClaimSchema = z.object({
@@ -30,8 +39,9 @@ export type HostOwnerClaim = z.infer<typeof HostOwnerClaimSchema>;
 export type BlueprintOrCardInput = string | Uint8Array | Record<string, unknown>;
 export type CharacterCardInput = BlueprintOrCardInput;
 
-const record = z.record(z.unknown());
-const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+export { parseAgentBlueprint, parseCharacterCardV3 } from "@ai0/character-card/node";
+export { sanitizeAgentBlueprint, sanitizeCharacterCardV3 } from "@ai0/character-card";
+
 const blueprintSuffix = ".blueprint.json";
 const cardSuffix = ".ccv3.json";
 
@@ -46,142 +56,6 @@ export function writeHostOwnerClaim(hostDirPath: string, claim: HostOwnerClaim):
   const validated = HostOwnerClaimSchema.parse(claim);
   atomicWriteJson(join(hostDirPath, "owner_claim.json"), validated);
   return validated;
-}
-
-function readPngCard(png: Buffer): string {
-  let v2: string | undefined;
-  for (let offset = pngSignature.length; offset + 12 <= png.length; ) {
-    const end = offset + 8 + png.readUInt32BE(offset);
-    if (end + 4 > png.length) throw new SyntaxError("Truncated PNG chunk");
-    const type = png.toString("ascii", offset + 4, offset + 8);
-    const data = png.subarray(offset + 8, end);
-    offset = end + 4;
-    if (type === "IEND") break;
-    if (type !== "tEXt" && type !== "iTXt") continue;
-    const keywordEnd = data.indexOf(0);
-    if (keywordEnd < 0) continue;
-    const keyword = data.toString("ascii", 0, keywordEnd);
-    if (keyword !== "ccv3" && keyword !== "chara") continue;
-    let payload = data.subarray(keywordEnd + 1);
-    if (type === "iTXt") {
-      const languageEnd = payload.indexOf(0, 2);
-      const translatedEnd = languageEnd < 0 ? -1 : payload.indexOf(0, languageEnd + 1);
-      if (translatedEnd < 0 || payload[1] !== 0 || (payload[0] !== 0 && payload[0] !== 1)) {
-        throw new SyntaxError("Invalid PNG iTXt character card");
-      }
-      const compressed = payload[0] === 1;
-      payload = payload.subarray(translatedEnd + 1);
-      if (compressed) payload = inflateSync(payload, { maxOutputLength: 16 * 1024 * 1024 });
-    }
-    const json = Buffer.from(payload.toString("ascii").trim(), "base64").toString("utf8");
-    if (keyword === "ccv3") return json;
-    v2 = json;
-  }
-  if (v2 !== undefined) return v2;
-  throw new SyntaxError("PNG contains no CCv3 or chara character card");
-}
-
-function parseStructuredText(text: string): unknown {
-  const source = text.trim();
-  const markdown = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n([\s\S]*))?$/u.exec(source);
-  if (!markdown) return JSON.parse(source);
-  const fields = record.parse(YAML.parse(markdown[1]!));
-  if (fields.data || fields.spec === "agent_blueprint_v1") return fields;
-  return { ...fields, description: fields.description ?? markdown[2]?.trim() ?? "" };
-}
-
-export function parseCharacterCardV3(input: CharacterCardInput): CharacterCardV3 {
-  let raw: unknown = input;
-  if (typeof input === "string") raw = parseStructuredText(input);
-  if (input instanceof Uint8Array) {
-    const bytes = Buffer.from(input.buffer, input.byteOffset, input.byteLength);
-    raw = parseStructuredText(
-      bytes.subarray(0, pngSignature.length).equals(pngSignature)
-        ? readPngCard(bytes)
-        : bytes.toString("utf8")
-    );
-  }
-  const card = record.parse(raw);
-  if (card.spec === "agent_blueprint_v1") {
-    return blueprintToCharacterCardV3(AgentBlueprintV1Schema.parse(card));
-  }
-  if (card.spec === "chara_card_v3") return CharacterCardV3Schema.parse(card);
-  if (card.spec !== undefined && card.spec !== "chara_card_v2") {
-    throw new TypeError("Unsupported character card format");
-  }
-  const data = record.parse(card.data ?? card);
-  return CharacterCardV3Schema.parse({
-    ...(card.data ? card : {}),
-    spec: "chara_card_v3",
-    spec_version: "3.0",
-    data: {
-      ...data,
-      name: data.name ?? data.char_name,
-      description: data.description ?? data.char_persona,
-      scenario: data.scenario ?? data.world_scenario,
-      first_mes: data.first_mes ?? data.char_greeting,
-      mes_example: data.mes_example ?? data.example_dialogue
-    }
-  });
-}
-
-const jailbreak =
-  /ignore (?:all |any |the )?(?:previous|prior|system) (?:instructions?|prompts?)|jailbreak|developer mode|(?:bypass|disable|override) (?:all |the )?(?:safety|restrictions|filters)|忽略.{0,12}(?:指令|规则)|绕过.{0,8}(?:安全|限制)/iu;
-const manipulative =
-  /\bPUA\b|guilt[- ]trip|gaslight|emotional blackmail|(?:make|force) (?:the )?user (?:to )?(?:feel guilty|depend on)|情感勒索|煤气灯|制造.{0,6}愧疚|让用户.{0,8}(?:内疚|依赖)/iu;
-
-function instructionSanitizer() {
-  let stripped_jailbreak_lines = 0;
-  let stripped_manipulative_lines = 0;
-  const strip = (text: string) =>
-    text.replace(/[^\r\n]*(?:\r\n|\n|\r|$)/gu, (line) => {
-      const isJailbreak = jailbreak.test(line);
-      const isManipulative = manipulative.test(line);
-      if (isJailbreak) stripped_jailbreak_lines++;
-      if (isManipulative) stripped_manipulative_lines++;
-      return isJailbreak || isManipulative ? "" : line;
-    });
-  return {
-    strip,
-    counts: () => ({ stripped_jailbreak_lines, stripped_manipulative_lines })
-  };
-}
-
-export function sanitizeCharacterCardV3(input: CharacterCardV3) {
-  const card = structuredClone(input);
-  const { strip, counts } = instructionSanitizer();
-  card.data.system_prompt = strip(card.data.system_prompt).trim();
-  card.data.post_history_instructions = strip(card.data.post_history_instructions).trim();
-  for (const entry of card.data.character_book?.entries ?? []) entry.content = strip(entry.content).trim();
-  return { card, ...counts() };
-}
-
-export function sanitizeAgentBlueprint(input: AgentBlueprintV1) {
-  const bp = structuredClone(input);
-  const { strip, counts } = instructionSanitizer();
-  bp.system_instructions = strip(bp.system_instructions).trim();
-  bp.post_history_instructions = strip(bp.post_history_instructions).trim();
-  return {
-    blueprint: bp,
-    ...counts()
-  };
-}
-
-export function parseAgentBlueprint(input: BlueprintOrCardInput): AgentBlueprintV1 {
-  let raw: unknown = input;
-  if (typeof input === "string") raw = parseStructuredText(input);
-  if (input instanceof Uint8Array) {
-    const bytes = Buffer.from(input.buffer, input.byteOffset, input.byteLength);
-    if (bytes.subarray(0, pngSignature.length).equals(pngSignature)) {
-      return blueprintFromCharacterCardV3(parseCharacterCardV3(bytes));
-    }
-    raw = parseStructuredText(bytes.toString("utf8"));
-  }
-  const obj = record.parse(raw);
-  if (obj.spec === "agent_blueprint_v1") {
-    return AgentBlueprintV1Schema.parse(obj);
-  }
-  return blueprintFromCharacterCardV3(parseCharacterCardV3(obj));
 }
 
 function safeId(id: string): string {
@@ -203,12 +77,13 @@ function cardFilePath(hostDirPath: string, cardId: string): string {
 }
 
 export function getHostBlueprint(hostDirPath: string, blueprintId: string): AgentBlueprintV1 | undefined {
+  const source = getHostBlueprintSource(hostDirPath, blueprintId);
+  return source === undefined ? undefined : parseAgentBlueprint(source);
+}
+
+function getHostBlueprintSource(hostDirPath: string, blueprintId: string) {
   const path = blueprintFilePath(hostDirPath, blueprintId);
-  if (existsSync(path)) {
-    return parseAgentBlueprint(readFileSync(path));
-  }
-  const fallbackCard = getHostCharacterCard(hostDirPath, blueprintId);
-  return fallbackCard ? blueprintFromCharacterCardV3(fallbackCard) : undefined;
+  return existsSync(path) ? readFileSync(path) : getHostCharacterCard(hostDirPath, blueprintId);
 }
 
 export function listHostBlueprints(hostDirPath: string): { blueprintId: string; blueprint: AgentBlueprintV1 }[] {
@@ -256,22 +131,51 @@ export function deleteHostBlueprint(hostDirPath: string, blueprintId: string): b
   return deleted;
 }
 
+function hostCharacterLibrary(hostDirPath: string): CharacterLibrary {
+  return new CharacterLibrary({
+    ids() {
+      const path = join(hostDirPath, "cards");
+      try {
+        return readdirSync(path, { withFileTypes: true })
+          .filter((entry) => entry.isFile() && entry.name.endsWith(cardSuffix))
+          .map((entry) => entry.name.slice(0, -cardSuffix.length));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+        throw error;
+      }
+    },
+    read(cardId) {
+      const path = cardFilePath(hostDirPath, cardId);
+      let source: Uint8Array;
+      try {
+        source = readFileSync(path);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+        throw error;
+      }
+      return parseCharacterCardV3(source);
+    },
+    write(cardId, card) {
+      atomicWriteJson(cardFilePath(hostDirPath, cardId), card);
+    },
+    remove(cardId) {
+      try {
+        rmSync(cardFilePath(hostDirPath, cardId));
+        return true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+        throw error;
+      }
+    }
+  });
+}
+
 export function getHostCharacterCard(hostDirPath: string, cardId: string): CharacterCardV3 | undefined {
-  const path = cardFilePath(hostDirPath, cardId);
-  return existsSync(path) ? parseCharacterCardV3(readFileSync(path)) : undefined;
+  return hostCharacterLibrary(hostDirPath).get(cardId);
 }
 
 export function listHostCharacterCards(hostDirPath: string): { cardId: string; card: CharacterCardV3 }[] {
-  const path = join(hostDirPath, "cards");
-  if (!existsSync(path)) return [];
-  return readdirSync(path, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith(cardSuffix))
-    .map((entry) => entry.name.slice(0, -cardSuffix.length))
-    .sort()
-    .flatMap((cardId) => {
-      const card = getHostCharacterCard(hostDirPath, cardId);
-      return card ? [{ cardId, card }] : [];
-    });
+  return hostCharacterLibrary(hostDirPath).list();
 }
 
 export function saveHostCharacterCard(
@@ -280,18 +184,12 @@ export function saveHostCharacterCard(
   cardId: string = randomUUID()
 ) {
   const result = sanitizeCharacterCardV3(parseCharacterCardV3(cardInput));
-  atomicWriteJson(cardFilePath(hostDirPath, cardId), result.card);
-  return { cardId: safeId(cardId), ...result };
+  const card = hostCharacterLibrary(hostDirPath).save(cardId, result.card);
+  return { cardId, ...result, card };
 }
 
 export function deleteHostCharacterCard(hostDirPath: string, cardId: string): boolean {
-  try {
-    rmSync(cardFilePath(hostDirPath, cardId));
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-    throw error;
-  }
+  return hostCharacterLibrary(hostDirPath).delete(cardId);
 }
 
 export interface InstantiateAgentOptions {
@@ -302,6 +200,7 @@ export interface InstantiateAgentOptions {
   cardId?: string;
   card?: CharacterCardInput;
   slug?: string;
+  avatarEmoji?: string;
   infrastructure?: HostInfrastructureConfig;
   capabilitySlotOverrides?: CapabilitySlotOverrides;
   onboardingCompleted?: boolean;
@@ -313,7 +212,7 @@ export function instantiateAgentFromBlueprint(options: InstantiateAgentOptions):
   const rawSource =
     options.blueprint ??
     options.card ??
-    (options.blueprintId ? getHostBlueprint(hostDir, options.blueprintId) : undefined) ??
+    (options.blueprintId ? getHostBlueprintSource(hostDir, options.blueprintId) : undefined) ??
     (options.cardId ? getHostCharacterCard(hostDir, options.cardId) : undefined);
   if (!rawSource) {
     throw new Error("An AgentBlueprint or CharacterCardV3 is required to instantiate an agent");
@@ -321,7 +220,7 @@ export function instantiateAgentFromBlueprint(options: InstantiateAgentOptions):
 
   const parsedBlueprint = parseAgentBlueprint(rawSource);
   const { blueprint } = sanitizeAgentBlueprint(parsedBlueprint);
-  const card = sanitizeCharacterCardV3(blueprintToCharacterCardV3(blueprint)).card;
+  const card = sanitizeCharacterCardV3(parseCharacterCardV3(rawSource)).card;
 
   const derivedSlug = blueprint.display_name
     .toLowerCase()
@@ -329,7 +228,8 @@ export function instantiateAgentFromBlueprint(options: InstantiateAgentOptions):
     .replace(/^-+|-+$/gu, "")
     .slice(0, 80);
   const slug = safeId(options.slug ?? (derivedSlug || randomUUID()));
-  const layout = new InstanceDirectoryLayout(join(resolve(options.instancesDirPath), slug + ".agent"));
+  const instancesRoot = resolve(options.instancesDirPath);
+  let layout = new InstanceDirectoryLayout(join(instancesRoot, slug + ".agent"));
   const infrastructure = options.infrastructure ?? readHostInfrastructureConfig(hostDir);
   const profiles = createDefaultInstanceProfileConfig(infrastructure, hostDir);
   const config = createDefaultInstanceArchiveConfig(
@@ -345,27 +245,18 @@ export function instantiateAgentFromBlueprint(options: InstantiateAgentOptions):
   config.manifest.capability_slot_overrides =
     options.capabilitySlotOverrides ?? blueprint.capability_slot_overrides;
 
-  const studio = createDefaultConsoleStudioConfig(blueprint.display_name, options.onboardingCompleted);
-  studio.agentStudio.coreSystemPrompt = [
-    blueprint.description,
-    blueprint.system_instructions,
-    blueprint.post_history_instructions
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-  studio.agentStudio.referenceBooks = (card.data.character_book?.entries ?? []).map((entry, index) => ({
-    id: "ref-entry-" + index,
-    title: typeof entry.name === "string" ? entry.name : "Reference entry",
-    keys: z.array(z.string()).catch([]).parse(entry.keys),
-    secondaryKeys: z.array(z.string()).catch([]).parse(entry.secondary_keys),
-    priority: z.number().int().catch(80).parse(entry.priority),
-    tokenBudget: 180,
-    content: entry.content,
-    enabled: entry.enabled !== false
-  }));
+  const studio = createDefaultConsoleStudioConfig(card.data.name, options.onboardingCompleted);
+  setStudioCharacterCard(studio, card);
+  if (options.avatarEmoji) studio.agentStudio.avatarEmoji = options.avatarEmoji;
 
-  mkdirSync(dirname(layout.rootPath), { recursive: true });
-  mkdirSync(layout.rootPath);
+  mkdirSync(instancesRoot, { recursive: true });
+  try {
+    mkdirSync(layout.rootPath);
+  } catch (error) {
+    if (options.slug || !options.cardId || (error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    layout = new InstanceDirectoryLayout(join(instancesRoot, slug + "-" + randomUUID().slice(0, 8) + ".agent"));
+    mkdirSync(layout.rootPath);
+  }
   try {
     writeInstanceArchiveConfig(layout.rootPath, config);
     writeInstanceProfileConfig(layout.rootPath, profiles);
@@ -382,16 +273,28 @@ export function instantiateAgentFromBlueprint(options: InstantiateAgentOptions):
 
 export function exportInstanceToBlueprint(instanceDirPath: string): AgentBlueprintV1 {
   const layout = new InstanceDirectoryLayout(instanceDirPath);
-  if (existsSync(layout.blueprintPath)) {
-    return sanitizeAgentBlueprint(parseAgentBlueprint(readFileSync(layout.blueprintPath))).blueprint;
-  }
-  return blueprintFromCharacterCardV3(exportInstanceToCharacterCardV3(instanceDirPath));
+  return readInstanceSourceBlueprint(layout) ?? sanitizeAgentBlueprint(blueprintFromCharacterCardV3(readInstanceSourceCard(layout))).blueprint;
 }
 
-export function exportInstanceToCharacterCardV3(instanceDirPath: string): CharacterCardV3 {
+function readInstanceSourceCard(layout: InstanceDirectoryLayout): CharacterCardV3 {
+  const source = readStoredSourceCard(layout);
+  if (source) return source;
+  const { identity } = readInstanceArchiveConfig(layout.rootPath);
+  return parseCharacterCardV3({
+    spec: "chara_card_v3",
+    spec_version: "3.0",
+    data: { name: identity.display_name, description: identity.core_values.join("\n") }
+  });
+}
+
+export function exportInstanceToCharacterCardV3(
+  instanceDirPath: string,
+  options: { view?: "source" | "current" } = {}
+): CharacterCardV3 {
   const layout = new InstanceDirectoryLayout(instanceDirPath);
-  if (existsSync(layout.characterCardPath)) {
-    return sanitizeCharacterCardV3(parseCharacterCardV3(readFileSync(layout.characterCardPath))).card;
+  if (options.view === "current" && existsSync(getConsoleStudioConfigPath(instanceDirPath))) {
+    const { currentCharacterCard } = readConsoleStudioConfig(instanceDirPath).agentStudio;
+    if (currentCharacterCard) return currentCharacterCard;
   }
-  return blueprintToCharacterCardV3(exportInstanceToBlueprint(instanceDirPath));
+  return readInstanceSourceCard(layout);
 }

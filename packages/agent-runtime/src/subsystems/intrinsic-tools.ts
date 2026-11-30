@@ -1,4 +1,5 @@
 import { agentToolProviderFacet } from "@ai0/agent-core";
+import { askUserTool } from "./user-question-tool.js";
 import type { AgencyTaskRecord } from "@ai0/cognition-core";
 import type {
   ActiveKitSnapshot,
@@ -27,10 +28,11 @@ import type {
   CognitionMemoryRecord,
   CognitionMemoryTier,
   StateDomain,
-  SubagentDelegationResult
+  SubagentDelegationResult,
+  SubagentDelegationParams
 } from "@ai0/protocol";
 
-export type { BackgroundSubagentRecord, SubagentDelegationResult, SubagentMailboxMessage } from "@ai0/protocol";
+export type { BackgroundSubagentRecord, SubagentDelegationParams, SubagentDelegationResult, SubagentMailboxMessage } from "@ai0/protocol";
 
 export const INTRINSIC_TOOLS_PACKAGE_ID = "runtime.intrinsic";
 
@@ -50,15 +52,6 @@ export interface AgentActivePlan {
   readonly updatedAtMs: number;
 }
 
-export interface SubagentDelegationParams {
-  readonly task: string;
-  readonly allowedPackages?: readonly string[];
-  readonly deniedPackages?: readonly string[];
-  readonly allowedTools?: readonly string[];
-  readonly allowNetwork?: boolean;
-  readonly maxSteps?: number;
-}
-
 export interface SkillDirectoryEntry {
   readonly packageId: string;
   readonly skillId: string;
@@ -67,6 +60,9 @@ export interface SkillDirectoryEntry {
   readonly summary: string;
   readonly allowedTools?: readonly string[];
   readonly active: boolean;
+  readonly slug?: string;
+  readonly whenToUse?: string;
+  readonly originTrust?: "trusted_host" | "trusted_workspace" | "untrusted_workspace";
 }
 
 export interface ActivatedSkillManual {
@@ -74,21 +70,25 @@ export interface ActivatedSkillManual {
   readonly skillId: string;
   readonly instructions: string;
   readonly allowedTools?: readonly string[];
+  readonly originTrust?: SkillDirectoryEntry["originTrust"];
+  readonly resources?: readonly string[];
 }
 
 export interface IntrinsicToolRuntimePort {
   updatePlan(
     goal: string | undefined,
     steps: readonly AgentPlanStep[],
-    basedOnMemoryIds?: readonly string[]
+    basedOnMemoryIds?: readonly string[],
+    context?: AgentToolExecutionContext
   ): AgentActivePlan;
   delegateSubagent(params: SubagentDelegationParams, signal: AbortSignal, context: AgentToolExecutionContext): Promise<SubagentDelegationResult>;
   spawnBackgroundSubagent?(params: SubagentDelegationParams, context: AgentToolExecutionContext): BackgroundSubagentRecord;
   listBackgroundSubagents?(scope: AgentToolScope): readonly BackgroundSubagentRecord[];
-  sendSubagentMessage?(scope: AgentToolScope, subagentId: string, content: string): BackgroundSubagentRecord;
+  sendSubagentMessage?(scope: AgentToolScope, subagentId: string, content: string, context: AgentToolExecutionContext): BackgroundSubagentRecord;
   cancelBackgroundSubagent?(scope: AgentToolScope, subagentId: string): BackgroundSubagentRecord;
-  listSkills(query?: string): readonly SkillDirectoryEntry[];
-  activateSkill(packageOrSkillId: string): ActivatedSkillManual;
+  listSkills(query?: string, context?: AgentToolExecutionContext): readonly SkillDirectoryEntry[];
+  activateSkill(packageOrSkillId: string, context?: AgentToolExecutionContext): ActivatedSkillManual;
+  readSkillResource?(scope: AgentToolScope, packageId: string, path: string, context?: AgentToolExecutionContext): string;
   dispatchBackgroundGoal(params: {
     goal: string;
     capabilityRisk?: CapabilityRisk;
@@ -159,6 +159,52 @@ function parseOptionalStringArray(raw: unknown, fieldName: string): readonly str
   return raw.map((item) => (item as string).trim());
 }
 
+const subagentInputSchema = {
+  jsonSchema: {
+    type: "object", required: ["task"], additionalProperties: false,
+    properties: {
+      task: { type: "string", minLength: 1, maxLength: 4096 },
+      allowedPackages: { type: "array", items: { type: "string" } },
+      deniedPackages: { type: "array", items: { type: "string" } },
+      allowedTools: { type: "array", items: { type: "string" } },
+      allowNetwork: { type: "boolean" },
+      maxSteps: { type: "integer", minimum: 1, maximum: 16 },
+      profileId: { type: "string" },
+      resumeSubagentId: { type: "string" },
+      outputSchema: { type: "object" },
+      maxDepth: { type: "integer", minimum: 1, maximum: 8 },
+      workspaceIsolation: { type: "string", enum: ["shared", "isolated"] }
+    }
+  },
+  parse(raw: unknown): SubagentDelegationParams {
+    const obj = expectRecord(raw, "subagent delegation");
+    const { task, allowNetwork, workspaceIsolation, outputSchema, profileId, resumeSubagentId } = obj;
+    if (typeof task !== "string" || !task.trim() || task.length > 4096) throw new TypeError("Invalid subagent task");
+    if (allowNetwork !== undefined && typeof allowNetwork !== "boolean") throw new TypeError("Invalid subagent network policy");
+    if (workspaceIsolation !== undefined && workspaceIsolation !== "shared" && workspaceIsolation !== "isolated") throw new TypeError("Invalid workspace isolation");
+    const limit = (key: "maxDepth" | "maxSteps", max: number) => {
+      const value = obj[key];
+      if (value === undefined) return undefined;
+      if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > max) throw new TypeError("Invalid " + key);
+      return value;
+    };
+    const id = (value: unknown) => {
+      if (value === undefined) return undefined;
+      if (typeof value !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/.test(value)) throw new TypeError("Invalid subagent/profile ID");
+      return value;
+    };
+    return {
+      task: task.trim(), allowNetwork, workspaceIsolation,
+      profileId: id(profileId), resumeSubagentId: id(resumeSubagentId),
+      outputSchema: outputSchema === undefined ? undefined : expectRecord(outputSchema, "subagent output schema"),
+      maxSteps: limit("maxSteps", 16), maxDepth: limit("maxDepth", 8),
+      allowedPackages: parseOptionalStringArray(obj.allowedPackages, "allowedPackages"),
+      deniedPackages: parseOptionalStringArray(obj.deniedPackages, "deniedPackages"),
+      allowedTools: parseOptionalStringArray(obj.allowedTools, "allowedTools")
+    };
+  }
+};
+
 const passthroughResultSchema: AgentValueSchema = {
   jsonSchema: { type: "object" },
   parse: (value) => expectRecord(value, "tool result")
@@ -169,6 +215,7 @@ export function createIntrinsicAgentTools(
   options: { subagentCapabilityRisk?: CapabilityRisk } = {}
 ): AgentToolDefinition[] {
   return [
+    askUserTool,
     {
       name: "agent.update_plan",
       description: "Create or update the agent's structured multi-step execution plan in cognitive domain D4.",
@@ -221,14 +268,14 @@ export function createIntrinsicAgentTools(
         }
       },
       resultSchema: passthroughResultSchema,
-      execute(call) {
+      execute(call, _signal, context) {
         try {
           const parsed = call.input as {
             goal?: string;
             steps: readonly AgentPlanStep[];
             basedOnMemoryIds?: readonly string[];
           };
-          const plan = port.updatePlan(parsed.goal, parsed.steps, parsed.basedOnMemoryIds);
+          const plan = port.updatePlan(parsed.goal, parsed.steps, parsed.basedOnMemoryIds, context);
           return { status: "verified", value: plan };
         } catch (error) {
           return { status: "failed", error: error instanceof Error ? error.message : String(error) };
@@ -241,56 +288,7 @@ export function createIntrinsicAgentTools(
       description:
         "Delegate a self-contained subtask to an isolated subagent turn running under a monotonically attenuated ScopedExtensionView.",
       capabilityRisk: options.subagentCapabilityRisk ?? "read_only_safe",
-      inputSchema: {
-        jsonSchema: {
-          type: "object",
-          required: ["task"],
-          properties: {
-            task: { type: "string" },
-            allowedPackages: { type: "array", items: { type: "string" } },
-            deniedPackages: { type: "array", items: { type: "string" } },
-            allowedTools: { type: "array", items: { type: "string" } },
-            allowNetwork: { type: "boolean" },
-            maxSteps: { type: "integer", minimum: 1, maximum: 16 }
-          }
-        },
-        parse(raw) {
-          const obj = expectRecord(raw, "agent.delegate_subagent");
-          if (typeof obj.task !== "string" || !obj.task.trim()) {
-            throw new TypeError("task must be a non-empty string");
-          }
-          const toStringList = (field: unknown, name: string): readonly string[] | undefined => {
-            if (field === undefined) return undefined;
-            if (!Array.isArray(field) || field.some((x) => typeof x !== "string")) {
-              throw new TypeError(`${name} must be an array of strings`);
-            }
-            return field as string[];
-          };
-          if (obj.allowNetwork !== undefined && typeof obj.allowNetwork !== "boolean") {
-            throw new TypeError("allowNetwork must be a boolean");
-          }
-          if (
-            obj.maxSteps !== undefined &&
-            (typeof obj.maxSteps !== "number" || !Number.isInteger(obj.maxSteps) || obj.maxSteps < 1 || obj.maxSteps > 16)
-          ) {
-            throw new TypeError("maxSteps must be an integer between 1 and 16");
-          }
-          return {
-            task: obj.task.trim(),
-            ...(toStringList(obj.allowedPackages, "allowedPackages")
-              ? { allowedPackages: toStringList(obj.allowedPackages, "allowedPackages")! }
-              : {}),
-            ...(toStringList(obj.deniedPackages, "deniedPackages")
-              ? { deniedPackages: toStringList(obj.deniedPackages, "deniedPackages")! }
-              : {}),
-            ...(toStringList(obj.allowedTools, "allowedTools")
-              ? { allowedTools: toStringList(obj.allowedTools, "allowedTools")! }
-              : {}),
-            ...(typeof obj.allowNetwork === "boolean" ? { allowNetwork: obj.allowNetwork } : {}),
-            ...(typeof obj.maxSteps === "number" ? { maxSteps: obj.maxSteps } : {})
-          };
-        }
-      },
+      inputSchema: subagentInputSchema,
       resultSchema: passthroughResultSchema,
       async execute(call, signal, context) {
         if (!context?.scope) return { status: "failed", error: "SUBAGENT_SCOPE_REQUIRED" };
@@ -299,6 +297,7 @@ export function createIntrinsicAgentTools(
           const outcome = await port.delegateSubagent(parsed, signal, context);
           return {
             status: outcome.stopReason === "finished" ? "verified" : "unverified",
+            ...(outcome.taint ? { resultTaint: outcome.taint } : {}),
             value: outcome
           };
         } catch (error) {
@@ -330,11 +329,12 @@ export function createIntrinsicAgentTools(
         }
       },
       resultSchema: passthroughResultSchema,
-      execute(call) {
+      execute(call, _signal, context) {
         try {
           const parsed = call.input as { query?: string };
-          const skills = port.listSkills(parsed.query);
-          return { status: "verified", value: { count: skills.length, skills } };
+          const skills = port.listSkills(parsed.query, context);
+          return { status: "verified", value: { count: skills.length, skills },
+            ...(skills.some(skill => skill.originTrust === "untrusted_workspace") ? { resultTaint: "untrusted_external" as const } : {}) };
         } catch (error) {
           return { status: "failed", error: error instanceof Error ? error.message : String(error) };
         }
@@ -364,12 +364,13 @@ export function createIntrinsicAgentTools(
         }
       },
       resultSchema: passthroughResultSchema,
-      execute(call) {
+      execute(call, _signal, context) {
         try {
           const parsed = call.input as { packageId: string };
-          const manual = port.activateSkill(parsed.packageId);
+          const manual = port.activateSkill(parsed.packageId, context);
           return {
             status: "verified",
+            ...(manual.originTrust === "untrusted_workspace" ? { resultTaint: "untrusted_external" as const } : {}),
             value: {
               ...manual,
               active: true
@@ -377,6 +378,37 @@ export function createIntrinsicAgentTools(
           };
         } catch (error) {
           return { status: "failed", error: error instanceof Error ? error.message : String(error) };
+        }
+      },
+      project: (value) => value
+    },
+    {
+      name: "agent.read_skill_resource",
+      description: "Read an advertised UTF-8 resource by its path relative to an already active SKILL.md in this session.",
+      capabilityRisk: "read_only_safe",
+      resultTaint: "untrusted_external",
+      inputSchema: {
+        jsonSchema: {
+          type: "object", required: ["packageId", "path"], additionalProperties: false,
+          properties: { packageId: { type: "string" }, path: { type: "string" } }
+        },
+        parse(raw) {
+          const obj = expectRecord(raw, "agent.read_skill_resource");
+          if (typeof obj.packageId !== "string" || !obj.packageId || typeof obj.path !== "string" || !obj.path) {
+            throw new TypeError("packageId and path are required");
+          }
+          return { packageId: obj.packageId, path: obj.path };
+        }
+      },
+      resultSchema: passthroughResultSchema,
+      execute(call, signal, context) {
+        signal.throwIfAborted();
+        const { packageId, path } = call.input as { packageId: string; path: string };
+        try {
+          if (!context?.scope || !port.readSkillResource) throw new Error("Unscoped");
+          return { status: "verified", value: { packageId, path, text: port.readSkillResource(context.scope, packageId, path, context) } };
+        } catch {
+          return { status: "failed", error: "Skill resource unavailable in this scope" };
         }
       },
       project: (value) => value
@@ -668,37 +700,7 @@ export function createIntrinsicAgentTools(
             description:
               "Launch an asynchronous background subagent under an attenuated ScopedExtensionView with a mailbox.",
             capabilityRisk: options.subagentCapabilityRisk ?? "low_read_and_scoped_write",
-            inputSchema: {
-              jsonSchema: {
-                type: "object",
-                required: ["task"],
-                properties: {
-                  task: { type: "string" },
-                  allowedPackages: { type: "array", items: { type: "string" } },
-                  deniedPackages: { type: "array", items: { type: "string" } },
-                  allowedTools: { type: "array", items: { type: "string" } },
-                  allowNetwork: { type: "boolean" },
-                  maxSteps: { type: "integer", minimum: 1, maximum: 16 }
-                }
-              },
-              parse(raw: unknown) {
-                const obj = expectRecord(raw, "agent.spawn_background_subagent");
-                if (typeof obj.task !== "string" || !obj.task.trim()) {
-                  throw new TypeError("task must be a non-empty string");
-                }
-                const allowedPackages = parseOptionalStringArray(obj.allowedPackages, "allowedPackages");
-                const deniedPackages = parseOptionalStringArray(obj.deniedPackages, "deniedPackages");
-                const allowedTools = parseOptionalStringArray(obj.allowedTools, "allowedTools");
-                return {
-                  task: obj.task.trim(),
-                  ...(allowedPackages ? { allowedPackages } : {}),
-                  ...(deniedPackages ? { deniedPackages } : {}),
-                  ...(allowedTools ? { allowedTools } : {}),
-                  ...(typeof obj.allowNetwork === "boolean" ? { allowNetwork: obj.allowNetwork } : {}),
-                  ...(typeof obj.maxSteps === "number" ? { maxSteps: obj.maxSteps } : {})
-                };
-              }
-            },
+            inputSchema: subagentInputSchema,
             resultSchema: passthroughResultSchema,
             execute(call, _signal, context) {
               if (!context?.scope) return { status: "failed" as const, error: "SUBAGENT_SCOPE_REQUIRED" };
@@ -752,7 +754,7 @@ export function createIntrinsicAgentTools(
       : []),
     ...(port.sendSubagentMessage ? [subagentMutationTool(
       "agent.send_subagent_message", "Queue a message for the next model request of this session's subagent.", true,
-      (scope, subagentId, message) => port.sendSubagentMessage!(scope, subagentId, message!)
+      (scope, subagentId, message, context) => port.sendSubagentMessage!(scope, subagentId, message!, context)
     )] : []),
     ...(port.cancelBackgroundSubagent ? [subagentMutationTool(
       "agent.cancel_subagent", "Cancel a running background subagent owned by this session.", false,
@@ -765,7 +767,7 @@ function subagentMutationTool(
   name: string,
   description: string,
   requiresMessage: boolean,
-  mutate: (scope: AgentToolScope, subagentId: string, message?: string) => BackgroundSubagentRecord
+  mutate: (scope: AgentToolScope, subagentId: string, message: string | undefined, context: AgentToolExecutionContext) => BackgroundSubagentRecord
 ): AgentToolDefinition {
   return {
     name,
@@ -796,7 +798,7 @@ function subagentMutationTool(
       if (!context?.scope) return { status: "failed", error: "SUBAGENT_SCOPE_REQUIRED" };
       const { subagentId, message } = call.input as { subagentId: string; message?: string };
       try {
-        return { status: "verified", value: mutate(context.scope, subagentId, message) };
+        return { status: "verified", value: mutate(context.scope, subagentId, message, context) };
       } catch (error) {
         return { status: "failed", error: error instanceof Error ? error.message : String(error) };
       }
@@ -970,6 +972,10 @@ export class IntrinsicToolsHostOverlay implements ExtensionHostView {
   }
 
   createScopedView(policy: ScopedExtensionPolicy): ExtensionHostView {
-    return this.base.createScopedView(policy);
+    const base = this.base.createScopedView(policy);
+    const includes = (values: ScopedExtensionPolicy["allowedPackages"]) => values && [...values].includes(INTRINSIC_TOOLS_PACKAGE_ID);
+    return new IntrinsicToolsHostOverlay(base, () =>
+      this.isEnabled() && !includes(policy.deniedPackages) && (!policy.allowedPackages || includes(policy.allowedPackages) === true),
+      this.intrinsicTools);
   }
 }

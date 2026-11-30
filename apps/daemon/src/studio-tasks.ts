@@ -293,8 +293,11 @@ async function executeStudioTask(
       live() && (action ? Boolean(action.match(rounds)) : Boolean(rounds.at(-1)?.text.trim()));
     let rounds: readonly AgentRound[];
     if (loop) {
-      const result = await taskWorker.executeToolLoopTask({
+      const result = await runtime.liveAgent.executeAsyncGoalTask({
         taskId: target.id,
+        scope: runtime.liveAgent.createToolScope({
+          sessionId: "task:" + target.id, principalId: "owner:local", principalTrust: "owner_verified", audience: "only_owner"
+        }),
         inputs: [
           ...(agent.systemPrompt ? [{ role: "developer_frame" as const, content: agent.systemPrompt, source: "studio.subagent" }] : []),
           ...(action ? [{ role: "developer_frame" as const, content: knowledgeSearchPrompt, source: "studio.task" }] : []),

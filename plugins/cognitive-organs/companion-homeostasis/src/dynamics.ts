@@ -10,30 +10,6 @@ export const COMPANION_HOMEOSTASIS_DESCRIPTORS: readonly ContinuousStateDescript
   { id: "metabolic_energy", topology: "unipolar_sigmoid", baseline: 0.9, halfLifeMs: 12 * 3_600_000, wakeupThresholds: [0.25] }
 ]);
 
-export const COMPANION_ROLE_PRESETS = Object.freeze({
-  romantic_partner: {
-    label: "亲密伴侣",
-    emotionalSensitivity: 78,
-    maxProactivePerDay: 3,
-    subtextTensionIntensity: 72,
-    corePersonalityPrompt: "温柔细腻、注重共情与陪伴感，尊重对方边界，绝不使用冷暴力或愧疚诱导。"
-  },
-  best_friend: {
-    label: "日常挚友",
-    emotionalSensitivity: 58,
-    maxProactivePerDay: 2,
-    subtextTensionIntensity: 55,
-    corePersonalityPrompt: "松弛自然、真诚幽默，像多年老友一样接梗与倾听，相处毫无压力。"
-  },
-  vtuber_partner: {
-    label: "互动搭档",
-    emotionalSensitivity: 66,
-    maxProactivePerDay: 2,
-    subtextTensionIntensity: 84,
-    corePersonalityPrompt: "节奏明快、富有表现力，在公开场合自觉保持专业社交分寸。"
-  }
-});
-
 export interface CoupledAffectInput {
   v_instant_0: number;
   v_mood_0: number;

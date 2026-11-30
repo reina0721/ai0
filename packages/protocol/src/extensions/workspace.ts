@@ -42,11 +42,13 @@ export interface WorkspaceSourcePosition {
 }
 
 export interface WorkspaceLanguageResult {
+  readonly changeSetId?: string;
   path: string;
   version: number;
   sha256: string;
   hover?: string;
   locations?: readonly WorkspaceSourcePosition[];
+  symbols?: readonly (WorkspaceSourcePosition & { name: string; kind: number; containerName?: string })[];
   diagnostics?: readonly (WorkspaceSourcePosition & {
     message: string;
     code?: string | number;

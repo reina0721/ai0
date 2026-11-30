@@ -4,6 +4,7 @@ import { zodValueSchema } from "@ai0/sdk";
 import { z } from "zod";
 import { resolveSandboxedWorkspacePath } from "./sandbox-path.js";
 import { IGNORED_SEARCH_DIRS, sha256Hex } from "./file-policy.js";
+import { searchWorkspaceFiles } from "./workspace-search.js";
 import type { AgentToolDefinition } from "@ai0/protocol";
 
 const ListDirectoryInputSchema = z.object({
@@ -41,14 +42,18 @@ const SearchFilesInputSchema = z.object({
   path: z.string().optional(),
   filePattern: z.string().optional(),
   contentQuery: z.string().optional(),
-  maxResults: z.number().int().min(1).max(200).optional()
+  maxResults: z.number().int().min(1).max(200).optional(),
+  isRegex: z.boolean().optional(),
+  caseSensitive: z.boolean().optional(),
+  contextLines: z.number().int().min(0).max(5).optional()
 });
 const SearchFilesResultSchema = z.object({
   matches: z.array(
     z.object({
       path: z.string(),
       line: z.number().int().positive().optional(),
-      preview: z.string().optional()
+      preview: z.string().optional(),
+      context: z.array(z.object({ line: z.number().int().positive(), preview: z.string() })).optional()
     })
   ),
   truncated: z.boolean()
@@ -286,7 +291,10 @@ export function createReadTools(workspaceRoot: string, maxReadBytes: number): Ag
           path: { type: "string" },
           filePattern: { type: "string" },
           contentQuery: { type: "string" },
-          maxResults: { type: "integer", minimum: 1, maximum: 200 }
+          maxResults: { type: "integer", minimum: 1, maximum: 200 },
+          isRegex: { type: "boolean", description: "Whether contentQuery is a JavaScript regular expression. Defaults to true." },
+          caseSensitive: { type: "boolean", description: "Whether to match content case-sensitively. Defaults to true." },
+          contextLines: { type: "integer", minimum: 0, maximum: 5 }
         },
         additionalProperties: false
       }),
@@ -302,82 +310,27 @@ export function createReadTools(workspaceRoot: string, maxReadBytes: number): Ag
               properties: {
                 path: { type: "string" },
                 line: { type: "integer" },
-                preview: { type: "string" }
+                preview: { type: "string" },
+                context: {
+                  type: "array",
+                  items: {
+                    type: "object", required: ["line", "preview"],
+                    properties: { line: { type: "integer" }, preview: { type: "string" } }
+                  }
+                }
               }
             }
           },
           truncated: { type: "boolean" }
         }
       }),
-      execute(call) {
+      async execute(call, signal) {
         try {
           const input = SearchFilesInputSchema.parse(call.input ?? {});
-          const startTarget = resolveSandboxedWorkspacePath(workspaceRoot, input.path ?? ".", true);
-          const maxResults = input.maxResults ?? 50;
-          const nameFilter = input.filePattern ? new RegExp(input.filePattern, "iu") : undefined;
-          const contentFilter = input.contentQuery ? new RegExp(input.contentQuery, "u") : undefined;
-          const matches: Array<{ path: string; line?: number; preview?: string }> = [];
-          let truncated = false;
-
-          const walk = (dir: string) => {
-            if (truncated) return;
-            for (const entry of readdirSync(dir, { withFileTypes: true })) {
-              if (truncated) return;
-              if (IGNORED_SEARCH_DIRS.has(entry.name)) continue;
-              const full = join(dir, entry.name);
-              let resolved;
-              try {
-                resolved = resolveSandboxedWorkspacePath(workspaceRoot, full, entry.isDirectory());
-              } catch {
-                continue;
-              }
-              if (entry.isDirectory()) {
-                walk(resolved.absolutePath);
-                continue;
-              }
-              if (!entry.isFile()) continue;
-              if (nameFilter && !nameFilter.test(resolved.relativePosixPath)) continue;
-              if (!contentFilter) {
-                matches.push({ path: resolved.relativePosixPath });
-                if (matches.length >= maxResults) truncated = true;
-                continue;
-              }
-              const stat = statSync(resolved.absolutePath);
-              if (stat.size > maxReadBytes * 4) continue;
-              const lines = readFileSync(resolved.absolutePath, "utf8").split(/\r?\n/u);
-              for (let i = 0; i < lines.length; i += 1) {
-                if (contentFilter.test(lines[i]!)) {
-                  matches.push({
-                    path: resolved.relativePosixPath,
-                    line: i + 1,
-                    preview: lines[i]!.slice(0, 200)
-                  });
-                  if (matches.length >= maxResults) {
-                    truncated = true;
-                    break;
-                  }
-                }
-              }
-            }
-          };
-
-          if (existsSync(startTarget.absolutePath)) {
-            if (statSync(startTarget.absolutePath).isDirectory()) {
-              walk(startTarget.absolutePath);
-            } else if (contentFilter) {
-              const lines = readFileSync(startTarget.absolutePath, "utf8").split(/\r?\n/u);
-              lines.forEach((line, idx) => {
-                if (!truncated && contentFilter.test(line)) {
-                  matches.push({ path: startTarget.relativePosixPath, line: idx + 1, preview: line.slice(0, 200) });
-                  if (matches.length >= maxResults) truncated = true;
-                }
-              });
-            } else {
-              matches.push({ path: startTarget.relativePosixPath });
-            }
-          }
-          return { status: "verified", value: { matches, truncated } };
+          const value = await searchWorkspaceFiles(workspaceRoot, input, maxReadBytes * 4, signal);
+          return { status: "verified", value };
         } catch (error) {
+          signal.throwIfAborted();
           return { status: "failed", error: error instanceof Error ? error.message : String(error) };
         }
       },

@@ -1,20 +1,20 @@
 import { allowedCollections, importKnowledge, searchKnowledge } from "./knowledge-service.js";
 import { prepareKnowledgeLibrary } from "@ai0/storage";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import {
-  initializeInstanceDirectory,
+  exportInstanceToCharacterCardV3,
+  getHostCharacterCard,
+  instantiateAgentFromBlueprint,
   readConsoleStudioConfig,
-  readInstanceArchiveConfig,
   readInstanceProfileConfig,
-  resolveRolePreset,
-  writeConsoleStudioConfig,
-  type InstanceConsoleStudioConfig,
-  type RolePresetId
+  type InstanceConsoleStudioConfig
 } from "@ai0/storage";
+import { blueprintFromCharacterCardV3, projectCharacterIdentity, type CharacterCardInput } from "@ai0/sdk/character-card";
 import { bundlePrivacyScrubbedCreatorAsset, decodeProfileCard } from "./asset-bundler.js";
 import type { Ai0DaemonRuntime } from "./index.js";
+import { LifecycleRequestError } from "./instance-lifecycle.js";
 import { updateStudioConfig } from "./studio-config.js";
 
 export function discoverInstanceDirectories(instancesRoot: string): string[] {
@@ -43,9 +43,9 @@ export function listAvailableAgentInstances(
     const item = { id, path, active: path === active };
     try {
       const { agentStudio } = readConsoleStudioConfig(path);
-      return { ...item, name: agentStudio.displayName, role: resolveRolePreset(agentStudio.primaryRole).label };
+      return { ...item, name: agentStudio.displayName, role: agentStudio.primaryRole ?? "" };
     } catch {
-      return { ...item, name: id.slice(0, -6), role: "通用智能体" };
+      return { ...item, name: id.slice(0, -6), role: "" };
     }
   });
 }
@@ -53,66 +53,46 @@ export function listAvailableAgentInstances(
 export async function distillAndOptionallyApplyCard(
   runtime: Ai0DaemonRuntime,
   input: {
-    card: Record<string, unknown>;
-    asset?: unknown;
+    asset: unknown;
     format?: string;
     provider?: string;
     apply?: boolean;
-    roleArchetype?: RolePresetId;
   }
 ) {
   const archive = runtime.archiveSignal;
   await runtime.refreshCapabilities();
-  const distilled = await decodeProfileCard(runtime.extensionHost, input.asset ?? input.card, input.format, input.provider);
-  if (input.apply && archive.aborted) throw new Error("ASSET_TARGET_CHANGED");
-  const cardName = distilled.identity_dna.name || String(distilled.clean.display_name ?? "Agent");
-  const cardDesc = distilled.identity_dna.description || distilled.identity_dna.personality;
+  const { card, identity, distilled, voiceExemplars } = await decodeProfileCard(
+    runtime.extensionHost, input.asset, input.format, input.provider
+  );
   let appliedConfig: InstanceConsoleStudioConfig | undefined;
 
   if (input.apply) {
-    const current = readConsoleStudioConfig(runtime.instanceDir);
-    const nextRole = input.roleArchetype ?? current.agentStudio.primaryRole;
-    const rolePreset = resolveRolePreset(nextRole);
-    const nextExemplars = distilled.voice_exemplars.length
-      ? distilled.voice_exemplars.map((ex, idx) => ({
-          id: `ex_distilled_${idx + 1}`,
-          contextTag: ex.scene_tags[0] || "蒸馏样本",
-          user: "日常对话样本",
-          assistant: ex.text.slice(0, 180)
-        }))
-      : current.agentStudio.styleExemplars;
-
-    const nextReferenceBooks = distilled.lore_entries.length
-      ? [
-          ...distilled.lore_entries.map((entry, idx) => ({
-            id: `ref_distilled_${idx + 1}`,
-            title: String(entry.comment ?? entry.name ?? entry.id ?? `蒸馏词条 #${idx + 1}`),
-            keys: Array.isArray(entry.keys) ? entry.keys.map((k) => String(k)) : [cardName],
-            secondaryKeys: [],
-            priority: 85,
-            tokenBudget: 160,
-            content: String(entry.content ?? ""),
-            enabled: true
-          })),
-          ...current.agentStudio.referenceBooks
-        ].slice(0, 12)
-      : current.agentStudio.referenceBooks;
+    if (archive.aborted || runtime.mutableState.rollbackInProgress) throw new LifecycleRequestError(409, "ASSET_TARGET_CHANGED");
+    if (!runtime.hasActiveInstance) throw new LifecycleRequestError(409, "NO_ACTIVE_INSTANCE");
+    const customExemplars = readConsoleStudioConfig(runtime.instanceDir).agentStudio.styleExemplars
+      .filter(item => !/^ex_distilled_\d+$/u.test(item.id));
 
     appliedConfig = updateStudioConfig(runtime, {
       onboardingCompleted: true,
       agentStudio: {
-        displayName: cardName,
-        primaryRole: nextRole,
-        coreSystemPrompt: cardDesc.trim() || current.agentStudio.coreSystemPrompt,
-        signaturePhrases: rolePreset.signaturePhrases,
-        styleExemplars: nextExemplars,
-        referenceBooks: nextReferenceBooks
+        currentCharacterCard: card,
+        styleExemplars: [
+          ...voiceExemplars.map((example, index) => ({
+            id: `ex_distilled_${index + 1}`,
+            contextTag: example.scene_tags[0] || "蒸馏样本",
+            user: "日常对话样本",
+            assistant: [...example.text].slice(0, 180).join("")
+          })),
+          ...customExemplars
+        ]
       }
     });
   }
 
   return {
     distilled,
+    card,
+    identity,
     applied: Boolean(input.apply),
     studioConfig: appliedConfig
   };
@@ -247,17 +227,26 @@ export function createPrivacyScrubbedReleasePackage(
   }
 ) {
   const studio = readConsoleStudioConfig(runtime.instanceDir);
-  const archive = readInstanceArchiveConfig(runtime.instanceDir);
-  const rawAsset = {
-    schema: input.packageType === "ai0pack" ? "ai0.creator_pack.v1" : "ai0.agent_blueprint.v1",
+  const card = exportInstanceToCharacterCardV3(runtime.instanceDir, { view: "current" });
+  const { name: displayName } = card.data;
+  const { character_book: _book, ...dataWithoutBook } = card.data;
+  const { "ai0.studio.v1": previousStudio, ...authorExtensions } = card.data.extensions;
+  const previousFields = previousStudio && typeof previousStudio === "object" && !Array.isArray(previousStudio)
+    ? previousStudio as Record<string, unknown> : {};
+  // An explicit exclusion also removes that section from an older published card.
+  const { prompt_bricks: _prompts, reference_books: _references, skills: _skills, eca_flows: _flows, ...carriedFields } = previousFields;
+  const publishedCard = {
+    ...card,
+    data: {
+      ...(input.includeReferenceBooks === false ? dataWithoutBook : card.data),
+      extensions: { ...authorExtensions, ...(Object.keys(carriedFields).length && { "ai0.studio.v1": carriedFields }) }
+    }
+  };
+  const asPack = input.packageType === "ai0pack";
+  const studioAssets = {
     exported_at: new Date().toISOString(),
-    display_name: studio.agentStudio.displayName,
     avatar_emoji: studio.agentStudio.avatarEmoji,
     tagline: studio.agentStudio.tagline,
-    primary_role: studio.agentStudio.primaryRole,
-    work_venue_role: studio.agentStudio.workVenueRole,
-    ontological_mode: studio.agentStudio.ontologicalMode,
-    core_system_prompt: studio.agentStudio.coreSystemPrompt,
     signature_phrases: studio.agentStudio.signaturePhrases,
     banned_cliches: studio.agentStudio.bannedCliches,
     style_exemplars: studio.agentStudio.styleExemplars,
@@ -267,22 +256,33 @@ export function createPrivacyScrubbedReleasePackage(
     ...(input.includeReferenceBooks !== false ? { reference_books: studio.agentStudio.referenceBooks } : {}),
     ...(input.includeSkillsAndFlows !== false
       ? { skills: studio.ecosystem.skills, eca_flows: studio.ecosystem.ecaFlows }
-      : {}),
-    // Deliberately supply sensitive keys so the privacy scrubber proves physical stripping:
-    event_log: runtime.storage.listEvents({ limit: 5 }),
-    private_memories: ["[OWNER_SECRET_MUST_BE_SCRUBBED]"],
-    api_key: "sk-must-be-stripped",
-    owner_master_token: "token-must-be-stripped",
-    vault_secrets: { deepseek: "secret" },
-    agent_core_sqlite: archive.manifest.instance_id
+      : {})
   };
-
-  const bundled = bundlePrivacyScrubbedCreatorAsset(rawAsset);
-  const slug = studio.agentStudio.displayName.toLowerCase().replace(/[^a-z0-9_-]/gi, "") || "agent";
+  const blueprint = asPack ? undefined : blueprintFromCharacterCardV3(publishedCard);
+  const payload = blueprint
+    ? { ...blueprint, extensions: { ...blueprint.extensions, "ai0.studio.v1": { ...carriedFields, ...studioAssets } } }
+    : {
+        schema: "ai0.creator_pack.v1",
+        ...studioAssets,
+        character_card: publishedCard,
+        display_name: displayName,
+        core_system_prompt: projectCharacterIdentity(publishedCard).coreSystemPrompt
+      };
+  // Retain the exclusion receipt without loading excluded archive data into the release payload.
+  const bundled = bundlePrivacyScrubbedCreatorAsset({
+    ...payload,
+    event_log: undefined,
+    private_memories: undefined,
+    api_key: undefined,
+    owner_master_token: undefined,
+    vault_secrets: undefined,
+    agent_core_sqlite: undefined
+  });
+  const slug = displayName.toLowerCase().replace(/[^a-z0-9_-]/gi, "") || "agent";
   return {
     ok: true,
     filename:
-      input.packageType === "ai0pack" ? `${slug}.ai0pack.json` : `${slug}.agent-blueprint.json`,
+      asPack ? `${slug}.ai0pack.json` : `${slug}.agent-blueprint.json`,
     sha256: bundled.sha256,
     excluded_keys: bundled.excluded_keys,
     scrubbed_events_count: runtime.storage.listEvents({ limit: 500 }).length,
@@ -298,36 +298,45 @@ export function createPrivacyScrubbedReleasePackage(
 
 export function createNewAgentInstance(
   runtime: Ai0DaemonRuntime,
-  input: { slug: string; displayName: string; primaryRole: RolePresetId; avatarEmoji?: string }
-) {
-  const safeSlug =
-    (input.slug || input.displayName || `agent_${Date.now()}`)
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]/g, "-")
-      .replace(/-+/g, "-")
-      .replace(/^-|-$/g, "") || `agent-${Date.now()}`;
-  const targetDir = resolve(runtime.instancesRoot, `${safeSlug}.agent`);
-  try {
-    mkdirSync(targetDir);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error("INSTANCE_ALREADY_EXISTS");
-    throw error;
+  input: {
+    slug?: string;
+    displayName?: string;
+    coreSystemPrompt?: string;
+    cardId?: string;
+    card?: CharacterCardInput;
+    avatarEmoji?: string;
   }
-  initializeInstanceDirectory(targetDir);
-  const preset = resolveRolePreset(input.primaryRole);
-  const studio = readConsoleStudioConfig(targetDir, input.displayName || safeSlug);
-  studio.agentStudio.displayName = input.displayName || safeSlug;
-  studio.agentStudio.avatarEmoji = input.avatarEmoji || preset.icon;
-  studio.agentStudio.primaryRole = input.primaryRole;
-  studio.agentStudio.coreSystemPrompt = preset.defaultPromptHint;
-  studio.agentStudio.signaturePhrases = preset.signaturePhrases;
-  studio.agentStudio.maxBlackboardTokens = preset.tokenBudget;
-  writeConsoleStudioConfig(targetDir, studio);
+) {
+  if (runtime.mutableState.rollbackInProgress) throw new LifecycleRequestError(409, "SNAPSHOT_ROLLBACK_IN_PROGRESS");
+  if (input.cardId && input.card !== undefined) throw new LifecycleRequestError(400, "MULTIPLE_CHARACTER_SOURCES");
+  if (!input.cardId && input.card === undefined && !input.displayName?.trim()) {
+    throw new LifecycleRequestError(400, "CHARACTER_NAME_REQUIRED");
+  }
+  const card = input.cardId
+    ? getHostCharacterCard(runtime.hostDir, input.cardId)
+    : input.card ?? {
+        name: input.displayName?.trim(),
+        system_prompt: input.coreSystemPrompt?.trim() ?? ""
+      };
+  if (card === undefined) throw new LifecycleRequestError(404, "CARD_NOT_FOUND");
+  const slug = input.slug?.toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "") || undefined;
+  const layout = instantiateAgentFromBlueprint({
+    instancesDirPath: runtime.instancesRoot,
+    hostDirPath: runtime.hostDir,
+    card,
+    cardId: input.cardId,
+    slug,
+    avatarEmoji: input.avatarEmoji,
+    ...(input.cardId || input.card ? { onboardingCompleted: true } : {})
+  });
 
   return {
     ok: true,
-    id: `${safeSlug}.agent`,
-    path: targetDir,
+    id: basename(layout.rootPath),
+    path: layout.rootPath,
     instances: runtime.listAgentInstances()
   };
 }

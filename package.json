@@ -22,16 +22,18 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
-    "test:local": "vitest run --exclude \"**/live-opencode-go-e2e.test.ts\"",
+    "test:local": "vitest run --exclude \"**/live-opencode-go-e2e.test.ts\" --exclude \"**/live-media-e2e.test.ts\"",
     "test:live-provider": "vitest run apps/daemon/src/live-opencode-go-e2e.test.ts",
+    "test:live-media": "vitest run apps/daemon/src/live-media-e2e.test.ts",
     "replay:golden": "node apps/daemon/dist/cli.js --run-golden-scenario",
     "verify:boundaries": "node scripts/verify-architecture-boundaries.mjs",
-    "verify:composition-browser": "pnpm --filter @ai0/console-webui test:browser composition.spec.ts webchat.spec.ts hosted-providers.spec.ts workspace-developer.spec.ts subagent-mailbox.spec.ts runtime-approvals.spec.ts",
-    "verify:all": "pnpm verify:boundaries && pnpm build && pnpm typecheck && pnpm --filter @ai0/model-providers test:entrypoints && pnpm test:local && pnpm verify:composition-browser && pnpm test:live-provider"
+    "verify:composition-browser": "pnpm build:plugins && pnpm --filter @ai0/console-webui test:browser composition.spec.ts webchat.spec.ts hosted-providers.spec.ts workspace-developer.spec.ts subagent-mailbox.spec.ts runtime-approvals.spec.ts background-jobs.spec.ts character-cards.spec.ts",
+    "verify:all": "pnpm verify:boundaries && pnpm build && pnpm typecheck && pnpm --filter @ai0/model-providers test:entrypoints && pnpm test:local && pnpm verify:composition-browser && pnpm test:live-provider && pnpm test:live-media"
   },
   "devDependencies": {
     "@ai0/agent-core": "workspace:*",
     "@ai0/agent-runtime": "workspace:*",
+    "@ai0/character-card": "workspace:*",
     "@ai0/cognition-core": "workspace:*",
     "@ai0/expression-core": "workspace:*",
     "@ai0/extension-core": "workspace:*",

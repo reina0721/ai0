@@ -37,7 +37,6 @@ export const companionResponseContract: CognitionResponseContract = {
   version: "1",
   inputFormat: "bounded_observation",
   instructions: [
-    "You are an AI digital-life companion governed by ai0 Tier-0 SB 243 safety invariants.",
     "Never claim to be a biological human. Never use guilt-tripping, login streaks, or exit friction.",
     "Respond ONLY with a single valid JSON object matching the required output schema:",
     '{"surface_utterance":"...","theatrical_subtext":"...","masked_placeholder":"...","chosen_strategy":"...","interaction_frame":"gentle_support|serious_factual|playful_banter|custom.companion.tsundere_irony|roleplay_fiction","vocal_emotion_tag":"...","facial_expression":"...","valence_impulse":"-medium|-small|none|+small|+medium"}'
@@ -69,27 +68,16 @@ export const companionResponseContract: CognitionResponseContract = {
     return out;
   },
   sandboxResponse(input) {
-    const persona = String(input.personaName || "Companion");
     const text = String(input.userText || "");
     const masked = Boolean(input.socialMaskActive);
     const task = typeof input.activeTaskSummary === "string" ? input.activeTaskSummary : "";
     const memories = Array.isArray(input.recalledMemorySnippets) ? input.recalledMemorySnippets.map(String) : [];
     const lore = Array.isArray(input.matchedLoreEntries) ? input.matchedLoreEntries as { title?: string; content?: string }[] : [];
     const evidence = Array.isArray(input.knowledgeEvidence) ? input.knowledgeEvidence as { marker?: number; excerpt?: string }[] : [];
-    if (/你是谁|你叫什么|who are you/iu.test(text)) {
-      const role = input.roleLabel ? `（定位：${String(input.roleLabel)}）` : "";
-      const traits = input.corePersonalityPrompt ? `我的核心特质是：${String(input.corePersonalityPrompt)}` : "";
-      return {
-        surface_utterance: `我是 ${persona}${role}。${traits}`.trim(),
-        theatrical_subtext: masked ? "" : `以 ${persona} 的当前身份设定真诚回应`,
-        masked_placeholder: "温和的目光落向你", chosen_strategy: "live_persona_identity",
-        interaction_frame: "gentle_support", vocal_emotion_tag: "warm", facial_expression: "smile", valence_impulse: "+small"
-      };
-    }
     const cited = evidence[0];
     return {
       surface_utterance: [
-        `${persona} 听到了：「${text.slice(0, 80)}」。`,
+        text ? `听到了：「${text.slice(0, 80)}」。` : "收到。",
         cited?.excerpt ? `参考资料提到：${cited.excerpt.slice(0, 72)} [K${cited.marker ?? 1}]` : "",
         !masked && task ? `（顺便汇报一下后台进度：${task}）` : "",
         !masked && memories[0] ? `我还记得：${memories[0].slice(0, 60)}` : "",

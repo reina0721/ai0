@@ -1,13 +1,18 @@
+import { htmlToMarkdown } from "./html-to-markdown.js";
+import { decodeUtf8, limitUtf8 } from "./utf8.js";
 import { z } from "zod";
+import { fetch as fetchWithDispatcher, type Response as DispatcherResponse } from "undici";
 import type { AgentToolDefinition, Ai0ExtensionManifest } from "@ai0/protocol";
 import { zodValueSchema, agentToolProviderFacet, consoleConfigSchemaFacet, defineExtensionPackage } from "@ai0/sdk";
 import rawManifest from "../ai0.extension.json" with { type: "json" };
 import {
   assertSafePublicUrl,
   isBlockedIpAddress,
+  resolveSafePublicUrl,
   WebSsrfBlockedError,
   type DnsLookupFn
 } from "./ssrf-guard.js";
+import { assertPinnedRouteAvailable, createPinnedDispatcher } from "./pinned-http.js";
 
 export { assertSafePublicUrl, isBlockedIpAddress, WebSsrfBlockedError, type DnsLookupFn };
 
@@ -26,6 +31,7 @@ export interface WebToolsConfig {
   readonly allow_local_searxng?: boolean;
   readonly max_response_bytes?: number;
   readonly request_timeout_ms?: number;
+  /** Trusted JavaScript-only hooks for tests using createWebToolDefinitions. */
   readonly lookupFn?: DnsLookupFn;
   readonly fetchFn?: typeof fetch;
 }
@@ -46,21 +52,7 @@ function stripTags(html: string): string {
 }
 
 export function extractReadableWebText(rawText: string, contentType: string): string {
-  if (!contentType.toLowerCase().includes("html")) {
-    return rawText.trim();
-  }
-  return decodeHtmlEntities(
-    rawText
-      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/giu, " ")
-      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/giu, " ")
-      .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/giu, " ")
-      .replace(/<\/(?:p|div|section|article|li|h[1-6]|tr|br)>/giu, "\n")
-      .replace(/<[^>]+>/gu, " ")
-  )
-    .replace(/[ \t]+/gu, " ")
-    .replace(/[ \t]*\n[ \t]*/gu, "\n")
-    .replace(/\n{3,}/gu, "\n\n")
-    .trim();
+  return contentType.toLowerCase().includes("html") ? htmlToMarkdown(rawText).content : rawText.trim();
 }
 
 export function parseDuckDuckGoHtmlResults(html: string, maxResults: number): WebSearchResultItem[] {
@@ -119,8 +111,10 @@ const WebSearchResultSchema = z.object({
   )
 });
 
+const maxFetchUrlBytes = 16_384;
 const FetchUrlInputSchema = z.object({
-  url: z.string().min(1),
+  url: z.string().min(1).max(maxFetchUrlBytes),
+  sectionQuery: z.string().trim().min(1).max(200).optional(),
   maxBytes: z.number().int().min(512).max(524_288).optional()
 });
 
@@ -129,10 +123,12 @@ const FetchUrlResultSchema = z.object({
   status: z.number().int(),
   contentType: z.string(),
   truncated: z.boolean(),
+  links: z.array(z.object({ text: z.string(), url: z.string() })).optional(),
+  sectionFound: z.boolean().optional(),
   content: z.string()
 });
 
-async function readBodyBounded(response: Response, maxBytes: number): Promise<{ text: string; truncated: boolean }> {
+async function readBodyBounded(response: Response | DispatcherResponse, maxBytes: number): Promise<{ text: string; truncated: boolean }> {
   if (!response.body) {
     return { text: "", truncated: false };
   }
@@ -160,7 +156,7 @@ async function readBodyBounded(response: Response, maxBytes: number): Promise<{ 
     reader.releaseLock();
   }
   const merged = Buffer.concat(chunks.map((c) => Buffer.from(c)));
-  return { text: merged.toString("utf8"), truncated };
+  return { text: decodeUtf8(merged, truncated), truncated };
 }
 
 export function createWebToolDefinitions(config: WebToolsConfig = {}): AgentToolDefinition[] {
@@ -329,14 +325,15 @@ export function createWebToolDefinitions(config: WebToolsConfig = {}): AgentTool
     {
       name: "web.fetch_url",
       description:
-        "Fetch readable UTF-8 text from a public HTTP/HTTPS URL with DNS-level SSRF protection. Output carries untrusted_external taint.",
+        "Fetch readable UTF-8 text from a public HTTP/HTTPS URL. Each hop connects only to its validated public addresses. Output carries untrusted_external taint.",
       capabilityRisk: "read_only_safe",
       resultTaint: "untrusted_external",
       inputSchema: zodValueSchema(FetchUrlInputSchema, {
         type: "object",
         required: ["url"],
         properties: {
-          url: { type: "string" },
+          url: { type: "string", maxLength: maxFetchUrlBytes },
+          sectionQuery: { type: "string", maxLength: 200 },
           maxBytes: { type: "integer", minimum: 512, maximum: 524288 }
         },
         additionalProperties: false
@@ -349,6 +346,7 @@ export function createWebToolDefinitions(config: WebToolsConfig = {}): AgentTool
           status: { type: "integer" },
           contentType: { type: "string" },
           truncated: { type: "boolean" },
+          links: { type: "array", items: {type: "object"} }, sectionFound: {type: "boolean"},
           content: { type: "string" }
         }
       }),
@@ -359,52 +357,73 @@ export function createWebToolDefinitions(config: WebToolsConfig = {}): AgentTool
         try {
           const input = FetchUrlInputSchema.parse(call.input);
           const maxBytes = Math.min(configuredMaxBytes, input.maxBytes ?? configuredMaxBytes);
-          let currentUrl = await assertSafePublicUrl(input.url, config.lookupFn);
+          let nextUrl = input.url;
           let hops = 0;
 
           while (true) {
+            const destination = await resolveSafePublicUrl(nextUrl, {
+              lookupFn: config.lookupFn, signal: combinedSignal,
+              checkRoute(url) {
+                if (Buffer.byteLength(url.href) > maxFetchUrlBytes) throw new WebSsrfBlockedError("URL exceeds the fetch length limit");
+                if (!config.fetchFn) assertPinnedRouteAvailable(url);
+              }
+            });
+            const currentUrl = destination.url;
             combinedSignal.throwIfAborted();
-            const response = await fetchImpl(currentUrl.toString(), {
+            const request = {
               method: "GET",
-              redirect: "manual",
+              redirect: "manual" as const,
               headers: {
                 Accept: "text/html, text/plain, application/json;q=0.9, */*;q=0.5",
                 "User-Agent": "ai0-web-tools/1.1"
               },
               signal: combinedSignal
-            });
-
-            if (response.status >= 300 && response.status < 400) {
-              const location = response.headers.get("location");
-              if (!location) {
-                return { status: "failed", error: `Redirect ${response.status} missing Location header` };
-              }
-              hops += 1;
-              if (hops > 4) {
-                return { status: "failed", error: "Exceeded maximum redirect hops (4)" };
-              }
-              const nextCandidate = new URL(location, currentUrl).toString();
-              currentUrl = await assertSafePublicUrl(nextCandidate, config.lookupFn);
-              continue;
-            }
-
-            if (!response.ok) {
-              return { status: "failed", error: `HTTP ${response.status} from ${currentUrl.toString()}` };
-            }
-
-            const contentType = response.headers.get("content-type") ?? "text/plain";
-            const { text, truncated } = await readBodyBounded(response, maxBytes);
-            const content = extractReadableWebText(text, contentType);
-            return {
-              status: "verified",
-              value: {
-                finalUrl: currentUrl.toString(),
-                status: response.status,
-                contentType,
-                truncated,
-                content
-              }
             };
+            const dispatcher = config.fetchFn ? undefined : createPinnedDispatcher(destination);
+            let response: Response | DispatcherResponse | undefined;
+            try {
+              response = dispatcher
+                ? await fetchWithDispatcher(currentUrl, { ...request, dispatcher })
+                : await fetchImpl(currentUrl.href, request);
+
+              if (response.status >= 300 && response.status < 400) {
+                const location = response.headers.get("location");
+                if (!location) {
+                  return { status: "failed", error: `Redirect ${response.status} missing Location header` };
+                }
+                hops += 1;
+                if (hops > 4) {
+                  return { status: "failed", error: "Exceeded maximum redirect hops (4)" };
+                }
+                nextUrl = new URL(location, currentUrl).href;
+                continue;
+              }
+              if (!response.ok) {
+                return { status: "failed", error: `HTTP ${response.status} from ${currentUrl.href}` };
+              }
+
+              const contentType = response.headers.get("content-type") ?? "text/plain";
+              const { text, truncated } = await readBodyBounded(response, maxBytes);
+              const extracted = contentType.toLowerCase().includes("html")
+                ? htmlToMarkdown(text, currentUrl.href, input.sectionQuery, maxBytes)
+                : { content: text.trim() };
+              const capped = limitUtf8(extracted.content, maxBytes);
+              return {
+                status: "verified",
+                value: {
+                  finalUrl: currentUrl.href,
+                  status: response.status,
+                  contentType,
+                  ...extracted,
+                  content: capped.text,
+                  truncated: truncated || capped.truncated || ("truncated" in extracted && extracted.truncated === true)
+                }
+              };
+            } finally {
+              const cancelled = response?.body?.cancel().catch(() => undefined);
+              await dispatcher?.destroy();
+              await cancelled;
+            }
           }
         } catch (error) {
           if (signal.aborted) throw error;
@@ -423,7 +442,7 @@ const typedManifest = rawManifest as unknown as Omit<Ai0ExtensionManifest, "mani
 export const webToolsPackage = defineExtensionPackage({
   manifest: typedManifest,
   activate(scope, rawConfig) {
-    const config = (rawConfig ?? {}) as WebToolsConfig;
+    const { fetchFn: _fetchFn, lookupFn: _lookupFn, ...config } = (rawConfig ?? {}) as WebToolsConfig;
     scope.contributeFacet(consoleConfigSchemaFacet, {
       fields: typedManifest.console_contributions?.config_fields ?? []
     });

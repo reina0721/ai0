@@ -8,8 +8,8 @@ import {
   type SessionCheckpointNode,
   type SessionGraphStoragePort
 } from "@ai0/cognition-core";
-import { type ArtifactOffloadStorePort, type ExecutionIdempotencyStorePort, type StepJournalEntry, type StepJournalPort } from "@ai0/agent-core";
-import { type AgentToolResult, type SuspendedTurnCheckpoint } from "@ai0/protocol";
+import { type AgentRunResult, type ArtifactOffloadStorePort, type ExecutionIdempotencyStorePort, type StepJournalEntry, type StepJournalPort } from "@ai0/agent-core";
+import { AgentReplayTurnSchema, AgentToolScopeSchema, type AgentToolResult, type SuspendedTurnCheckpoint } from "@ai0/protocol";
 import { CoordinatorStorageMutator } from "@ai0/storage";
 import {
   computeDynamicSchemaFingerprint,
@@ -199,6 +199,38 @@ export function createContractArchiveLedger(
 }
 
 export function createSessionGraphStorage(getStorage: () => CoordinatorStorageMutator): SessionGraphStoragePort {
+  const fromCheckpointRow = (row: NonNullable<ReturnType<CoordinatorStorageMutator["getSessionCheckpointRecord"]>>): SessionCheckpointNode => {
+    const { replay, ...metadata } = JSON.parse(row.metadata_json ?? "{}") ?? {};
+    const scope = AgentToolScopeSchema.safeParse(replay?.scope);
+    const turn = AgentReplayTurnSchema.safeParse(replay?.turn);
+    const compaction = replay?.compaction;
+    const hasCompaction = typeof compaction?.anchorCheckpointId === "string" &&
+      compaction.anchorCheckpointId === row.parent_checkpoint_id &&
+      Array.isArray(compaction.shadowedCheckpointIds) &&
+      compaction.shadowedCheckpointIds.every((id: unknown) => typeof id === "string") &&
+      typeof compaction.summary === "string" && compaction.summary.length <= 4096;
+    return {
+      checkpointId: row.checkpoint_id,
+      sessionId: row.session_id,
+      parentCheckpointId: row.parent_checkpoint_id ?? null,
+      turnIndex: row.turn_index,
+      stateRev: row.state_rev,
+      createdAtMs: row.created_at_ms,
+      ...(row.user_text !== null ? { userText: row.user_text } : {}),
+      ...(row.assistant_text !== null ? { assistantText: row.assistant_text } : {}),
+      rounds: JSON.parse(row.rounds_json),
+      ...(row.provenance_json ? { contextProvenance: JSON.parse(row.provenance_json) ?? undefined } : {}),
+      taintWatermark: row.taint_watermark,
+      ...(row.metadata_json ? { metadata } : {}),
+      ...(replay?.version === 1 && typeof replay.sourceEventId === "string" && scope.success && turn.success &&
+          scope.data.sessionId === row.session_id && turn.data.sourceEventId === replay.sourceEventId
+        ? { replay: {
+          version: 1 as const, sourceEventId: replay.sourceEventId, scope: scope.data, turn: turn.data,
+          ...(hasCompaction ? { compaction } : {})
+        } }
+        : {})
+    };
+  };
   return {
     saveSession(session: SessionBranchRecord) {
       getStorage().saveSessionRecord({
@@ -212,7 +244,8 @@ export function createSessionGraphStorage(getStorage: () => CoordinatorStorageMu
         created_at_ms: session.createdAtMs,
         updated_at_ms: session.updatedAtMs,
         status: session.status,
-        preempted_goals_json: JSON.stringify(session.preemptedGoalStack)
+        preempted_goals_json: JSON.stringify(session.preemptedGoalStack),
+        metadata_json: session.metadata ? JSON.stringify(session.metadata) : null
       });
     },
     getSession(sessionId: string) {
@@ -229,7 +262,8 @@ export function createSessionGraphStorage(getStorage: () => CoordinatorStorageMu
         createdAtMs: row.created_at_ms,
         updatedAtMs: row.updated_at_ms,
         status: row.status,
-        preemptedGoalStack: JSON.parse(row.preempted_goals_json)
+        preemptedGoalStack: JSON.parse(row.preempted_goals_json),
+        ...(row.metadata_json ? { metadata: JSON.parse(row.metadata_json) } : {})
       };
     },
     listSessions() {
@@ -246,7 +280,8 @@ export function createSessionGraphStorage(getStorage: () => CoordinatorStorageMu
           createdAtMs: row.created_at_ms,
           updatedAtMs: row.updated_at_ms,
           status: row.status,
-          preemptedGoalStack: JSON.parse(row.preempted_goals_json)
+          preemptedGoalStack: JSON.parse(row.preempted_goals_json),
+          ...(row.metadata_json ? { metadata: JSON.parse(row.metadata_json) } : {})
         }));
     },
     saveCheckpoint(node: SessionCheckpointNode) {
@@ -262,44 +297,17 @@ export function createSessionGraphStorage(getStorage: () => CoordinatorStorageMu
         rounds_json: JSON.stringify(node.rounds),
         provenance_json: JSON.stringify(node.contextProvenance ?? null),
         taint_watermark: node.taintWatermark,
-        metadata_json: JSON.stringify(node.metadata ?? {})
+        metadata_json: JSON.stringify({ ...node.metadata, replay: node.replay })
       });
     },
     getCheckpoint(checkpointId: string) {
       const row = getStorage().getSessionCheckpointRecord(checkpointId);
-      if (!row) return undefined;
-      return {
-        checkpointId: row.checkpoint_id,
-        sessionId: row.session_id,
-        parentCheckpointId: row.parent_checkpoint_id ?? null,
-        turnIndex: row.turn_index,
-        stateRev: row.state_rev,
-        createdAtMs: row.created_at_ms,
-        ...(row.user_text !== null ? { userText: row.user_text } : {}),
-        ...(row.assistant_text !== null ? { assistantText: row.assistant_text } : {}),
-        rounds: JSON.parse(row.rounds_json),
-        ...(row.provenance_json ? { contextProvenance: JSON.parse(row.provenance_json) ?? undefined } : {}),
-        taintWatermark: row.taint_watermark,
-        ...(row.metadata_json ? { metadata: JSON.parse(row.metadata_json) } : {})
-      };
+      return row && fromCheckpointRow(row);
     },
     listCheckpointsForSession(sessionId: string) {
       return getStorage()
         .listSessionCheckpointRecords(sessionId)
-        .map((row) => ({
-          checkpointId: row.checkpoint_id,
-          sessionId: row.session_id,
-          parentCheckpointId: row.parent_checkpoint_id ?? null,
-          turnIndex: row.turn_index,
-          stateRev: row.state_rev,
-          createdAtMs: row.created_at_ms,
-          ...(row.user_text !== null ? { userText: row.user_text } : {}),
-          ...(row.assistant_text !== null ? { assistantText: row.assistant_text } : {}),
-          rounds: JSON.parse(row.rounds_json),
-          ...(row.provenance_json ? { contextProvenance: JSON.parse(row.provenance_json) ?? undefined } : {}),
-          taintWatermark: row.taint_watermark,
-          ...(row.metadata_json ? { metadata: JSON.parse(row.metadata_json) } : {})
-        }));
+        .map(fromCheckpointRow);
     }
   };
 }
@@ -318,6 +326,7 @@ export function createStepJournalStorage(
   getStorage: () => CoordinatorStorageMutator,
   clock: VirtualClock
 ): StepJournalPort {
+  const claims = new Map<string, { token: string; storage: CoordinatorStorageMutator }>();
   return {
     appendStep(entry: StepJournalEntry) {
       getStorage().appendStepJournalRecord({
@@ -341,16 +350,43 @@ export function createStepJournalStorage(
         }));
     },
     saveSuspendedCheckpoint(checkpoint) {
-      getStorage().saveSuspendedTurnCheckpointJson(
-        checkpoint.checkpointId,
-        checkpoint.runId,
-        JSON.stringify(checkpoint),
-        clock.nowMs()
-      );
+      const storage = getStorage();
+      const context = checkpoint.recoveryContext;
+      storage.runInTransaction(() => {
+        if (context?.scoped?.channelRun) {
+          const { channelId, eventId } = context.observation;
+          if (!storage.pauseChannelRun(channelId, eventId, checkpoint.checkpointId, checkpoint.suspensionKind ?? "tool_approval")) {
+            throw new Error("Channel event no longer accepts a suspended turn");
+          }
+        }
+        storage.saveSuspendedTurnCheckpointJson(checkpoint.checkpointId, checkpoint.runId, JSON.stringify(checkpoint), clock.nowMs());
+      });
     },
     loadSuspendedCheckpoint(checkpointId: string) {
       const json = getStorage().getSuspendedTurnCheckpointJson(checkpointId);
       return json ? (JSON.parse(json) as SuspendedTurnCheckpoint) : undefined;
+    },
+    claimSuspendedCheckpoint(id, decision) {
+      const token = globalThis.crypto.randomUUID();
+      const storage = getStorage();
+      if (!storage.claimSuspendedTurnCheckpoint(id, JSON.stringify(decision), token, process.pid)) return false;
+      claims.set(id, { token, storage });
+      return true;
+    },
+    releaseSuspendedCheckpoint(id) {
+      const claim = claims.get(id);
+      if (!claim) return;
+      claims.delete(id);
+      claim.storage.releaseSuspendedTurnCheckpoint(id, claim.token);
+    },
+    saveSuspendedResult(id, result) {
+      const claim = claims.get(id);
+      if (!claim) throw new Error("Suspended turn has no active claim");
+      claim.storage.saveSuspendedTurnResultJson(id, claim.token, JSON.stringify(result));
+    },
+    loadSuspendedResult(id) {
+      const json = getStorage().getSuspendedTurnResultJson(id);
+      return json ? JSON.parse(json) as AgentRunResult : undefined;
     },
     deleteSuspendedCheckpoint(checkpointId: string) {
       getStorage().deleteSuspendedTurnCheckpointJson(checkpointId);

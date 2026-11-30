@@ -1,7 +1,7 @@
 import { PendingExpressionDelivery } from "@ai0/expression-core";
 import { ModelContextLimitError, ProviderNotConfiguredError, UpstreamInferenceError } from "@ai0/model-providers";
 import { readInstanceArchiveConfig } from "@ai0/storage";
-import { timingSafeEqual } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 
 import { CHANNEL_PROTOCOL_PATH } from "@ai0/gateway";
@@ -9,6 +9,8 @@ import type { Context, Hono } from "hono";
 
 import type {
   AudienceScope,
+  AgentSuspensionKind,
+  AgentToolScope,
   ChannelRunPresentation,
   ChannelRunProcess,
   ChannelRunStage,
@@ -16,6 +18,9 @@ import type {
 } from "@ai0/protocol";
 
 import { InstanceNotAwakenedError, type Ai0DaemonRuntime } from "./index.js";
+import { ChannelTurnSuspended } from "./channel-turn-contracts.js";
+import { deriveChannelSessionId } from "./channel-turn.js";
+import { AgentScheduleInputSchema, sameAgentToolScope } from "@ai0/protocol";
 
 type Mode = "live" | "sandbox";
 type Target = "live" | "sandbox:console";
@@ -40,6 +45,7 @@ interface RunStatus extends ChannelRunPresentation {
   traceId?: string;
   status: Status;
   stage?: Stage;
+  suspensionKind?: AgentSuspensionKind;
   text?: string;
   deliveryFinished?: boolean;
   receipt?: Receipt;
@@ -51,11 +57,20 @@ interface ActiveRun {
   principalId?: string;
   audience?: AudienceScope;
   thread?: string;
+  toolScope?: AgentToolScope;
   controller: AbortController;
   state: RunStatus;
   trace?: VerifiableTurnTrace;
   sentChars: number;
   startedAt: number;
+  settled: Promise<void>;
+  settle(): void;
+}
+
+interface QueuedSessionRun {
+  scope: AgentToolScope;
+  state: RunStatus;
+  controller: AbortController;
 }
 
 interface AuthResult {
@@ -208,6 +223,7 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
   const basePath = CHANNEL_PROTOCOL_PATH;
   const runPaths = (suffix = "") => [basePath + "/runs" + suffix, "/api/channel-runs" + suffix];
   const active = new Map<string, ActiveRun>();
+  const queuedSessions = new Map<string, QueuedSessionRun>();
   const storageFor = (mode: Mode) => runtime.selectTarget(mode).storage;
   const runKeyOf = (channelId: string, mode: Mode, id: string) =>
     JSON.stringify([runtime.instanceDir, channelId, mode, id]);
@@ -231,10 +247,28 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     if (auth.isOwner) return true;
     const event = findStoredEvent(channelId, mode, id);
     if (!event) {
-      const run = active.get(runKeyOf(channelId, mode, id));
-      return !!run && run.principalId === auth.principalId && run.audience === auth.audience;
+      const key = runKeyOf(channelId, mode, id);
+      const run = active.get(key);
+      const queued = queuedSessions.get(key);
+      return run ? run.principalId === auth.principalId && run.audience === auth.audience
+        : Boolean(queued && queued.scope.principalId === auth.principalId && queued.scope.audience === auth.audience);
     }
     return event.principal_id === (auth.principalId ?? "unknown") && event.audience_scope === auth.audience;
+  }
+
+  function ownerOrigin(auth: AuthResult, channelId: string, mode: Mode, id: string) {
+    const origin = findStoredEvent(channelId, mode, id);
+    if (!origin || origin.principal_id !== auth.principalId || origin.principal_trust !== "owner_verified" || origin.audience_scope !== "only_owner") return;
+    const { storage, target, agent } = runtime.selectTarget(mode);
+    const metadata = JSON.parse(origin.payload_json) as { thread?: string; session_key?: string };
+    const thread = metadata.thread;
+    if (thread !== undefined && typeof thread !== "string") return;
+    const key = thread ?? origin.principal_id;
+    if (metadata.session_key !== key) return;
+    const instanceId = readInstanceArchiveConfig(runtime.instanceDir).manifest.instance_id;
+    const scope = agent.createToolScope({ sessionId: deriveChannelSessionId(instanceId, target, channelId, key),
+      principalId: origin.principal_id, principalTrust: "owner_verified", audience: "only_owner" });
+    return { origin, scope, agent, storage, thread };
   }
 
   function getTrace(channelId: string, mode: Mode, id: string): VerifiableTurnTrace | undefined {
@@ -280,17 +314,20 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
         : { ...run.state, ...presentation(mode, run.state.eventId, run.trace, run.state.process) };
     }
     const event = findStoredEvent(channelId, mode, id);
-    if (!event) return undefined;
+    if (!event) return queuedSessions.get(runKeyOf(channelId, mode, id))?.state;
     const base = { requestId: id, eventId: event.event_id, channelId, targetInstance: targetOf(mode) };
     const trace = getTrace(channelId, mode, id);
     if (!trace) {
       const payload = JSON.parse(event.payload_json) as {
         channel_run_status?: unknown;
+        channel_suspension?: { suspensionKind?: "tool_approval" | "user_question" };
       };
       const statusFlag = payload.channel_run_status;
       return {
         ...base,
         ...presentation(mode, event.event_id),
+        ...(statusFlag === "suspended_for_approval" && payload.channel_suspension?.suspensionKind
+          ? { suspensionKind: payload.channel_suspension.suspensionKind } : {}),
         status:
           statusFlag === "cancelled" ||
           statusFlag === "held_pending_compliant_channel" ||
@@ -427,6 +464,11 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     if (archived && !archived.deliveryFinished) {
       return c.json({ error: "CHANNEL_RUN_ALREADY_ENDED", run: archived }, 409);
     }
+    if (!archived && storage.listChannelRunEvents(channelId, auth.audience ?? "only_owner", auth.principalId, thread)
+      .some(event => JSON.parse(event.payload_json).channel_run_status === "suspended_for_approval" &&
+        JSON.parse(event.payload_json).thread === thread && !storage.getDecisionTraceByEvent(event.event_id))) {
+      return c.json({ error: "CHANNEL_TARGET_BUSY" }, 409);
+    }
     if (
       !archived &&
       Array.from(active.values()).some(
@@ -443,6 +485,8 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     }
 
     const controller = new AbortController();
+    let settle!: () => void;
+    const settled = new Promise<void>(resolve => { settle = resolve; });
     const run: ActiveRun = {
       storage,
       principalId: auth.principalId,
@@ -451,6 +495,8 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
       controller,
       sentChars: 0,
       startedAt: performance.now(),
+      settled,
+      settle,
       state: { requestId: id, eventId: existingEvent?.event_id ?? eventId, channelId, targetInstance, status: "accepted" }
     };
     if (!archived) active.set(runKey, run);
@@ -476,7 +522,9 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
         run.state.stage = value;
         if (value === "generating") run.state.status = "generating";
         if (value === "suspended_for_approval") run.state.status = "suspended_for_approval";
-        const data = { stage: value, elapsedMs: Math.round(performance.now() - start) };
+        const data = { stage: value, elapsedMs: Math.round(performance.now() - start),
+          ...(value === "generating" && run.toolScope?.principalTrust === "owner_verified" && run.toolScope.audience === "only_owner"
+            ? { canSteer: true } : {}) };
         process.stages.push(data);
         write({ type: "data-turn-stage", data });
       };
@@ -518,13 +566,19 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
               eventId: run.state.eventId,
               signal: controller.signal,
               onStage: stage,
+              onToolScope: scope => { run.toolScope = scope; },
               onReasoning: (delta) => {
                 controller.signal.throwIfAborted();
                 if (!findStoredEvent(channelId, mode, id) || !accessible(auth, channelId, mode, id)) return;
                 process.reasoning = delta === null ? undefined : (process.reasoning ?? "") + delta;
                 write({ type: "data-turn-reasoning", data: { delta } });
               },
-              deferDeliveryReceipt: true
+              deferDeliveryReceipt: true,
+              enableUserQuestions: auth.principalId === "owner:local" && (auth.isOwner || auth.audience === "only_owner"),
+              enableOwnerWorkspaceTools: mode === "live" && auth.principalId === "owner:local" &&
+                (channelId === "builtin.webchat" || channelId.startsWith("builtin.webchat.")) &&
+                (auth.isOwner || (auth.pluginId === "builtin.webchat" && auth.audience === "only_owner" &&
+                  auth.target === "live" && auth.scopedChannelId === channelId))
             }
           );
           if (!isCurrent()) throw new Error("INSTANCE_CHANGED");
@@ -533,6 +587,10 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
           run.state.provider = turn.provider;
           process.provider = turn.provider ?? { name: "local", model: "policy-guard" };
           process.usage = turn.usage;
+          process.turnUsage = turn.turnUsage;
+          process.usageCoverage = turn.usageCoverage;
+          process.budgetExceeded = turn.budgetExceeded;
+          process.deliverables = turn.deliverables;
           stage("committed");
           run.state.status = "delivering";
           stage("delivering");
@@ -570,6 +628,14 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
           write({ type: "finish", finishReason: "error" });
           return;
         }
+        if (error instanceof ChannelTurnSuspended) {
+          stage("suspended_for_approval");
+          run.state.suspensionKind = error.checkpoint.suspensionKind ?? "tool_approval";
+          saveProcess();
+          emitState();
+          write({ type: "finish", finishReason: "other" });
+          return;
+        }
         if (
           !controller.signal.aborted &&
           (error instanceof ModelContextLimitError ||
@@ -595,9 +661,125 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
         write({ type: "finish", finishReason: run.state.status === "failed" ? "error" : "other" });
       } finally {
         if (!archived) active.delete(runKey);
+        run.settle();
         requestSignal.removeEventListener("abort", disconnect);
       }
     }, disconnect);
+  });
+
+  app.on("POST", runPaths("/:id/steer"), async c => {
+    const auth = authenticate(c, runtime);
+    if (!auth.authorized) return c.json({ error: "UNAUTHORIZED" }, 401);
+    if (auth.principalId !== "owner:local" || (!auth.isOwner && auth.audience !== "only_owner")) return c.json({ error: "OWNER_REQUIRED" }, 403);
+    const body = await readBody(c);
+    const id = requestIdOf(c.req.param("id"));
+    const mode = parseMode(body.mode);
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    if (!mode || !id || !text || text.length > 8000) return c.json({ error: "INVALID_CHANNEL_STEER" }, 400);
+    if (auth.target && auth.target !== mode) return c.json({ error: "TARGET_MISMATCH" }, 403);
+    const channelId = resolveChannelId(auth, body.channelId ?? c.req.header("x-ai0-channel-id"));
+    if (!accessible(auth, channelId, mode, id)) return c.json({ error: "CHANNEL_RUN_NOT_FOUND" }, 404);
+    const run = active.get(runKeyOf(channelId, mode, id));
+    if (!run || run.storage !== storageFor(mode) || run.controller.signal.aborted || run.state.status !== "generating" ||
+      run.toolScope?.principalId !== auth.principalId || run.toolScope.principalTrust !== "owner_verified" ||
+      run.toolScope.audience !== "only_owner") return c.json({ error: "CHANNEL_RUN_NOT_STEERABLE" }, 409);
+    try {
+      const inputId = runtime.selectTarget(mode).agent.steerActiveRun(run.state.eventId, run.toolScope, text);
+      return inputId ? c.json({ inputId, status: "queued" }, 202) : c.json({ error: "CHANNEL_RUN_NOT_STEERABLE" }, 409);
+    } catch (error) {
+      if (error instanceof RangeError) return c.json({ error: "CHANNEL_STEER_QUEUE_FULL" }, 429);
+      throw error;
+    }
+  });
+
+  app.on("POST", runPaths("/:id/inputs"), async c => {
+    const auth = authenticate(c, runtime);
+    if (!auth.authorized) return c.json({ error: "UNAUTHORIZED" }, 401);
+    if (auth.principalId !== "owner:local" || (!auth.isOwner && auth.audience !== "only_owner")) return c.json({ error: "OWNER_REQUIRED" }, 403);
+    const body = await readBody(c);
+    const id = requestIdOf(c.req.param("id"));
+    const mode = parseMode(body.mode);
+    const action = body.action;
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    if (!id || !mode || !text || text.length > 8000 || body.sessionId !== undefined || body.thread !== undefined ||
+      (action !== "steer" && action !== "followup" && action !== "inject")) return c.json({ error: "INVALID_CHANNEL_SESSION_INPUT" }, 400);
+    if (auth.target && auth.target !== mode) return c.json({ error: "TARGET_MISMATCH" }, 403);
+    const channelId = resolveChannelId(auth, body.channelId ?? c.req.header("x-ai0-channel-id"));
+    const resolved = ownerOrigin(auth, channelId, mode, id);
+    if (!resolved) return c.json({ error: "CHANNEL_SESSION_NOT_FOUND" }, 404);
+    const { scope, storage, agent, thread } = resolved;
+    const currentRuns = () => [...active.values()].filter(run => run.storage === storage && run.state.channelId === channelId &&
+      run.thread === thread && run.principalId === scope.principalId && (run.audience === undefined || run.audience === scope.audience) &&
+      (!run.toolScope || sameAgentToolScope(run.toolScope, scope)));
+    try {
+      if (action === "inject") return c.json({ action, status: "queued", inputId: agent.injectSessionContext(scope, text) }, 202);
+      if (action === "steer") {
+        const [current] = currentRuns();
+        if (current?.toolScope && current.state.status === "generating") {
+          const inputId = agent.steerActiveRun(current.state.eventId, scope, text);
+          if (inputId) return c.json({ action, status: "queued", inputId, requestId: current.state.requestId }, 202);
+        }
+      }
+      if (storage.listChannelRunEvents(channelId, scope.audience, scope.principalId, thread).some(event => {
+        const meta = JSON.parse(event.payload_json);
+        return meta.thread === thread && meta.channel_run_status === "suspended_for_approval";
+      })) return c.json({ error: "CHANNEL_SESSION_WAITING_FOR_HUMAN" }, 409);
+      if (queuedSessions.size >= 64) return c.json({ error: "CHANNEL_SESSION_QUEUE_FULL" }, 429);
+      const requestId = randomUUID();
+      const queuedKey = runKeyOf(channelId, mode, requestId);
+      const queued: QueuedSessionRun = { scope, controller: new AbortController(),
+        state: { requestId, eventId: EVENT_PREFIX + requestId, channelId, targetInstance: targetOf(mode), status: "accepted" } };
+      queuedSessions.set(queuedKey, queued);
+      const lifetime = runtime.targetSignal(mode);
+      const signal = AbortSignal.any([lifetime, queued.controller.signal]);
+      const endpoint = new URL(c.req.url);
+      endpoint.pathname = `${basePath}/runs`;
+      endpoint.search = "";
+      void agent.scheduleSessionFollowup(scope, async () => {
+        for (let busy = currentRuns(); busy.length; busy = currentRuns()) await Promise.all(busy.map(run => run.settled));
+        signal.throwIfAborted();
+        if (storageFor(mode) !== storage || !findStoredEvent(channelId, mode, id)) throw new Error("The source channel session changed");
+        const response = await app.fetch(new Request(endpoint, {
+          method: "POST", headers: { "x-ai0-owner-token": runtime.ownerMasterToken, "content-type": "application/json" },
+          body: JSON.stringify({ requestId, mode, channelId, thread, text }), signal
+        }));
+        if (!response.ok) throw new Error("The channel did not accept the new turn");
+        await response.body?.pipeTo(new WritableStream<Uint8Array>());
+        queuedSessions.delete(queuedKey);
+      }).catch(() => {
+        if (queued.state.status !== "cancelled") queued.state.status = "failed";
+        const expiry = setTimeout(() => queuedSessions.delete(queuedKey), 60_000);
+        expiry.unref();
+      });
+      return c.json({ action, status: "queued", requestId }, 202);
+    } catch (error) {
+      if (error instanceof RangeError) return c.json({ error: "CHANNEL_SESSION_QUEUE_FULL" }, 429);
+      throw error;
+    }
+  });
+
+  app.on(["GET", "POST"], runPaths("/:id/schedules"), async c => {
+    const auth = authenticate(c, runtime);
+    if (!auth.authorized) return c.json({ error: "UNAUTHORIZED" }, 401);
+    if (auth.principalId !== "owner:local" || (!auth.isOwner && auth.audience !== "only_owner")) return c.json({ error: "OWNER_REQUIRED" }, 403);
+    const id = requestIdOf(c.req.param("id"));
+    const mode = parseMode(c.req.query("mode"));
+    if (!id || !mode) return c.json({ error: "INVALID_SCHEDULE_REQUEST" }, 400);
+    if (auth.target && auth.target !== mode) return c.json({ error: "TARGET_MISMATCH" }, 403);
+    const channelId = resolveChannelId(auth, c.req.query("channelId") ?? c.req.header("x-ai0-channel-id"));
+    const resolved = ownerOrigin(auth, channelId, mode, id);
+    const scheduler = runtime.getHostScheduler(mode);
+    if (!resolved || !scheduler) return c.json({ error: "CHANNEL_SCHEDULE_UNAVAILABLE" }, 404);
+    if (c.req.method === "GET") return c.json({ schedules: scheduler.list(resolved.scope) });
+    const parsed = AgentScheduleInputSchema.safeParse(await readBody(c));
+    if (!parsed.success) return c.json({ error: "INVALID_SCHEDULE_REQUEST" }, 400);
+    try {
+      return c.json({ schedule: scheduler.create({ scope: resolved.scope, sourceEventId: resolved.origin.event_id,
+        channelId, taint: "trusted_owner" }, parsed.data) }, 201);
+    } catch (error) {
+      if (error instanceof TypeError || error instanceof RangeError) return c.json({ error: "INVALID_SCHEDULE_RULE", message: error.message }, 400);
+      throw error;
+    }
   });
 
   app.on("POST", runPaths("/:id/stop"), async (c) => {
@@ -612,6 +794,14 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     const channelId = resolveChannelId(auth, body.channelId ?? c.req.header("x-ai0-channel-id"));
     if (!accessible(auth, channelId, mode, id)) return c.json({ error: "CHANNEL_RUN_NOT_FOUND" }, 404);
     const run = active.get(runKeyOf(channelId, mode, id));
+    if (!run && !findStoredEvent(channelId, mode, id)) {
+      const queued = queuedSessions.get(runKeyOf(channelId, mode, id));
+      if (queued?.state.status === "accepted") {
+        queued.state.status = "cancelled";
+        queued.controller.abort();
+        return c.json(queued.state);
+      }
+    }
     const trace = getTrace(channelId, mode, id);
     if (trace && !receiptOf(trace)) {
       const available = run?.sentChars ?? Array.from(trace.steps.step7_emitted_intent.fallback_text).length;
@@ -624,6 +814,16 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
           .join("");
         run.state.deliveryFinished = true;
       }
+    } else if (!run && getStatus(channelId, mode, id)?.status === "suspended_for_approval") {
+      const storage = storageFor(mode);
+      const event = findStoredEvent(channelId, mode, id)!;
+      const checkpointId = JSON.parse(event.payload_json).channel_suspension?.checkpointId;
+      const stopped = storage.runInTransaction(() => {
+        if (typeof checkpointId !== "string" || !storage.cancelSuspendedTurnCheckpoint(checkpointId)) return false;
+        storage.markChannelRunEnded(channelId, event.event_id, "cancelled");
+        return true;
+      });
+      if (!stopped) return c.json({ error: "CHANNEL_RUN_RESUME_IN_PROGRESS" }, 409);
     } else if (!run && getStatus(channelId, mode, id)?.status === "held_pending_compliant_channel") {
       storageFor(mode).markChannelRunEnded(channelId, EVENT_PREFIX + id, "cancelled");
     } else if (run && !trace) {

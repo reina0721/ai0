@@ -45,6 +45,7 @@ export interface ConsoleContextValue {
     stay: () => void;
   } | null;
   registerDirtyEditor: (id: string, editor: DirtyEditor) => () => void;
+  guardDirtyChange: (change: () => void) => void;
   setMode: (mode: ConsoleMode) => void;
   setAccentTheme: (theme: ConsoleAccentTheme) => Promise<void>;
   setAppearance: (appearance: ConsoleAppearance) => Promise<void>;
@@ -134,6 +135,7 @@ export function ConsoleProvider(props: ConsoleProviderProps) {
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshSequence = useRef({ live: 0, sandbox: 0 });
   const editors = useRef(new Map<string, DirtyEditor>());
+  const [guardedChange, setGuardedChange] = useState<{ run: () => void }>();
   const current = cache[mode];
   const snapshot = current?.snapshot;
   const loading = !props.disableAutoFetch && !current?.ready && !current?.error;
@@ -146,6 +148,10 @@ export function ConsoleProvider(props: ConsoleProviderProps) {
     };
   }, []);
   const dirtyEditors = useCallback(() => Array.from(editors.current.values()).filter((editor) => editor.isDirty()), []);
+  const guardDirtyChange = useCallback((change: () => void) => {
+    if (dirtyEditors().length) setGuardedChange({ run: change });
+    else change();
+  }, [dirtyEditors]);
   const shouldBlock = useCallback<BlockerFunction>(({ currentLocation, nextLocation }) => {
     const changesMode = modeFromSearch(new URLSearchParams(currentLocation.search), props.initialMode) !==
       modeFromSearch(new URLSearchParams(nextLocation.search), props.initialMode);
@@ -183,25 +189,33 @@ export function ConsoleProvider(props: ConsoleProviderProps) {
   }, [hash, locationState, navigate, pathname, search, searchParams]);
 
   const dirtyNavigation = useMemo<ConsoleContextValue["dirtyNavigation"]>(() => {
-    if (blocker.state !== "blocked") return null;
+    if (blocker.state !== "blocked" && !guardedChange) return null;
+    const proceed = () => {
+      if (blocker.state === "blocked") blocker.proceed();
+      else guardedChange?.run();
+      setGuardedChange(undefined);
+    };
     return {
       save: async () => {
         try {
           for (const editor of dirtyEditors()) {
             if (!await editor.save()) return;
           }
-          blocker.proceed();
+          proceed();
         } catch (error) {
           showToast("保存失败：" + (error instanceof Error ? error.message : String(error)));
         }
       },
       discard: () => {
         for (const editor of dirtyEditors()) editor.discard();
-        blocker.proceed();
+        proceed();
       },
-      stay: blocker.reset
+      stay: () => {
+        if (blocker.state === "blocked") blocker.reset();
+        setGuardedChange(undefined);
+      }
     };
-  }, [blocker, dirtyEditors, showToast]);
+  }, [blocker, dirtyEditors, guardedChange, showToast]);
 
   const retryBootstrap = useCallback(() => {
     setCache((prev) => ({ ...prev, [mode]: { ...prev[mode], ready: false, error: null } }));
@@ -341,7 +355,7 @@ export function ConsoleProvider(props: ConsoleProviderProps) {
   const value: ConsoleContextValue = {
     snapshot, loading, error, ownerToken, mode, targetInstance, accentTheme, appearance, navRailMode, canEditPreferences,
     preferencesSaving, inspectorView, inspectorMode,
-    approvalsOpen, onboardingOpen, paletteOpen, toastMessage, dirtyNavigation, registerDirtyEditor, setMode,
+    approvalsOpen, onboardingOpen, paletteOpen, toastMessage, dirtyNavigation, registerDirtyEditor, guardDirtyChange, setMode,
     setAccentTheme, setAppearance, toggleAppearance, setNavRailMode, setInspectorView, closeInspector, toggleInspector, setApprovalsOpen,
     setOnboardingOpen, setPaletteOpen, showToast, getConsoleHref, navigateConsole, retryBootstrap, refreshSnapshot,
     postStudio, getAdmin, postAdmin, patchAdmin, putAdmin, deleteAdmin, postProtocol

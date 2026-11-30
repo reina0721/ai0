@@ -82,6 +82,7 @@ export function parseCatalogModelMetadata(
       inferredCapability: "chat",
       chatProtocol: "chat_completions",
       capabilities: {
+        ...(Array.isArray(inputs) && inputs.some(value => value === "pdf" || value === "application/pdf") ? { pdf: true } : {}),
         vision: Array.isArray(inputs) ? inputs.some((input) => typeof input === "string" && /^image(?:\/|$)/u.test(input)) : undefined,
         tools: boolField(asRecord(capabilities?.tools)?.supported),
         reasoning: boolField(reasoning?.supported)
@@ -124,6 +125,7 @@ export function parseCatalogModelMetadata(
       inferredCapability: "chat",
       chatProtocol: "chat_completions",
       capabilities: {
+        ...(Array.isArray(inputs) && inputs.some(value => value === "pdf" || value === "application/pdf") ? { pdf: true } : {}),
         vision: Array.isArray(inputs) ? inputs.includes("image") : undefined,
         tools: parameters ? parameters.includes("tools") : undefined,
         reasoning: reasoning ? true : parameters?.some((item) => item === "reasoning" || item === "reasoning_effort" || item === "include_reasoning")
