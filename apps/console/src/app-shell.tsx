@@ -93,14 +93,19 @@ function OnboardingWizardOverlay(props: {
   const infrastructure = props.snapshot?.infrastructure;
   const readiness = props.snapshot?.readiness;
   const sources = infrastructure?.providerSources.filter(source => source.enabled && source.supportedCapabilities.includes("chat")) ?? [];
-  const models = infrastructure?.modelInstances.filter(model => model.enabled && model.capabilityKind === "chat") ?? [];
-  const defaultModel = models.find(model => model.id === readiness?.checks.defaultChatModelInstanceId &&
+  const models = infrastructure?.modelInstances.filter(model => model.capabilityKind === "chat") ?? [];
+  const defaultModel = models.find(model => model.enabled && model.id === readiness?.checks.defaultChatModelInstanceId &&
     sources.some(source => source.id === model.sourceId) && model.health.status === "ready");
   const defaultSource = sources.find(source => source.id === defaultModel?.sourceId);
-  const providerOptions = sources.length ? sources.map(source => ({
-    value: source.id, label: source.label, baseUrl: source.baseUrl,
-    modelId: (source.id === defaultModel?.sourceId ? defaultModel : models.find(model => model.sourceId === source.id))?.modelId
-  })) : PROVIDER_VENDOR_TEMPLATES.filter(template => template.capabilityKind === "chat").map(template => ({
+  const chatTemplates = PROVIDER_VENDOR_TEMPLATES.filter(template => template.capabilityKind === "chat");
+  const providerOptions = sources.length ? sources.map(source => {
+    const sourceModels = models.filter(model => model.sourceId === source.id);
+    const model = source.id === defaultModel?.sourceId ? defaultModel : sourceModels.find(model => model.enabled) ?? sourceModels[0];
+    return {
+      value: source.id, label: source.label, baseUrl: source.baseUrl,
+      modelId: model?.modelId ?? chatTemplates.find(template => template.id === source.id)?.defaultModels[0]
+    };
+  }) : chatTemplates.map(template => ({
     value: template.id,
     label: template.label,
     baseUrl: template.defaultBaseUrl,
@@ -110,6 +115,10 @@ function OnboardingWizardOverlay(props: {
   const provider = providerOptions.find(option => option.value === (selectedProviderId ?? defaultSource?.id)) ?? providerOptions[0];
   const [baseUrl, setBaseUrl] = useState<string>();
   const [apiKey, setApiKey] = useState("");
+  const [customModelId, setCustomModelId] = useState<string>();
+  const [showModelError, setShowModelError] = useState(false);
+  const modelId = customModelId ?? provider?.modelId ?? "";
+  const configureModel = Boolean(apiKey.trim());
   const agent = studio?.agentStudio;
   const initialDraft = agent ? characterCardDraft(agent.currentCharacterCard, agent.displayName, agent.coreSystemPrompt) : undefined;
   const [character, setCharacter] = useState<CharacterCardSource>(() => ({ kind: "blank", draft: initialDraft ?? characterCardDraft() }));
@@ -119,11 +128,16 @@ function OnboardingWizardOverlay(props: {
   const handleSubmit = async (): Promise<void> => {
     if (!ctx || saving || ctx.mode !== "live") return;
     if (!payload) return;
-    if (apiKey.trim() && !provider) return;
+    if (configureModel && !provider) return;
+    if (configureModel && !modelId.trim()) {
+      setShowModelError(true);
+      document.getElementById("onb-model-id")?.focus();
+      return;
+    }
     setSaving(true);
     try {
       await ctx.postStudio("/api/studio/onboarding", {
-        ...(apiKey.trim() && provider && { providerId: provider.value, baseUrl: baseUrl ?? provider.baseUrl, modelId: provider.modelId, apiKey }),
+        ...(configureModel && provider && { providerId: provider.value, baseUrl: baseUrl ?? provider.baseUrl, modelId: modelId.trim(), apiKey }),
         ...payload,
         ...(character.kind !== "blank" && { instantiateNew: true })
       });
@@ -185,6 +199,8 @@ function OnboardingWizardOverlay(props: {
                   setSelectedProviderId(id);
                   setBaseUrl(undefined);
                   setApiKey("");
+                  setCustomModelId(undefined);
+                  setShowModelError(false);
                 }}
                 options={providerOptions}
               />
@@ -205,6 +221,17 @@ function OnboardingWizardOverlay(props: {
               />
               <small>密钥保存在宿主保险箱。留空可沿用宿主模型配置。</small>
             </div>
+            {configureModel && <div className="ai0-onboarding-field">
+              <label htmlFor="onb-model-id">对话模型 ID</label>
+              <CompactInput
+                id="onb-model-id"
+                value={modelId}
+                onInput={setCustomModelId}
+                required
+                placeholder="填写服务商模型目录中的 ID"
+                error={showModelError && !modelId.trim() ? "请输入服务商提供的对话模型 ID。" : undefined}
+              />
+            </div>}
           </section>
 
           <section className="ai0-onboarding-section">

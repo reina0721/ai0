@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { closeSync, mkdirSync, openSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 export function atomicWriteText(filePath: string, content: string): void {
@@ -13,8 +13,13 @@ export function atomicWriteText(filePath: string, content: string): void {
       closeSync(fd);
     }
     renameSync(tempPath, filePath);
-  } finally {
-    rmSync(tempPath, { force: true });
+  } catch (error) {
+    try {
+      unlinkSync(tempPath);
+    } catch {
+      // Preserve the write or rename error if cleanup also fails.
+    }
+    throw error;
   }
 }
 

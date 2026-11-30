@@ -3,6 +3,112 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
+test("onboards a character with a model ID entered for an existing provider without models", async ({ page, request }) => {
+  const bootstrap = await request.get("/api/studio/bootstrap?mode=live");
+  expect(bootstrap.ok()).toBe(true);
+  const { ownerToken, snapshot } = await bootstrap.json();
+  const headers = { "x-ai0-owner-token": ownerToken };
+  const originalId = snapshot.availableInstances?.find((instance: { active: boolean }) => instance.active)?.id;
+  const sourcesPath = "/api/admin/v1/integrations/sources";
+  const onboardingPath = "/api/studio/onboarding";
+  const sourceId = "browser-onboarding-relay";
+  const sourceLabel = "Onboarding test relay";
+  const otherSourceId = "browser-onboarding-with-model";
+  const otherSourceLabel = "Onboarding test provider with model";
+  const apiKey = "sk-browser-onboarding-fixture";
+  const modelId = "relay/custom-chat-model";
+  const existingModelId = "existing-chat-model";
+  const name = "自定义模型角色";
+  const source = {
+    vendor: "Local test",
+    adapterType: "openai_compatible",
+    supportedCapabilities: ["chat"],
+    baseUrl: "http://127.0.0.1:1/v1"
+  };
+  const installedSources: string[] = [];
+
+  try {
+    const relay = await request.post(sourcesPath, { headers, data: {
+      ...source, id: sourceId, label: sourceLabel, initialApiKey: apiKey
+    } });
+    expect(relay.status()).toBe(201);
+    installedSources.push(sourceId);
+    const { models: initialModels } = await relay.json() as { models: Array<{ sourceId: string }> };
+    expect(initialModels.filter(model => model.sourceId === sourceId)).toHaveLength(0);
+
+    const other = await request.post(sourcesPath, { headers, data: {
+      ...source, id: otherSourceId, label: otherSourceLabel, initialModels: [existingModelId]
+    } });
+    expect(other.status()).toBe(201);
+    installedSources.push(otherSourceId);
+
+    await page.goto("/dashboard?mode=live");
+    const dialog = page.getByRole("dialog", { name: "初始化配置" });
+    if (originalId) await page.locator('main [data-open-onboarding="true"]').click();
+    const provider = dialog.getByRole("combobox", { name: /^服务商预设/u });
+    const model = dialog.locator("#onb-model-id");
+    const key = dialog.getByLabel("API Key", { exact: true });
+    await provider.click();
+    await page.getByRole("option", { name: otherSourceLabel, exact: true }).click();
+    await key.fill(apiKey);
+    await expect(model).toHaveValue(existingModelId);
+    await model.fill("stale-model-id");
+    await provider.click();
+    await page.getByRole("option", { name: sourceLabel, exact: true }).click();
+    await key.fill(apiKey);
+    await expect(model).toHaveValue("");
+
+    await dialog.getByRole("combobox", { name: "角色来源" }).click();
+    await page.getByRole("option", { name: "导入角色卡", exact: true }).click();
+    await dialog.locator("[data-character-import-content]").fill(JSON.stringify({
+      spec: "chara_card_v3", spec_version: "3.0", data: { name }
+    }));
+    await dialog.getByRole("button", { name: "预览导入" }).click();
+    await expect(dialog.getByRole("textbox", { name: "角色名称" })).toHaveValue(name);
+
+    let submissions = 0;
+    page.on("request", request => {
+      if (request.method() === "POST" && new URL(request.url()).pathname === onboardingPath) submissions += 1;
+    });
+    const save = dialog.getByRole("button", { name: "保存配置并继续" });
+    await save.click();
+    await expect(dialog.getByText("请输入服务商提供的对话模型 ID。", { exact: true })).toBeVisible();
+    await expect(model).toBeFocused();
+    expect(submissions).toBe(0);
+
+    await model.fill(modelId);
+    const saved = page.waitForResponse(response => response.request().method() === "POST" &&
+      new URL(response.url()).pathname === onboardingPath);
+    await save.click();
+    const response = await saved;
+    expect(response.ok(), await response.text()).toBe(true);
+    await expect(dialog).toBeHidden();
+    expect(submissions).toBe(1);
+
+    const providers = await request.get(sourcesPath, { headers });
+    expect(providers.ok()).toBe(true);
+    const { models } = await providers.json() as { models: Array<{ id: string; sourceId: string; modelId: string }> };
+    const savedModel = models.find(model => model.sourceId === sourceId && model.modelId === modelId);
+    expect(savedModel).toBeDefined();
+    const profiles = await request.get("/api/admin/v1/config/profiles", { headers });
+    expect(profiles.ok()).toBe(true);
+    const config = await profiles.json();
+    expect(config.profiles).toContainEqual(expect.objectContaining({
+      id: config.defaultProfileId,
+      primaryChat: { modelInstanceId: savedModel!.id }
+    }));
+  } finally {
+    if (originalId) {
+      const restored = await request.post("/api/admin/v1/instances/select", { headers, data: { id: originalId } });
+      expect(restored.ok()).toBe(true);
+    }
+    for (const id of installedSources) {
+      const deleted = await request.delete(`${sourcesPath}/${id}?force=true`, { headers });
+      expect(deleted.ok()).toBe(true);
+    }
+  }
+});
+
 test("authors and saves a blank card, then edits and exports one of two independent instances", async ({ page, request }) => {
   page.setDefaultTimeout(10_000);
   const bootstrap = await request.get("/api/studio/bootstrap?mode=live");
