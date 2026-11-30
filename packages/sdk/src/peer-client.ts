@@ -19,7 +19,7 @@ import {
   type RemoteContractAnnounceParams,
   type RemoteKitInvokeParams,
   type RemoteKitRegistrationParams
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
 /**
  * Transport-agnostic full-duplex wire port (distilled from AIRI's `@proj-airi/server-sdk`):
@@ -32,13 +32,13 @@ export interface DuplexPeerWireTransport {
   close(): void;
 }
 
-export interface Ai0PeerClientOptions {
+export interface KernelBrandPeerClientOptions {
   readonly transport: DuplexPeerWireTransport;
   readonly manifest: HandshakeManifest;
   readonly requestTimeoutMs?: number;
 }
 
-export interface Ai0PeerClient {
+export interface KernelBrandPeerClient {
   readonly isConnected: boolean;
   readonly sessionAck?: HandshakeAck;
   connect(signal?: AbortSignal): Promise<HandshakeAck>;
@@ -81,7 +81,7 @@ export function wrapWebSocketTransport(ws: {
   };
 }
 
-export function createAi0PeerClient(options: Ai0PeerClientOptions): Ai0PeerClient {
+export function createKernelBrandPeerClient(options: KernelBrandPeerClientOptions): KernelBrandPeerClient {
   const timeoutMs = Math.max(250, options.requestTimeoutMs ?? 15_000);
   const validatedManifest = HandshakeManifestSchema.parse(options.manifest);
   let nextRpcId = 1;
@@ -120,7 +120,7 @@ export function createAi0PeerClient(options: Ai0PeerClientOptions): Ai0PeerClien
       typeof parsedJson === "object" &&
       parsedJson !== null &&
       "type" in parsedJson &&
-      (parsedJson as { type?: unknown }).type === "ai0.stream_event" &&
+      (parsedJson as { type?: unknown }).type === "kernelbrand.stream_event" &&
       "event" in parsedJson
     ) {
       const ev = (parsedJson as { event: Readonly<Record<string, unknown>> }).event;
@@ -153,19 +153,19 @@ export function createAi0PeerClient(options: Ai0PeerClientOptions): Ai0PeerClien
     }
 
     if ("method" in msg) {
-      if (msg.method === "ai0.expression") {
+      if (msg.method === "kernelbrand.expression") {
         const env = ExpressionEnvelopeSchema.parse(msg.params);
         for (const listener of [...expressionListeners]) listener(env);
         if ("id" in msg && msg.id !== null) {
           options.transport.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { received: true } }));
         }
-      } else if (msg.method === "ai0.control") {
+      } else if (msg.method === "kernelbrand.control") {
         const ctrl = ControlSignalSchema.parse(msg.params);
         for (const listener of [...controlListeners]) listener(ctrl);
         if ("id" in msg && msg.id !== null) {
           options.transport.send(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { ok: true } }));
         }
-      } else if (msg.method === "ai0.kit_invoke" && "id" in msg && msg.id !== null) {
+      } else if (msg.method === "kernelbrand.kit_invoke" && "id" in msg && msg.id !== null) {
         const callSpec = RemoteKitInvokeParamsSchema.parse(msg.params);
         const handler = kitHandlers.get(callSpec.kit_id);
         if (!handler) {
@@ -245,35 +245,35 @@ export function createAi0PeerClient(options: Ai0PeerClientOptions): Ai0PeerClien
       return ackSnapshot;
     },
     async connect(signal?: AbortSignal): Promise<HandshakeAck> {
-      const rawAck = await sendRpcRequest("ai0.handshake", validatedManifest, signal);
+      const rawAck = await sendRpcRequest("kernelbrand.handshake", validatedManifest, signal);
       const parsedAck = HandshakeAckSchema.parse(rawAck);
       ackSnapshot = parsedAck;
       connected = true;
       return parsedAck;
     },
     sendPerception(envelope) {
-      return sendRpcRequest("ai0.perception", PerceptionEnvelopeSchema.parse(envelope));
+      return sendRpcRequest("kernelbrand.perception", PerceptionEnvelopeSchema.parse(envelope));
     },
     sendReceipt(receipt) {
-      return sendRpcRequest("ai0.receipt", DeliveryReceiptSchema.parse(receipt));
+      return sendRpcRequest("kernelbrand.receipt", DeliveryReceiptSchema.parse(receipt));
     },
     sendControl(signalFrame) {
-      return sendRpcRequest("ai0.control", ControlSignalSchema.parse(signalFrame));
+      return sendRpcRequest("kernelbrand.control", ControlSignalSchema.parse(signalFrame));
     },
     announceDynamicContract(contract) {
-      return sendRpcRequest("ai0.contract_announce", RemoteContractAnnounceParamsSchema.parse(contract));
+      return sendRpcRequest("kernelbrand.contract_announce", RemoteContractAnnounceParamsSchema.parse(contract));
     },
     async registerKit(spec, handler) {
       const validated = RemoteKitRegistrationParamsSchema.parse(spec);
       kitHandlers.set(validated.kit_id, handler as (input: unknown, meta: { callId: string; audienceScope: string }) => unknown);
-      await sendRpcRequest("ai0.kit_register", validated);
+      await sendRpcRequest("kernelbrand.kit_register", validated);
       return () => {
         kitHandlers.delete(validated.kit_id);
       };
     },
     async invokeRemoteKit<TOutput = unknown>(params: RemoteKitInvokeParams): Promise<TOutput> {
       const validated = RemoteKitInvokeParamsSchema.parse(params);
-      const result = await sendRpcRequest("ai0.kit_invoke", validated);
+      const result = await sendRpcRequest("kernelbrand.kit_invoke", validated);
       return result as TOutput;
     },
     onExpression(listener) {

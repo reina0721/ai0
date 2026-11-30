@@ -2,7 +2,7 @@
 
 > **项目阶段**：架构研究与工程规格设计阶段（解法域工程规格）
 >
-> 本文档定义 `@ai0/protocol` 与 `@ai0/gateway` 的工程契约。它给出了 **Clean-Slate V1 的 Protocol v0 五原语 TypeScript 契约**、官方标准扩展命名空间契约、`Scoped Capability Token` 防伪验签机制，以及上行输入防抖聚合与下行流式打断回执状态机。
+> 本文档定义 `@kernelbrand/protocol` 与 `@kernelbrand/gateway` 的工程契约。它给出了 **Clean-Slate V1 的 Protocol v0 五原语 TypeScript 契约**、官方标准扩展命名空间契约、`Scoped Capability Token` 防伪验签机制，以及上行输入防抖聚合与下行流式打断回执状态机。
 
 ---
 
@@ -148,11 +148,11 @@ export const ControlSignalSchema = z.object({
 export type ControlSignal = z.infer<typeof ControlSignalSchema>;
 
 export const ProtocolRpcMethodSchema = z.enum([
-  "ai0.handshake",
-  "ai0.perception",
-  "ai0.expression",
-  "ai0.receipt",
-  "ai0.control"
+  "kernelbrand.handshake",
+  "kernelbrand.perception",
+  "kernelbrand.expression",
+  "kernelbrand.receipt",
+  "kernelbrand.control"
 ]);
 export type ProtocolRpcMethod = z.infer<typeof ProtocolRpcMethodSchema>;
 ```
@@ -163,7 +163,7 @@ export type ProtocolRpcMethod = z.infer<typeof ProtocolRpcMethodSchema>;
 
 `PerceptionEnvelope.frame` 可选。网关规范化后使用 `UniversalObservationFrame`，其六元组为 `channel`、`attribution`、`contextFrame`、`provenance`、`interpretation` 和 `chronology`。网关依会话核验 `channelId`、主体与有效受众，端侧自报身份不能授予权限。
 
-`@ai0/gateway` 在验签、路由、防抖与交付 `@ai0/perception-core` 的全链路保留结构化帧。`DebounceBatch` 保存有序帧集合，禁止将观测扁平化为纯字符串。`custom.*` 与插件声明的开放模态字符串可保留原始扩展字段。
+`@kernelbrand/gateway` 在验签、路由、防抖与交付 `@kernelbrand/perception-core` 的全链路保留结构化帧。`DebounceBatch` 保存有序帧集合，禁止将观测扁平化为纯字符串。`custom.*` 与插件声明的开放模态字符串可保留原始扩展字段。
 
 ### 1.2 通道与具身表现切面的协商
 
@@ -171,7 +171,7 @@ export type ProtocolRpcMethod = z.infer<typeof ProtocolRpcMethodSchema>;
 
 WebChat v1 的静态头像使用 `embodiment_surface: null`。合规的普通交流意图仍通过 `fallback_text` 交付，具身关键帧仅在有表现切面且词表匹配时生成。纯非语言交付缺少匹配能力时保持待交付。
 
-`@ai0/expression-core` 的 `RealizerVocabularyNegotiator` 校验有效受众、非语言静默约束、延迟预算及词典。无在线合规私密 InteractionChannel 时，将私密意图置为 `held_pending_compliant_channel`，内容及回退文本不得外发。受众或能力变化时重新校验，过期意图不下发。`explicit_silence` 不启动语音播放，`deliveryConstraints.requireNonVerbalQuiet` 要求安静的非语言表达，`request_observation` 仍须经过感知授权。
+`@kernelbrand/expression-core` 的 `RealizerVocabularyNegotiator` 校验有效受众、非语言静默约束、延迟预算及词典。无在线合规私密 InteractionChannel 时，将私密意图置为 `held_pending_compliant_channel`，内容及回退文本不得外发。受众或能力变化时重新校验，过期意图不下发。`explicit_silence` 不启动语音播放，`deliveryConstraints.requireNonVerbalQuiet` 要求安静的非语言表达，`request_observation` 仍须经过感知授权。
 
 `embodiment_anchors` 支持握手声明与 `capabilities_updated` 热更新。`supports_card_assets` 为真时与卡片资产锚点合并去重。`anchor:<id>` 与 `target_anchor` 指向协商后的锚点。
 
@@ -279,7 +279,7 @@ export interface ExtMediaSidebandV1 {
 
 ### 2.1 感官覆盖与 `blind` 锁
 
-`live_foveal` 表示当前焦点实时覆盖，`ambient_peripheral` 表示外围背景覆盖，`on_demand` 表示仅按授权请求采集，`stale` 表示帧超出 TTL，`disconnected` 表示连接中断。InteractionChannel 已连接但未授权传感器（如摄像头权限拒绝或撤销）时，`@ai0/perception-core` 的 `EmbodimentAffordanceRegistry` 与 `ScopedContextRegistry` 按 `(channel_id, modality, source_key)` 锁定为 `blind`，遮蔽旧载荷并向认知发出 `sensor_unavailable`。只有重新获准且收到新鲜授权帧才解除锁定。缓存及推断不得冒充该来源的当前感知。
+`live_foveal` 表示当前焦点实时覆盖，`ambient_peripheral` 表示外围背景覆盖，`on_demand` 表示仅按授权请求采集，`stale` 表示帧超出 TTL，`disconnected` 表示连接中断。InteractionChannel 已连接但未授权传感器（如摄像头权限拒绝或撤销）时，`@kernelbrand/perception-core` 的 `EmbodimentAffordanceRegistry` 与 `ScopedContextRegistry` 按 `(channel_id, modality, source_key)` 锁定为 `blind`，遮蔽旧载荷并向认知发出 `sensor_unavailable`。只有重新获准且收到新鲜授权帧才解除锁定。缓存及推断不得冒充该来源的当前感知。
 
 ### 2.2 具身词典
 
@@ -289,15 +289,15 @@ export interface ExtMediaSidebandV1 {
 
 ## 三、连接拓扑与能力降级
 
-`ChannelProtocolGateway` 对入站与出站握手共享验证逻辑（`handleInboundHandshake`、`handleOutboundHandshake`）。WebSocket 客户端按规范向 `/protocol/v0/channel` 发送 `ai0.handshake` 请求换取 `HandshakeAck`。部署桥将 HTTP 握手委托给同一网关处理方法。出站握手入口供宿主桥接器使用，远程拨号、连接重试与登记由宿主管理。
+`ChannelProtocolGateway` 对入站与出站握手共享验证逻辑（`handleInboundHandshake`、`handleOutboundHandshake`）。WebSocket 客户端按规范向 `/protocol/v0/channel` 发送 `kernelbrand.handshake` 请求换取 `HandshakeAck`。部署桥将 HTTP 握手委托给同一网关处理方法。出站握手入口供宿主桥接器使用，远程拨号、连接重试与登记由宿主管理。
 
 | 原语 | JSON-RPC 方法 | 方向 |
 | --- | --- | --- |
-| 握手 | `ai0.handshake` | 交互通道请求，网关返回会话确认 |
-| 观察 | `ai0.perception` | 通道 → 网关 |
-| 表达 | `ai0.expression` | 网关 → 通道 |
-| 回执 | `ai0.receipt` | 通道 → 网关 |
-| 控制 | `ai0.control` | 双向，能力、受众、焦点与打断按宿主处理 |
+| 握手 | `kernelbrand.handshake` | 交互通道请求，网关返回会话确认 |
+| 观察 | `kernelbrand.perception` | 通道 → 网关 |
+| 表达 | `kernelbrand.expression` | 网关 → 通道 |
+| 回执 | `kernelbrand.receipt` | 通道 → 网关 |
+| 控制 | `kernelbrand.control` | 双向，能力、受众、焦点与打断按宿主处理 |
 
 ### 3.1 daemon 的通道桥
 
@@ -312,7 +312,7 @@ export interface ExtMediaSidebandV1 {
 
 开放模态通过结构化观察传输。标准扩展由 `parseKnownExtensions` 解析，未知、不支持或不合法的扩展进入 `degraded_extensions`。回退文本仍受受众和静默限制。
 
-## 四、网关层安全验签与话轮流控状态机（`@ai0/gateway`）
+## 四、网关层安全验签与话轮流控状态机（`@kernelbrand/gateway`）
 
 ### 4.1 受限令牌与管理面隔离
 
@@ -362,4 +362,4 @@ stateDiagram-v2
 | `L4_SOUL_AWAKENED_NO_CHANNEL` | 至少一个合规 InteractionChannel 在线且通过握手验签 |
 | `L5_LIVE_READY` | 全部前置条件满足，`missing_prerequisites` 为空 |
 
-阶段由最早未满足条件决定，条件失效时重新计算。`@ai0/gateway` 每次接纳 Channel A 陪伴话轮时执行同一就绪门控，`L5_LIVE_READY` 之前拒绝话轮，并返回阶段与缺项。配置与握手控制流可继续完成上线条件。
+阶段由最早未满足条件决定，条件失效时重新计算。`@kernelbrand/gateway` 每次接纳 Channel A 陪伴话轮时执行同一就绪门控，`L5_LIVE_READY` 之前拒绝话轮，并返回阶段与缺项。配置与握手控制流可继续完成上线条件。

@@ -251,14 +251,14 @@ export const RemoteContractAnnounceParamsSchema = z.object({
 export type RemoteContractAnnounceParams = z.infer<typeof RemoteContractAnnounceParamsSchema>;
 
 export const ProtocolRpcMethodSchema = z.enum([
-  "ai0.handshake",
-  "ai0.perception",
-  "ai0.expression",
-  "ai0.receipt",
-  "ai0.control",
-  "ai0.kit_register",
-  "ai0.kit_invoke",
-  "ai0.contract_announce"
+  "kernelbrand.handshake",
+  "kernelbrand.perception",
+  "kernelbrand.expression",
+  "kernelbrand.receipt",
+  "kernelbrand.control",
+  "kernelbrand.kit_register",
+  "kernelbrand.kit_invoke",
+  "kernelbrand.contract_announce"
 ]);
 export type ProtocolRpcMethod = z.infer<typeof ProtocolRpcMethodSchema>;
 
@@ -318,35 +318,35 @@ function createProtocolRpcNotificationSchema<
 }
 
 export const ProtocolRpcRequestSchema = z.discriminatedUnion("method", [
-  createProtocolRpcRequestSchema("ai0.handshake", HandshakeManifestSchema),
-  createProtocolRpcRequestSchema("ai0.perception", PerceptionEnvelopeSchema),
-  createProtocolRpcRequestSchema("ai0.expression", ExpressionEnvelopeSchema),
-  createProtocolRpcRequestSchema("ai0.receipt", DeliveryReceiptSchema),
-  createProtocolRpcRequestSchema("ai0.control", ControlSignalSchema),
-  createProtocolRpcRequestSchema("ai0.kit_register", RemoteKitRegistrationParamsSchema),
-  createProtocolRpcRequestSchema("ai0.kit_invoke", RemoteKitInvokeParamsSchema),
-  createProtocolRpcRequestSchema("ai0.contract_announce", RemoteContractAnnounceParamsSchema)
+  createProtocolRpcRequestSchema("kernelbrand.handshake", HandshakeManifestSchema),
+  createProtocolRpcRequestSchema("kernelbrand.perception", PerceptionEnvelopeSchema),
+  createProtocolRpcRequestSchema("kernelbrand.expression", ExpressionEnvelopeSchema),
+  createProtocolRpcRequestSchema("kernelbrand.receipt", DeliveryReceiptSchema),
+  createProtocolRpcRequestSchema("kernelbrand.control", ControlSignalSchema),
+  createProtocolRpcRequestSchema("kernelbrand.kit_register", RemoteKitRegistrationParamsSchema),
+  createProtocolRpcRequestSchema("kernelbrand.kit_invoke", RemoteKitInvokeParamsSchema),
+  createProtocolRpcRequestSchema("kernelbrand.contract_announce", RemoteContractAnnounceParamsSchema)
 ]);
 export type ProtocolRpcRequest = z.infer<typeof ProtocolRpcRequestSchema>;
 
 export const ProtocolRpcNotificationSchema = z.discriminatedUnion("method", [
   createProtocolRpcNotificationSchema(
-    "ai0.handshake",
+    "kernelbrand.handshake",
     HandshakeManifestSchema
   ),
   createProtocolRpcNotificationSchema(
-    "ai0.perception",
+    "kernelbrand.perception",
     PerceptionEnvelopeSchema
   ),
   createProtocolRpcNotificationSchema(
-    "ai0.expression",
+    "kernelbrand.expression",
     ExpressionEnvelopeSchema
   ),
-  createProtocolRpcNotificationSchema("ai0.receipt", DeliveryReceiptSchema),
-  createProtocolRpcNotificationSchema("ai0.control", ControlSignalSchema),
-  createProtocolRpcNotificationSchema("ai0.kit_register", RemoteKitRegistrationParamsSchema),
-  createProtocolRpcNotificationSchema("ai0.kit_invoke", RemoteKitInvokeParamsSchema),
-  createProtocolRpcNotificationSchema("ai0.contract_announce", RemoteContractAnnounceParamsSchema)
+  createProtocolRpcNotificationSchema("kernelbrand.receipt", DeliveryReceiptSchema),
+  createProtocolRpcNotificationSchema("kernelbrand.control", ControlSignalSchema),
+  createProtocolRpcNotificationSchema("kernelbrand.kit_register", RemoteKitRegistrationParamsSchema),
+  createProtocolRpcNotificationSchema("kernelbrand.kit_invoke", RemoteKitInvokeParamsSchema),
+  createProtocolRpcNotificationSchema("kernelbrand.contract_announce", RemoteContractAnnounceParamsSchema)
 ]);
 export type ProtocolRpcNotification = z.infer<
   typeof ProtocolRpcNotificationSchema

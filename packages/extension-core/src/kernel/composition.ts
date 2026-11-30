@@ -18,7 +18,7 @@ function serviceName(point: ExtensionPoint<unknown>): string {
   if (!point.owner || !point.name || !Number.isSafeInteger(point.version) || point.version < 1) {
     throw new TypeError("Invalid extension point");
   }
-  return "ai0.point." + JSON.stringify([point.owner, point.name, point.version]);
+  return "kernelbrand.point." + JSON.stringify([point.owner, point.name, point.version]);
 }
 
 function scoped(ctx: Context, owner: string): ExtensionScope {

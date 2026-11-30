@@ -4,12 +4,12 @@ import {
   cognitionContextContributorFacet,
   perceptionFilterFacet,
   sortFacetsByPriority
-} from "@ai0/sdk";
+} from "@kernelbrand/sdk";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { PendingExpressionDelivery } from "@ai0/expression-core";
-import { resolveSessionProfile, selectReadableSnapshot, type DynamicBlackboardSlotInput } from "@ai0/cognition-core";
-import { getEffectiveModelContextWindow } from "@ai0/model-providers";
+import { PendingExpressionDelivery } from "@kernelbrand/expression-core";
+import { resolveSessionProfile, selectReadableSnapshot, type DynamicBlackboardSlotInput } from "@kernelbrand/cognition-core";
+import { getEffectiveModelContextWindow } from "@kernelbrand/model-providers";
 import {
   ExpressionEnvelopeSchema,
   PolicyGateVerdictSchema,
@@ -20,7 +20,7 @@ import {
   type PolicyGateVerdict,
   type SensorModality,
   type VenueType
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import {
   compileStudioPrompt,
   CoordinatorStorageMutator,
@@ -30,8 +30,8 @@ import {
   readInstanceProfileConfig,
   resolveBoundProviderModel,
   resolveInstanceTurnModelBinding
-} from "@ai0/storage";
-import { projectCharacterContext, type CharacterContextMessage } from "@ai0/character-card";
+} from "@kernelbrand/storage";
+import { projectCharacterContext, type CharacterContextMessage } from "@kernelbrand/character-card";
 import { characterMatchHistory, characterPromptInputs, recordCharacterMatches } from "./channel-character-context.js";
 import { readChannelGreetings } from "./channel-greeting.js";
 import { projectTurnTrace } from "./trace-projector.js";
@@ -44,7 +44,7 @@ import {
 } from "./channel-inference.js";
 import { resolveProviderConfig } from "./runtime-provider.js";
 import { projectContinuousState } from "./state-observation.js";
-import type { Ai0DaemonRuntime } from "./daemon-runtime.js";
+import type { KernelBrandDaemonRuntime } from "./daemon-runtime.js";
 import { InstanceNotAwakenedError, type ChannelTurnExecutionOptions, type ChannelTurnInput } from "./channel-turn-contracts.js";
 
 interface ChannelTurnState {
@@ -59,7 +59,7 @@ export function deriveChannelSessionId(instanceId: string, target: string, chann
 }
 
 export async function handleChannelTurn(
-  runtime: Ai0DaemonRuntime,
+  runtime: KernelBrandDaemonRuntime,
   state: ChannelTurnState,
   input: ChannelTurnInput,
   options: ChannelTurnExecutionOptions
@@ -539,8 +539,8 @@ export async function handleChannelTurn(
   let rationaleText = chosenStrategy;
   let providerUsed = "local";
   let modelUsed = "policy-guard";
-  let usage: import("@ai0/protocol").ChannelTokenUsage | undefined;
-  let evidence: Pick<import("@ai0/protocol").ChannelRunProcess,"turnUsage"|"usageCoverage"|"budgetExceeded"|"deliverables"> = {};
+  let usage: import("@kernelbrand/protocol").ChannelTokenUsage | undefined;
+  let evidence: Pick<import("@kernelbrand/protocol").ChannelRunProcess,"turnUsage"|"usageCoverage"|"budgetExceeded"|"deliverables"> = {};
   let proposedImpulse: Record<string, string> = {};
 
   if (suppressedReplyText === undefined) {

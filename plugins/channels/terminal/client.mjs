@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline/promises";
 
-const base = new URL("/protocol/v0/channel/", process.env.AI0_URL ?? "http://127.0.0.1:4173");
-const token = process.env.AI0_CHANNEL_TOKEN;
-if (!token) throw new Error("Set AI0_CHANNEL_TOKEN to the scoped channel grant.");
-const channelId = process.env.AI0_CHANNEL_ID ?? "builtin.terminal.default";
-const mode = process.env.AI0_MODE ?? "live";
+const base = new URL("/protocol/v0/channel/", process.env.KERNELBRAND_URL ?? "http://127.0.0.1:4173");
+const token = process.env.KERNELBRAND_CHANNEL_TOKEN;
+if (!token) throw new Error("Set KERNELBRAND_CHANNEL_TOKEN to the scoped channel grant.");
+const channelId = process.env.KERNELBRAND_CHANNEL_ID ?? "builtin.terminal.default";
+const mode = process.env.KERNELBRAND_MODE ?? "live";
 const headers = { authorization: "Bearer " + token, "content-type": "application/json" };
 async function request(path, body, method = "POST") {
   const response = await fetch(new URL(path, base), { method, headers, body: body && JSON.stringify(body) });

@@ -1,6 +1,6 @@
-import { runKernelAgentTurn, singleStepDriver } from "@ai0/agent-core/kernel";
-import { upstreamTokenUsage } from "@ai0/protocol";
-import type { PromptFragmentSource, StructuredModelRequest, StructuredModelResponse, StructuredModelTransport } from "@ai0/protocol";
+import { runKernelAgentTurn, singleStepDriver } from "@kernelbrand/agent-core/kernel";
+import { upstreamTokenUsage } from "@kernelbrand/protocol";
+import type { PromptFragmentSource, StructuredModelRequest, StructuredModelResponse, StructuredModelTransport } from "@kernelbrand/protocol";
 
 /** A profile owns the instructions and decoder that must agree on an output shape. */
 export interface StructuredInferenceProfile<Input, Output> {

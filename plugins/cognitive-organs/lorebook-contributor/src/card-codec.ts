@@ -1,11 +1,11 @@
-import type { SdkCognitionContextContributor } from "@ai0/sdk";
+import type { SdkCognitionContextContributor } from "@kernelbrand/sdk";
 import {
   distillSillyTavernCard as distillCharacterCard,
   simulateLorebookEntries,
   toDistilledSillyTavernCardV1,
   type CharacterCardInput,
   type DistilledSillyTavernCardV1
-} from "@ai0/sdk/character-card";
+} from "@kernelbrand/sdk/character-card";
 
 export type DistilledSillyTavernCard = DistilledSillyTavernCardV1;
 

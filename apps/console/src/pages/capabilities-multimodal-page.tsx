@@ -1,4 +1,4 @@
-import type { MultimodalCapabilityConfig } from "@ai0/protocol";
+import type { MultimodalCapabilityConfig } from "@kernelbrand/protocol";
 import { type ReactElement } from "react";
 
 import { useConsole } from "../context/ConsoleContext.js";
@@ -145,7 +145,7 @@ export function CapabilitiesMultimodalPage(props: CapabilitiesMultimodalPageProp
                 </WorkspaceStatus>
               </WorkspaceRow>
             )) : <small>当前实例未注册自定义媒体管线扩展。</small>}
-            <WorkspaceItem className="ai0-workspace-inset">
+            <WorkspaceItem className="kernelbrand-workspace-inset">
               <strong>最近一次表达意图的表现能力</strong>
               {intent ? (
                 <small>

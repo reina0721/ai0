@@ -1,5 +1,5 @@
 import { computeSecondOrderCoupledAffect } from "./dynamics.js";
-import type { StateObservation, StateObservationInput } from "@ai0/protocol";
+import type { StateObservation, StateObservationInput } from "@kernelbrand/protocol";
 
 function scheduleAt(hour: number, anchors: StateObservationInput["anchors"]): number {
   if (!anchors.length) return 1;

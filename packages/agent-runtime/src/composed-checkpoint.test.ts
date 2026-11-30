@@ -2,16 +2,16 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { agentToolProviderFacet, type StepJournalPort } from "@ai0/agent-core";
-import { cognitionCapabilityPolicyFacet } from "@ai0/cognition-core";
-import { ExtensionCoreHost } from "@ai0/extension-core";
+import { agentToolProviderFacet, type StepJournalPort } from "@kernelbrand/agent-core";
+import { cognitionCapabilityPolicyFacet } from "@kernelbrand/cognition-core";
+import { ExtensionCoreHost } from "@kernelbrand/extension-core";
 import {
   HandshakeManifestSchema,
   type AgentModelAdapter,
   type AgentToolDefinition,
   type CognitionCapabilityPolicy,
   type SuspendedTurnCheckpoint
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import { createUniversalAgent } from "./index.js";
 
 function diskJournal(path: string): StepJournalPort {
@@ -51,7 +51,7 @@ const toolSchema = {
 };
 
 it.each(["observed", "scoped"] as const)("restores a %s turn from a new runtime's journal", async (mode) => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-suspended-turn-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-suspended-turn-"));
   const journalPath = join(root, "checkpoint.json");
   let calls = 0;
   let modelCalls = 0;

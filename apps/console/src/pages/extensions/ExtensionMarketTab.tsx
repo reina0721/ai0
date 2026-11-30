@@ -1,5 +1,5 @@
 import { FACET_LABELS } from "./facet-labels.js";
-import type { ExtensionMarketEntry } from "@ai0/protocol";
+import type { ExtensionMarketEntry } from "@kernelbrand/protocol";
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 
 import { useConsole } from "../../context/ConsoleContext.js";
@@ -109,7 +109,7 @@ export function ExtensionMarketTab(): ReactElement {
                 type="url"
                 ariaLabel="自定义扩展市场 Registry URL"
                 value={registryUrl}
-                placeholder="输入兼容 ai0 ExtensionMarketEntry[] 的 JSON 索引 URL…"
+                placeholder="输入扩展市场 JSON 索引地址…"
                 onInput={setRegistryUrl}
               />
             </div>
@@ -121,8 +121,8 @@ export function ExtensionMarketTab(): ReactElement {
         </WorkspaceSection>
       ) : null}
 
-      <div className="ai0-filter-bar">
-        <div className="ai0-filter-bar__search">
+      <div className="kernelbrand-filter-bar">
+        <div className="kernelbrand-filter-bar__search">
           <CompactInput
             type="search"
             ariaLabel="搜索扩展市场"
@@ -146,12 +146,12 @@ export function ExtensionMarketTab(): ReactElement {
 
       {error ? <small role="alert">加载扩展市场失败：{error}</small> : null}
 
-      <div className="ai0-card-grid">
+      <div className="kernelbrand-card-grid">
         {filtered.map((entry) => (
-          <article key={entry.id} className="ai0-entity-card" data-market-card={entry.id}>
-            <div className="ai0-entity-card__header">
-              <div className="ai0-entity-card__title">
-                <div className="ai0-entity-card__title-row">
+          <article key={entry.id} className="kernelbrand-entity-card" data-market-card={entry.id}>
+            <div className="kernelbrand-entity-card__header">
+              <div className="kernelbrand-entity-card__title">
+                <div className="kernelbrand-entity-card__title-row">
                   <strong>{entry.displayName}</strong>
                   {entry.installed ? <WorkspaceStatus data-tone="live">已安装</WorkspaceStatus> : null}
                 </div>
@@ -161,8 +161,8 @@ export function ExtensionMarketTab(): ReactElement {
               </div>
             </div>
 
-            <div className="ai0-entity-card__body">
-              <div className="ai0-entity-card__badges">
+            <div className="kernelbrand-entity-card__body">
+              <div className="kernelbrand-entity-card__badges">
                 {entry.facets.map(facet => <WorkspaceStatus key={facet} data-tone="info">{FACET_LABELS[facet] ?? facet}</WorkspaceStatus>)}
                 <WorkspaceStatus data-tone={entry.permissions.network_access ? "warn" : "live"}>
                   {entry.permissions.network_access ? "需联网" : "零联网隔离"}
@@ -172,14 +172,14 @@ export function ExtensionMarketTab(): ReactElement {
                 ) : null}
               </div>
               <p>{entry.description}</p>
-              <div className="ai0-entity-card__badges">
+              <div className="kernelbrand-entity-card__badges">
                 {entry.tags.map((tag) => (
                   <WorkspaceTag key={tag}>#{tag}</WorkspaceTag>
                 ))}
               </div>
             </div>
 
-            <div className="ai0-entity-card__footer">
+            <div className="kernelbrand-entity-card__footer">
               <small>受众上限：{entry.permissions.max_audience_scope}</small>
               {entry.installed ? (
                 <RippleButton

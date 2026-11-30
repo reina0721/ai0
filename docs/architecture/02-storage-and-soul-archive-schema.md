@@ -2,7 +2,7 @@
 
 > **项目阶段**：架构研究与工程规格设计阶段（解法域工程规格）
 >
-> 本文档定义系统的持久化存储底座（`@ai0/storage`）。遵循**“灵魂存档彻底独立于任何交互通道”、“事件日志为唯一真相源，记忆为带血缘的可重建投影”**以及**“检索层代码按受众硬性隔离隐私”**三大公理，给出 `.soul` 单目录嵌入式存储结构、核心 SQLite DDL 表设计，以及局部血缘失效重算与真遗忘擦除算法。
+> 本文档定义系统的持久化存储底座（`@kernelbrand/storage`）。遵循**“灵魂存档彻底独立于任何交互通道”、“事件日志为唯一真相源，记忆为带血缘的可重建投影”**以及**“检索层代码按受众硬性隔离隐私”**三大公理，给出 `.soul` 单目录嵌入式存储结构、核心 SQLite DDL 表设计，以及局部血缘失效重算与真遗忘擦除算法。
 
 ---
 
@@ -324,7 +324,7 @@ CREATE TABLE IF NOT EXISTS soul_milestones_ledger (
 
 ### 3.1 混合记忆检索与数据库级受众硬隔离公式
 
-当认知快环（`W1`）或行动环（`W2`）发起记忆检索时，`@ai0/storage` 强制执行以下两阶段查询：
+当认知快环（`W1`）或行动环（`W2`）发起记忆检索时，`@kernelbrand/storage` 强制执行以下两阶段查询：
 
 1. **第一阶段：SQL 层受众作用域与有效性硬拦截（Deterministic Scope Guard）**
    * 若当前 `Audience == 'only_owner'` 且 `Principal == 'owner_verified'`：按允许值数量生成 SQL 占位符并逐项绑定 `only_owner`、`public_all` 和获授权的群组作用域，执行 `WHERE visibility_scope IN (…) AND invalidated_at_ts IS NULL`；

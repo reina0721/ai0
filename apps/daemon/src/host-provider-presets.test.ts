@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { ProviderSourceSchema } from "@ai0/protocol";
-import { HOSTED_CHAT_PROVIDER_TEMPLATES } from "@ai0/model-providers/metadata";
+import { ProviderSourceSchema } from "@kernelbrand/protocol";
+import { HOSTED_CHAT_PROVIDER_TEMPLATES } from "@kernelbrand/model-providers/metadata";
 
 it("round-trips hosted provider catalogs alongside entries saved without protocol metadata", () => {
   for (const template of HOSTED_CHAT_PROVIDER_TEMPLATES) {

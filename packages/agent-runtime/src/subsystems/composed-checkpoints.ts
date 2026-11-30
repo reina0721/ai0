@@ -1,4 +1,4 @@
-import { agentSkillManualFacet, resolveTurnActiveTaint, type AgentBindings, type StepJournalPort } from "@ai0/agent-core";
+import { agentSkillManualFacet, resolveTurnActiveTaint, type AgentBindings, type StepJournalPort } from "@kernelbrand/agent-core";
 import {
   AgentUserQuestionsSchema,
   SuspendedTurnRecoveryContextSchema,
@@ -7,7 +7,7 @@ import {
   type AgentOutputProfile,
   type SuspendedTurnCheckpoint,
   type SuspendedTurnRecoveryContext
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import type { AdmittedAgentObservation } from "./composed-agent.js";
 
 export class SuspendedTurnCheckpointFormatError extends TypeError {

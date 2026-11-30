@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { AudienceScopeSchema, type KnowledgeCollection, type KnowledgeDocument, type KnowledgeSearch } from "@ai0/protocol";
+import { AudienceScopeSchema, type KnowledgeCollection, type KnowledgeDocument, type KnowledgeSearch } from "@kernelbrand/protocol";
 import { ChevronRight, FileText, MessagesSquare, Search, Upload } from "lucide-react";
 import { useConsole } from "../context/ConsoleContext.js";
 import { CompactActionMenu, CompactDisclosure, CompactInput, CompactSelect, JellySwitch, RippleButton } from "../design-system/primitives/index.js";

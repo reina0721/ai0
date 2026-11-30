@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
-import { ExtensionCoreHost } from "@ai0/extension-core";
-import { AgentCore, agentToolProviderFacet, type AgentOptions, type AgentRunResult, type StepJournalPort } from "@ai0/agent-core";
-import type { AgentToolScope, PreparedAgentRequest, SuspendedTurnCheckpoint, WorkspaceEvidencePort } from "@ai0/protocol";
+import { ExtensionCoreHost } from "@kernelbrand/extension-core";
+import { AgentCore, agentToolProviderFacet, type AgentOptions, type AgentRunResult, type StepJournalPort } from "@kernelbrand/agent-core";
+import type { AgentToolScope, PreparedAgentRequest, SuspendedTurnCheckpoint, WorkspaceEvidencePort } from "@kernelbrand/protocol";
 import { TurnDeliverables } from "./subsystems/deliverables.js";
 
 it("revalidates the provider before sending an admitted file mention and scopes registration to the active run", async () => {

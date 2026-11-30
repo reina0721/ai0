@@ -4,7 +4,7 @@ import {
   type AgentOptions,
   type AgentRunResult,
   type StepJournalPort
-} from "@ai0/agent-core";
+} from "@kernelbrand/agent-core";
 import {
   PresentDeliverableInputSchema,
   PresentedFileSchema,
@@ -19,7 +19,7 @@ import {
   type WorkspaceEvidencePort,
   type WorkspaceMentionDigest,
   type WorkspaceTurnBaseline
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import { SuspendedTurnDependencyError } from "./composed-checkpoints.js";
 
 const input = PresentDeliverableInputSchema;

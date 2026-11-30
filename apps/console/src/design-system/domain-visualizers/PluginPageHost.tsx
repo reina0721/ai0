@@ -1,22 +1,22 @@
 import type { RegisteredPage } from "../../router/plugin-pages.js";
 import { useExtensionComposition } from "../../context/ExtensionContext.js";
-import type { VerifiableTurnTrace } from "@ai0/protocol";
+import type { VerifiableTurnTrace } from "@kernelbrand/protocol";
 import type {
-  Ai0ChannelStageCleanup,
-  Ai0ChannelStageHostBridge,
-  Ai0ChannelStageHostState,
-  Ai0ChannelStageModule,
+  KernelBrandChannelStageCleanup,
+  KernelBrandChannelStageHostBridge,
+  KernelBrandChannelStageHostState,
+  KernelBrandChannelStageModule,
   ConsolePageModule,
   ConsolePageState,
-  Ai0StageMode
-} from "@ai0/sdk";
+  KernelBrandStageMode
+} from "@kernelbrand/sdk";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useConsole } from "../../context/ConsoleContext.js";
 import type { ConsoleLiveSnapshot } from "../../live-snapshot.js";
 import { RippleButton } from "../primitives/RippleButton.js";
 
-function pageState({ mode, targetInstance, instanceId, personaName, accentTheme, appearance, journal }: Ai0ChannelStageHostState): ConsolePageState {
+function pageState({ mode, targetInstance, instanceId, personaName, accentTheme, appearance, journal }: KernelBrandChannelStageHostState): ConsolePageState {
   return { mode, targetInstance, instanceId, personaName, accentTheme, appearance, journal };
 }
 
@@ -49,7 +49,7 @@ export function PluginPageHost({ page, snapshot }: { page: RegisteredPage; snaps
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const channelId = page.channel_id ?? "";
   const ownerToken = ctx?.ownerToken ?? "";
-  const mode: Ai0StageMode = ctx?.mode ?? (snapshot?.targetInstance === "sandbox:console" ? "sandbox" : "live");
+  const mode: KernelBrandStageMode = ctx?.mode ?? (snapshot?.targetInstance === "sandbox:console" ? "sandbox" : "live");
   const targetInstance = mode === "sandbox" ? "sandbox:console" : "live";
   const tokenRequestKey = JSON.stringify([pluginId, page.path, ownerToken, mode, generation, snapshot?.instanceId]);
 
@@ -62,7 +62,7 @@ export function PluginPageHost({ page, snapshot }: { page: RegisteredPage; snaps
       let delay = 3000;
       try {
         const response = await fetch("/api/plugins/" + encodeURIComponent(pluginId) + "/channel-token?mode=" + mode + "&page=" + encodeURIComponent(page.path), {
-          method: "POST", cache: "no-store", signal: controller.signal, headers: { "x-ai0-owner-token": ownerToken }
+          method: "POST", cache: "no-store", signal: controller.signal, headers: { "x-kernelbrand-owner-token": ownerToken }
         });
         if (response.ok) {
           const data = await response.json();
@@ -83,7 +83,7 @@ export function PluginPageHost({ page, snapshot }: { page: RegisteredPage; snaps
 
   const channelConnected = snapshot?.connectedChannelIds?.includes(activeChannelId) ?? false;
   const canReadJournal = snapshot?.extensions.find(ext => ext.id === pluginId)?.readDomains.includes("D3_MEMORY_PROJECTION");
-  const hostState = useMemo<Ai0ChannelStageHostState>(
+  const hostState = useMemo<KernelBrandChannelStageHostState>(
     () => ({
       mode,
       targetInstance,
@@ -118,8 +118,8 @@ export function PluginPageHost({ page, snapshot }: { page: RegisteredPage; snaps
     ]
   );
 
-  const stateRef = useRef<Ai0ChannelStageHostState>(hostState);
-  const listenersRef = useRef(new Set<(state: Ai0ChannelStageHostState) => void>());
+  const stateRef = useRef<KernelBrandChannelStageHostState>(hostState);
+  const listenersRef = useRef(new Set<(state: KernelBrandChannelStageHostState) => void>());
   const ctxRef = useRef(ctx);
   const channelIdRef = useRef(activeChannelId);
   ctxRef.current = ctx;
@@ -136,7 +136,7 @@ export function PluginPageHost({ page, snapshot }: { page: RegisteredPage; snaps
     }
     if (iframeRef.current?.contentWindow) {
       iframeRef.current.contentWindow.postMessage(
-        { type: "ai0.stage.host_state", state: hostState },
+        { type: "kernelbrand.stage.host_state", state: hostState },
         "*"
       );
     }
@@ -153,14 +153,14 @@ export function PluginPageHost({ page, snapshot }: { page: RegisteredPage; snaps
 
     let cancelled = false;
     const styles = new AbortController();
-    let cleanup: Ai0ChannelStageCleanup | undefined;
+    let cleanup: KernelBrandChannelStageCleanup | undefined;
     setMountStatus("loading");
     setMountError(null);
 
     const styleUrls = styleSheetKey ? styleSheetKey.split("|") : [];
     const binding = composition.mount(pluginId, contributions => {
-      const subscribers = new Set<(state: Ai0ChannelStageHostState) => void>();
-      const bridge: Ai0ChannelStageHostBridge = {
+      const subscribers = new Set<(state: KernelBrandChannelStageHostState) => void>();
+      const bridge: KernelBrandChannelStageHostBridge = {
         contributions,
         extensionId: pluginId,
         get channelId() {
@@ -194,7 +194,7 @@ export function PluginPageHost({ page, snapshot }: { page: RegisteredPage; snaps
               {
                 signal,
                 cache: "no-store",
-                headers: { "x-ai0-owner-token": currentCtx.ownerToken }
+                headers: { "x-kernelbrand-owner-token": currentCtx.ownerToken }
               }
             );
             if (!response.ok) return undefined;
@@ -211,7 +211,7 @@ export function PluginPageHost({ page, snapshot }: { page: RegisteredPage; snaps
           if (cancelled) return;
           const moduleUrl = entryModuleUrl + "?v=" + encodeURIComponent(generation);
           const loaded = (await import(/* @vite-ignore */ moduleUrl)) as Partial<
-            ConsolePageModule<HTMLElement> & Ai0ChannelStageModule<HTMLElement> & { default?: Partial<ConsolePageModule<HTMLElement> & Ai0ChannelStageModule<HTMLElement>> }
+            ConsolePageModule<HTMLElement> & KernelBrandChannelStageModule<HTMLElement> & { default?: Partial<ConsolePageModule<HTMLElement> & KernelBrandChannelStageModule<HTMLElement>> }
           >;
           if (cancelled) return;
           const mountPage = loaded.mountPage ?? loaded.default?.mountPage;
@@ -264,21 +264,21 @@ export function PluginPageHost({ page, snapshot }: { page: RegisteredPage; snaps
   if (iframeSrcUrl) {
     return (
       <section
-        className="ai0-plugin-frame"
+        className="kernelbrand-plugin-frame"
         data-page-owner={pluginId}
         style={{ height: "100%", minHeight: 0, minWidth: 0 }}
         aria-label={page.title ?? pluginId}
       >
         <iframe
           ref={iframeRef}
-          className="ai0-plugin-frame__iframe"
+          className="kernelbrand-plugin-frame__iframe"
           sandbox="allow-scripts"
           title={page.title ?? pluginId}
           src={iframeSrcUrl}
           style={{ width: "100%", height: "100%", border: 0, display: "block" }}
           onLoad={() => {
             iframeRef.current?.contentWindow?.postMessage(
-              { type: "ai0.stage.host_state", state: stateRef.current },
+              { type: "kernelbrand.stage.host_state", state: stateRef.current },
               "*"
             );
           }}
@@ -290,7 +290,7 @@ export function PluginPageHost({ page, snapshot }: { page: RegisteredPage; snaps
   if (entryModuleUrl) {
     return (
       <div
-        className="ai0-plugin-page-outlet"
+        className="kernelbrand-plugin-page-outlet"
         data-page-owner={pluginId}
         data-page-mount-status={mountStatus}
         style={{ height: "100%", minHeight: 0, minWidth: 0, position: "relative" }}

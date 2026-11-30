@@ -1,4 +1,4 @@
-import type { AgentStepManifest, AgentToolAdvertisement } from "@ai0/protocol";
+import type { AgentStepManifest, AgentToolAdvertisement } from "@kernelbrand/protocol";
 import { registeredPages } from "../router/plugin-pages.js";
 import {
   WorkspaceChoice, WorkspaceCode, WorkspaceField, WorkspaceGrid, WorkspaceItem, WorkspaceLink,
@@ -63,7 +63,7 @@ function ConversationHistory({ conversation }: { conversation: string }) {
     const query = new URLSearchParams({ conversation, mode: ctx.mode });
     if (before) query.set("before", String(before));
     void fetch("/api/studio/conversations/history?" + query, {
-      headers: { "x-ai0-owner-token": ctx.ownerToken }, signal: abort.signal
+      headers: { "x-kernelbrand-owner-token": ctx.ownerToken }, signal: abort.signal
     }).then(async response => {
       if (!response.ok) throw new Error("读取记录失败");
       const result = await response.json() as { messages: Message[] };
@@ -234,7 +234,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
               {bricks.map((brick) => (
                 <WorkspaceItem key={brick.id} as="article" data-prompt-brick-id={brick.id}>
                   <WorkspaceRow>
-                    <div className="ai0-workspace-actions">
+                    <div className="kernelbrand-workspace-actions">
                       <JellySwitch
                         checked={brick.enabled}
                         disabled={!form.canWrite || Boolean(brick.locked)}
@@ -262,7 +262,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
                         </WorkspaceStatus>
                       ) : null}
                     </div>
-                    <div className="ai0-workspace-actions">
+                    <div className="kernelbrand-workspace-actions">
                       <CompactInput
                         type="number"
                         min={60}
@@ -273,7 +273,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
                         disabled={!form.canWrite || Boolean(brick.locked)}
                         unit="tok"
                         data-brick-max-tokens={brick.id}
-                        className="ai0-workspace-count"
+                        className="kernelbrand-workspace-count"
                         onInput={(val) =>
                           updateBrick(brick.id, { maxTokens: Math.max(60, Number(val) || brick.maxTokens) })
                         }
@@ -283,7 +283,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
                   <WorkspaceField>
                     <label>
                       <span>模板原文</span>
-                      <span className="ai0-workspace-mono">{brick.id}</span>
+                      <span className="kernelbrand-workspace-mono">{brick.id}</span>
                     </label>
                     <CompactInput
                       multiline={true}
@@ -292,7 +292,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
                       value={brick.template}
                       disabled={!form.canWrite || Boolean(brick.locked)}
                       data-brick-template={brick.id}
-                      inputClassName="ai0-workspace-editor"
+                      inputClassName="kernelbrand-workspace-editor"
                       onInput={(template) => updateBrick(brick.id, { template })}
                     />
                   </WorkspaceField>
@@ -300,7 +300,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
               ))}
             </WorkspaceSection>
 
-            <aside className="ai0-workspace-aside">
+            <aside className="kernelbrand-workspace-aside">
               <WorkspaceSection>
                 <WorkspaceRow>
                   <h3>编译预览</h3>
@@ -320,7 +320,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
                   onInput={value => { draft.setValue(prev => ({ ...prev, responseContract: value })); setPreview(undefined); }} /></WorkspaceField>
                 <WorkspaceField><span>本轮输入</span><CompactInput value={sample} ariaLabel="预览话轮输入"
                   onInput={value => { setSample(value); setPreview(undefined); }} /></WorkspaceField>
-                <div className="ai0-workspace-actions">
+                <div className="kernelbrand-workspace-actions">
                   <RippleButton
                     variant={previewScope === "private" ? "primary" : "secondary"}
                     size="sm"
@@ -345,7 +345,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
                   id="prompt-preview-private-box"
 
                   hidden={previewScope !== "private"}
-                  className="ai0-workspace-preview"
+                  className="kernelbrand-workspace-preview"
                 >
                   {privatePreview?.promptText ??
                     "等待编译上下文黑板..."}
@@ -354,7 +354,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
                   id="prompt-preview-public-box"
 
                   hidden={previewScope !== "public"}
-                  className="ai0-workspace-preview"
+                  className="kernelbrand-workspace-preview"
                 >
                   {publicPreview?.promptText ?? "等待编译公开受众上下文…"}
                 </WorkspaceCode>
@@ -402,7 +402,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
 
               data-variant="secondary"
             >
-              <span className="ai0-workspace-link-content">
+              <span className="kernelbrand-workspace-link-content">
                 {renderConsoleIcon("rules", 14)}
                 <span>会话路由规则</span>
               </span>
@@ -443,7 +443,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
                   <WorkspaceTableRow key={conv.conversationId}>
                     <WorkspaceTableCell>
                       <strong>{conv.label}</strong>
-                      <div className="ai0-workspace-mono">
+                      <div className="kernelbrand-workspace-mono">
                         {conv.umo}
                       </div>
                     </WorkspaceTableCell>
@@ -462,9 +462,9 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
                     </WorkspaceTableCell>
                     <WorkspaceTableCell>{conv.profileName}</WorkspaceTableCell>
                     <WorkspaceTableCell><strong>{conv.messageCount}</strong></WorkspaceTableCell>
-                    <WorkspaceTableCell className="ai0-workspace-table-summary">{conv.lastSummary}</WorkspaceTableCell>
+                    <WorkspaceTableCell className="kernelbrand-workspace-table-summary">{conv.lastSummary}</WorkspaceTableCell>
                     <WorkspaceTableCell>
-                      <div className="ai0-workspace-actions">
+                      <div className="kernelbrand-workspace-actions">
                         <ConversationHistory key={JSON.stringify([snap?.instanceId, snap?.targetInstance, conv.conversationId])} conversation={conv.conversationId} />
                         {stageHref && conv.canOpenOwnerThread ? <WorkspaceLink
                           href={stageHref}
@@ -472,7 +472,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
 
                           data-size="sm"
                         >
-                          <span className="ai0-workspace-link-content">打开 {page?.title}</span>
+                          <span className="kernelbrand-workspace-link-content">打开 {page?.title}</span>
                         </WorkspaceLink> : null}
                         <WorkspaceLink
                           href={routingHref}
@@ -480,7 +480,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
 
                           data-size="sm"
                         >
-                          <span className="ai0-workspace-link-content">路由规则</span>
+                          <span className="kernelbrand-workspace-link-content">路由规则</span>
                         </WorkspaceLink>
                       </div>
                     </WorkspaceTableCell>
@@ -542,12 +542,12 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
           </WorkspaceLink>
         </WorkspaceHeader>
 
-        <WorkspaceSection className="ai0-overview-status" aria-label="实时运行概况">
+        <WorkspaceSection className="kernelbrand-overview-status" aria-label="实时运行概况">
           <WorkspaceRow>
-            <div className="ai0-overview-identity">
-              <span className="ai0-overview-avatar" aria-hidden="true">{snap?.personaName.slice(0, 1).toUpperCase() ?? "ai"}</span>
+            <div className="kernelbrand-overview-identity">
+              <span className="kernelbrand-overview-avatar" aria-hidden="true">{snap?.personaName.slice(0, 1).toUpperCase() ?? "ai"}</span>
               <div>
-                <div className="ai0-workspace-actions">
+                <div className="kernelbrand-workspace-actions">
                   <h2>{snap?.personaName ?? "等待连接实例"}</h2>
                 </div>
                 <small>本地存档 <code>{snap?.instanceId ?? "—"}</code>{snap?.pragmaStatus.journal_mode ? ` · SQLite ${snap.pragmaStatus.journal_mode.toUpperCase()}` : ""}</small>
@@ -557,29 +557,29 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
               {snap?.targetInstance ?? "等待实例"}
             </WorkspaceStatus>
           </WorkspaceRow>
-          <WorkspaceGrid columns={4} className="ai0-overview-metrics">
-            <div className="ai0-workspace-metric">
-              <span className="ai0-workspace-metric__label">{renderConsoleIcon("circadian", 14)}状态与节律</span>
-              <strong className="ai0-workspace-metric__value">
+          <WorkspaceGrid columns={4} className="kernelbrand-overview-metrics">
+            <div className="kernelbrand-workspace-metric">
+              <span className="kernelbrand-workspace-metric__label">{renderConsoleIcon("circadian", 14)}状态与节律</span>
+              <strong className="kernelbrand-workspace-metric__value">
                 {formatStateAndRhythm(snap) || "—"}
               </strong>
               <small>当前连续状态与日程活力</small>
             </div>
-            <div className="ai0-workspace-metric">
-              <span className="ai0-workspace-metric__label">{renderConsoleIcon("cpu", 14)}今日算力预算</span>
-              <strong className="ai0-workspace-metric__value">{remainPct === undefined ? "—" : `${remainPct}%`}</strong>
+            <div className="kernelbrand-workspace-metric">
+              <span className="kernelbrand-workspace-metric__label">{renderConsoleIcon("cpu", 14)}今日算力预算</span>
+              <strong className="kernelbrand-workspace-metric__value">{remainPct === undefined ? "—" : `${remainPct}%`}</strong>
               <small>{policy ? `配置用量 ${(policy.usedTokensToday / 1000).toFixed(1)}k / ${(policy.dailyTokenBudget / 1000).toFixed(0)}k Tokens` : "等待预算状态"}</small>
             </div>
-            <div className="ai0-workspace-metric">
-              <span className="ai0-workspace-metric__label">{renderConsoleIcon("channels", 14)}平台与路由</span>
-              <strong className="ai0-workspace-metric__value">
+            <div className="kernelbrand-workspace-metric">
+              <span className="kernelbrand-workspace-metric__label">{renderConsoleIcon("channels", 14)}平台与路由</span>
+              <strong className="kernelbrand-workspace-metric__value">
                 {snap?.infrastructure?.platforms.length ?? snap?.activeConnections ?? "—"}
               </strong>
               <small>{snap?.instanceProfiles?.routingRules.length ?? 0} 条会话路由规则</small>
             </div>
-            <div className="ai0-workspace-metric">
-              <span className="ai0-workspace-metric__label">{renderConsoleIcon("memory", 14)}任务与长期记忆</span>
-              <strong className="ai0-workspace-metric__value">{snap ? `${activeTasks.length} 项 · ${snap.memoriesCount} 条` : "—"}</strong>
+            <div className="kernelbrand-workspace-metric">
+              <span className="kernelbrand-workspace-metric__label">{renderConsoleIcon("memory", 14)}任务与长期记忆</span>
+              <strong className="kernelbrand-workspace-metric__value">{snap ? `${activeTasks.length} 项 · ${snap.memoriesCount} 条` : "—"}</strong>
               <small>墓碑保护 {snap?.redactionLedgerCount ?? 0} 条 · 日程 {(studio?.agency.scheduledPromises ?? []).length} 项</small>
             </div>
           </WorkspaceGrid>
@@ -592,7 +592,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
               <WorkspaceLink
                 href="/capabilities/sleep"
                 onClick={navClick("/capabilities/sleep")}
-                className="ai0-workspace-link-quiet"
+                className="kernelbrand-workspace-link-quiet"
               >
                 查看全部
               </WorkspaceLink>
@@ -600,11 +600,11 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
             {!studio?.evolution.consolidationJournal.length ? <small>暂无记录。</small> : null}
             {(studio?.evolution.consolidationJournal ?? []).slice(0, 2).map((entry) => (
               <WorkspaceItem key={entry.id} as="article">
-                <div className="ai0-workspace-row">
+                <div className="kernelbrand-workspace-row">
                   <strong>{entry.title}</strong>
                   <small>{entry.date}</small>
                 </div>
-                <p className="ai0-workspace-muted">{entry.content}</p>
+                <p className="kernelbrand-workspace-muted">{entry.content}</p>
               </WorkspaceItem>
             ))}
           </WorkspaceSection>
@@ -615,7 +615,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
               <WorkspaceLink
                 href="/capabilities/extensions/agents"
                 onClick={navClick("/capabilities/extensions/agents")}
-                className="ai0-workspace-link-quiet"
+                className="kernelbrand-workspace-link-quiet"
               >
                 管理任务
               </WorkspaceLink>
@@ -623,12 +623,12 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
             {!pendingGrowth.length && !activeTasks.length ? <small>暂无待办事项。</small> : null}
             {pendingGrowth.slice(0, 1).map((prop) => (
               <WorkspaceItem key={prop.id} as="article">
-                <div className="ai0-workspace-row">
+                <div className="kernelbrand-workspace-row">
                   <strong>{prop.title}</strong>
                   <WorkspaceStatus data-tone="accent">待审批</WorkspaceStatus>
                 </div>
                 <small>{prop.sourceEventSummary}</small>
-                <div className="ai0-workspace-actions">
+                <div className="kernelbrand-workspace-actions">
                   <RippleButton
                     variant="primary"
                     size="sm"
@@ -646,20 +646,20 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
 
                     data-size="sm"
                   >
-                    <span className="ai0-workspace-link-content">查看 Diff</span>
+                    <span className="kernelbrand-workspace-link-content">查看 Diff</span>
                   </WorkspaceLink>
                 </div>
               </WorkspaceItem>
             ))}
             {activeTasks.slice(0, 1).map((task) => (
               <WorkspaceItem key={task.id} as="article">
-                <div className="ai0-workspace-row">
+                <div className="kernelbrand-workspace-row">
                   <strong>{task.title}</strong>
                   <WorkspaceStatus data-tone="warn">{task.currentStep}/{task.totalSteps}</WorkspaceStatus>
                 </div>
                 <small>{task.stepLabel}</small>
                 {task.completionRequirement && <small>{taskDeliveryDescription(task.completionRequirement, task.title)}</small>}
-                <div className="ai0-workspace-actions">
+                <div className="kernelbrand-workspace-actions">
                   <RippleButton
                     variant="primary"
                     size="sm"
@@ -684,19 +684,19 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
           </WorkspaceRow>
           <WorkspaceGrid columns={4}>
             <WorkspaceChoice href="/integrations/providers" onClick={navClick("/integrations/providers")}  >
-              <span className="ai0-workspace-choice-title">{renderConsoleIcon("models", 15)}<span>服务提供商接入</span></span>
+              <span className="kernelbrand-workspace-choice-title">{renderConsoleIcon("models", 15)}<span>服务提供商接入</span></span>
               <small>统一接入 LLM、Embedding、Rerank、TTS/STT 上游算力池</small>
             </WorkspaceChoice>
             <WorkspaceChoice href="/integrations/platforms" onClick={navClick("/integrations/platforms")}  >
-              <span className="ai0-workspace-choice-title">{renderConsoleIcon("channels", 15)}<span>消息平台与交互通道</span></span>
+              <span className="kernelbrand-workspace-choice-title">{renderConsoleIcon("channels", 15)}<span>消息平台与交互通道</span></span>
               <small>管理已注册的通道与外部客户端连接</small>
             </WorkspaceChoice>
             <WorkspaceChoice href="/config/profiles" onClick={navClick("/config/profiles")}  >
-              <span className="ai0-workspace-choice-title">{renderConsoleIcon("rules", 15)}<span>配置文件与路由</span></span>
+              <span className="kernelbrand-workspace-choice-title">{renderConsoleIcon("rules", 15)}<span>配置文件与路由</span></span>
               <small>按场景配置模型、访问范围与 UMO 路由规则</small>
             </WorkspaceChoice>
             <WorkspaceChoice href="/capabilities/knowledge" onClick={navClick("/capabilities/knowledge")}  >
-              <span className="ai0-workspace-choice-title">{renderConsoleIcon("knowledge", 15)}<span>知识库与通用能力</span></span>
+              <span className="kernelbrand-workspace-choice-title">{renderConsoleIcon("knowledge", 15)}<span>知识库与通用能力</span></span>
               <small>管理 RAG 知识库、语音多模态、插件、MCP 与 SKILL.md 技能</small>
             </WorkspaceChoice>
           </WorkspaceGrid>

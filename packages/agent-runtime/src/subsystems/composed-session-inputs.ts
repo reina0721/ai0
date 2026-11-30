@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { SuspendedTurnDecisionError } from "@ai0/agent-core";
-import { sameAgentToolScope, type AgentPromptInput, type AgentToolScope } from "@ai0/protocol";
+import { SuspendedTurnDecisionError } from "@kernelbrand/agent-core";
+import { sameAgentToolScope, type AgentPromptInput, type AgentToolScope } from "@kernelbrand/protocol";
 
 interface ActiveInputs {
   readonly scope: AgentToolScope;

@@ -3,7 +3,7 @@ import {
   WorkspacePage, WorkspaceRow, WorkspaceSection, WorkspaceStatus
 } from "./workspace-layout.js";
 import { useState, type MouseEvent, type ReactElement } from "react";
-import type { CharacterCardV3 } from "@ai0/sdk/character-card";
+import type { CharacterCardV3 } from "@kernelbrand/sdk/character-card";
 
 import { useConsole } from "../context/ConsoleContext.js";
 import {
@@ -121,15 +121,15 @@ export function Domain3SoulPage(props: Domain3SoulPageProps): ReactElement {
                 viewBox="0 0 600 155"
                 role="img"
                 aria-label="24 小时作息活力曲线"
-                className="ai0-workspace-chart"
+                className="kernelbrand-workspace-chart"
               >
-                <line x1="20" y1="30" x2="580" y2="30" stroke="var(--ai0-surface-container-high)" strokeWidth="1" />
-                <line x1="20" y1="80" x2="580" y2="80" stroke="var(--ai0-surface-container-high)" strokeWidth="1" />
-                <line x1="20" y1="130" x2="580" y2="130" stroke="var(--ai0-surface-container-high)" strokeWidth="1" />
+                <line x1="20" y1="30" x2="580" y2="30" stroke="var(--kernelbrand-surface-container-high)" strokeWidth="1" />
+                <line x1="20" y1="80" x2="580" y2="80" stroke="var(--kernelbrand-surface-container-high)" strokeWidth="1" />
+                <line x1="20" y1="130" x2="580" y2="130" stroke="var(--kernelbrand-surface-container-high)" strokeWidth="1" />
                 <polyline
                   id="circadian-curve-line"
                   fill="none"
-                  stroke="var(--ai0-accent)"
+                  stroke="var(--kernelbrand-accent)"
                   strokeWidth="2.5"
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -142,8 +142,8 @@ export function Domain3SoulPage(props: Domain3SoulPageProps): ReactElement {
                       cx={(a.hour / 23) * 560 + 20}
                       cy={130 - a.energy * 100}
                       r="4.5"
-                      fill="var(--ai0-surface-main-card)"
-                      stroke="var(--ai0-accent)"
+                      fill="var(--kernelbrand-surface-main-card)"
+                      stroke="var(--kernelbrand-accent)"
                       strokeWidth="2.2"
                     />
                     <text
@@ -151,7 +151,7 @@ export function Domain3SoulPage(props: Domain3SoulPageProps): ReactElement {
                       y="148"
                       textAnchor="middle"
                       fontSize="10.5"
-                      fill="var(--ai0-on-surface-muted)"
+                      fill="var(--kernelbrand-on-surface-muted)"
                     >
                       {a.hour}h
                     </text>
@@ -398,7 +398,7 @@ function CharacterLibraryWorkspace({ snapshot }: { snapshot?: ConsoleLiveSnapsho
       <WorkspaceSection>
         <WorkspaceRow>
           <h2>角色库</h2>
-          <div className="ai0-workspace-actions">
+          <div className="kernelbrand-workspace-actions">
             <RippleButton size="sm" variant={kind === "import" ? "primary" : "secondary"} disabled={operating}
               onClick={() => select({ kind: "import" })}>导入卡片</RippleButton>
             <RippleButton size="sm" variant={kind === "blank" ? "primary" : "secondary"} disabled={operating}
@@ -422,7 +422,7 @@ function CharacterLibraryWorkspace({ snapshot }: { snapshot?: ConsoleLiveSnapsho
             {kind === "import" && stripped > 0 && <small role="status">导入清理了 {stripped} 条指令。</small>}
             <CharacterCardEditor key={kind + cardId} draft={current} onChange={draft.setValue} disabled={operating}
               readOnly={kind === "library" && !form.canWrite} />
-            <div className="ai0-workspace-actions">
+            <div className="kernelbrand-workspace-actions">
               <RippleButton variant="primary" disabled={!form.canWrite || !validDraft || !form.dirty || operating} loading={form.saving}
                 onClick={() => void form.save()}>{kind === "library" ? "保存角色卡" : "保存到角色库"}</RippleButton>
               <RippleButton variant="secondary" disabled={!form.canWrite || !validDraft || operating || !snapshot?.hasActiveInstance}

@@ -2,12 +2,12 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DeploymentReadinessReportSchema, type DeploymentStage } from "@ai0/protocol";
+import { DeploymentReadinessReportSchema, type DeploymentStage } from "@kernelbrand/protocol";
 import { expect, type TestContext } from "vitest";
 import { createDefaultDaemonRuntime, createUnifiedDaemonHttpApp } from "../index.js";
 
 export function lifecycleFixture(ctx: TestContext, options: { includeErrorBody?: boolean } = {}) {
-  const tempRoot = mkdtempSync(join(tmpdir(), "ai0-lifecycle-"));
+  const tempRoot = mkdtempSync(join(tmpdir(), "kernelbrand-lifecycle-"));
   const instancesRoot = join(tempRoot, "agents");
   const ownerMasterToken = randomUUID();
   let runtime: ReturnType<typeof createDefaultDaemonRuntime> | undefined;
@@ -33,7 +33,7 @@ export function lifecycleFixture(ctx: TestContext, options: { includeErrorBody?:
       method,
       headers: {
         "content-type": "application/json",
-        ...(channelToken ? { authorization: "Bearer " + channelToken } : { "x-ai0-owner-token": ownerMasterToken })
+        ...(channelToken ? { authorization: "Bearer " + channelToken } : { "x-kernelbrand-owner-token": ownerMasterToken })
       },
       body: body === undefined ? undefined : JSON.stringify(body)
     });

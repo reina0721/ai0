@@ -295,14 +295,14 @@ describe("JSON-RPC 2.0 protocol frames", () => {
       ProtocolRpcMessageSchema.safeParse({
         jsonrpc: "2.0",
         id: "request-1",
-        method: "ai0.handshake",
+        method: "kernelbrand.handshake",
         params: handshakeManifest
       }).success
     ).toBe(true);
     expect(
       ProtocolRpcMessageSchema.safeParse({
         jsonrpc: "2.0",
-        method: "ai0.perception",
+        method: "kernelbrand.perception",
         params: perceptionEnvelope
       }).success
     ).toBe(true);
@@ -310,7 +310,7 @@ describe("JSON-RPC 2.0 protocol frames", () => {
       ProtocolRpcMessageSchema.safeParse({
         jsonrpc: "2.0",
         id: 2,
-        method: "ai0.expression",
+        method: "kernelbrand.expression",
         params: perceptionEnvelope
       }).success
     ).toBe(false);

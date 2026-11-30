@@ -3,7 +3,7 @@ import {
   AgentScheduleInputSchema, AgentScheduleUpdateSchema, TaintLevelSchema,
   type AgentScheduleInput, type AgentScheduleOrigin, type AgentScheduleRecord, type AgentScheduleUpdate,
   type AgentScheduleView, type AgentToolScope
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import { nextScheduleTime } from "./schedule-time.js";
 
 interface DueSchedule { id: string; dueMs: number; revision: number }

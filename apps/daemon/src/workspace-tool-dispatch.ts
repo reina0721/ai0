@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { agentToolProviderFacet, type ExtensionCoreHost } from "@ai0/sdk";
-import type { AgentToolScope } from "@ai0/protocol";
+import { agentToolProviderFacet, type ExtensionCoreHost } from "@kernelbrand/sdk";
+import type { AgentToolScope } from "@kernelbrand/protocol";
 
 export function workspaceTools(host: ExtensionCoreHost) {
   return host

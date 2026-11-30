@@ -2,20 +2,32 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { createUniversalAgent } from "@ai0/agent-runtime";
-import { VirtualClock } from "@ai0/cognition-core";
-import { CoordinatorStorageMutator, readSessionDialogue, searchSessionDialogue } from "@ai0/storage";
+import { createUniversalAgent } from "@kernelbrand/agent-runtime";
+import { VirtualClock } from "@kernelbrand/cognition-core";
+import { CoordinatorStorageMutator, readSessionDialogue, searchSessionDialogue } from "@kernelbrand/storage";
 import { expect, it } from "vitest";
 import { migrateLegacySessionReplay } from "./legacy-session-replay.js";
 import { createSessionGraphStorage, createStepJournalStorage } from "./runtime-storage-ports.js";
 
 it("opens a d14b346 database, resumes legacy approvals, and indexes only proven delivered dialogue", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "ai0-old-harness-"));
+  const temporary = mkdtempSync(join(tmpdir(), "kernelbrand-old-harness-"));
   const databasePath = join(temporary, "agent.sqlite");
   // Created by running applyStorageSchema from d14b346:packages/storage/src/kernel/sqlite/schema-ddl.ts.
   // Synthetic rows match that release's checkpoint, event, trace, journal, and approval shapes.
   writeFileSync(databasePath, gunzipSync(readFileSync(new URL("./test-support/fixtures/harness-d14b346.sqlite.gz", import.meta.url))));
   const storage = new CoordinatorStorageMutator(databasePath);
+  // The committed synthetic database predates product-specific builds. Stamp its two trace fixtures
+  // with this build's metadata key while preserving their original scope and checkpoint schema.
+  storage.sqlite.exec(`
+    UPDATE turn_decision_traces
+    SET extension_metadata_json = (
+      SELECT json_group_object(CASE WHEN key GLOB '__*_target_instance'
+        THEN '__kernelbrand_target_instance' ELSE key END, value)
+      FROM json_each(turn_decision_traces.extension_metadata_json)
+    )
+    WHERE EXISTS (SELECT 1 FROM json_each(turn_decision_traces.extension_metadata_json)
+      WHERE key GLOB '__*_target_instance')
+  `);
   const identity = { archiveInstanceId: "legacy-fixture", scopeInstanceId: "legacy-fixture-path", target: "live", traceTarget: "live" } as const;
   const clock = new VirtualClock({ targetInstance: "live", wallNowMs: () => 20 });
   let runtime: ReturnType<typeof createUniversalAgent> | undefined;

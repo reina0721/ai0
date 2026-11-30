@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CharacterLibrary, parseCharacterCardV3, patchCharacterCard } from "@ai0/character-card";
+import { CharacterLibrary, parseCharacterCardV3, patchCharacterCard } from "@kernelbrand/character-card";
 
 describe("CharacterLibrary", () => {
   it("keeps stable IDs across renames and isolates collections and returned snapshots", () => {

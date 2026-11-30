@@ -4,7 +4,7 @@
   "display_name": "工作区环境工具箱",
   "description": "多态工作区环境能力包：提供路径沙箱隔离的主动读写改与受控命令执行工具（agent.tool_provider），以及可选的被动文件变更感知流（perception.source）。",
   "version": "1.0.0",
-  "author": "ai0-official",
+  "author": "kernelbrand-official",
   "carrier_kind": "native_code_plugin",
   "default_enabled": false,
   "facets": [

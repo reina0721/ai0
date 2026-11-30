@@ -5,7 +5,7 @@ import type {
   CognitionMemoryRecord,
   CognitionMemoryRevisionInput,
   CognitionMemoryRevisionOutcome
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
 function recordVisibleToAudience(recordScope: AudienceScope, queryScope: AudienceScope): boolean {
   if (queryScope === "only_owner") return true;

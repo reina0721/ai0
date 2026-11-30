@@ -1,4 +1,4 @@
-import type { AgentValueSchema } from "@ai0/protocol";
+import type { AgentValueSchema } from "@kernelbrand/protocol";
 
 export function zodValueSchema<T>(
   schema: { parse(value: unknown): T },

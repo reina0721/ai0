@@ -1,4 +1,4 @@
-import { ExtPerceptionV1Schema, type AudienceScope, type PerceptionEnvelope, type UniversalObservationFrame } from "@ai0/protocol";
+import { ExtPerceptionV1Schema, type AudienceScope, type PerceptionEnvelope, type UniversalObservationFrame } from "@kernelbrand/protocol";
 import type { PerceptionClockPort } from "./sensory.js";
 
 export interface ObservationAdmission {

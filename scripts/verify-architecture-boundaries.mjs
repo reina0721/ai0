@@ -148,8 +148,8 @@ async function verifyPackageLayout() {
   for (const name of actualDirectories) {
     const packageJsonPath = path.join(packagesDirectory, name, "package.json");
     const pkg = await readJson(packageJsonPath, rule);
-    if (pkg && pkg.name !== `@ai0/${name}`) {
-      report(rule, `${relativePath(packageJsonPath)} must declare the name @ai0/${name}.`);
+    if (pkg && pkg.name !== `@kernelbrand/${name}`) {
+      report(rule, `${relativePath(packageJsonPath)} must declare the name @kernelbrand/${name}.`);
     }
   }
   return actualDirectories;
@@ -189,8 +189,8 @@ async function verifyProtocolBoundaries() {
     for (const specifier of moduleSpecifiers(source, filePath)) {
       if (
         forbiddenNodeModules.some((name) => matchesPackage(specifier, name)) ||
-        specifier === "@ai0" ||
-        specifier.startsWith("@ai0/")
+        specifier === "@kernelbrand" ||
+        specifier.startsWith("@kernelbrand/")
       ) {
         report(rule, `${relativePath(filePath)} imports forbidden module "${specifier}".`);
       }
@@ -218,12 +218,12 @@ async function verifyPluginBoundaries(workspacePackages) {
       if (dependency.invalid) {
         report(rule, `${relativePath(packageJsonPath)} ${dependency.section} must be an object.`);
       } else if (
-        dependency.name.startsWith("@ai0/") &&
+        dependency.name.startsWith("@kernelbrand/") &&
         !PLUGIN_ALLOWED_INTERNAL_DEPENDENCIES.has(dependency.name)
       ) {
         report(
           rule,
-          `${relativePath(packageJsonPath)} ${dependency.section} contains forbidden internal dependency "${dependency.name}"; among @ai0/* packages, plugins may depend only on @ai0/protocol and @ai0/sdk.`,
+          `${relativePath(packageJsonPath)} ${dependency.section} contains forbidden internal dependency "${dependency.name}"; among @kernelbrand/* packages, plugins may depend only on @kernelbrand/protocol and @kernelbrand/sdk.`,
         );
       }
     }
@@ -233,16 +233,16 @@ async function verifyPluginBoundaries(workspacePackages) {
     include: (filePath) => SOURCE_EXTENSIONS.has(path.extname(filePath)),
   });
   const forbiddenHostDirectories = [
-    ...workspacePackages.filter(name => !PLUGIN_ALLOWED_INTERNAL_DEPENDENCIES.has("@ai0/" + name))
-      .map(name => ({ packageName: "@ai0/" + name, directory: path.resolve(repoRoot, "packages", name) })),
-    { packageName: "@ai0/console-webui", directory: path.resolve(repoRoot, "apps", "console") },
-    { packageName: "@ai0/daemon", directory: path.resolve(repoRoot, "apps", "daemon") },
+    ...workspacePackages.filter(name => !PLUGIN_ALLOWED_INTERNAL_DEPENDENCIES.has("@kernelbrand/" + name))
+      .map(name => ({ packageName: "@kernelbrand/" + name, directory: path.resolve(repoRoot, "packages", name) })),
+    { packageName: "@kernelbrand/console-webui", directory: path.resolve(repoRoot, "apps", "console") },
+    { packageName: "@kernelbrand/daemon", directory: path.resolve(repoRoot, "apps", "daemon") },
   ];
 
   for (const filePath of sourceFiles) {
     const source = await readFile(filePath, "utf8");
     for (const specifier of moduleSpecifiers(source, filePath)) {
-      if (specifier.startsWith("@ai0/") &&
+      if (specifier.startsWith("@kernelbrand/") &&
           ![...PLUGIN_ALLOWED_INTERNAL_DEPENDENCIES].some(name => matchesPackage(specifier, name))) {
         report(rule, `${relativePath(filePath)} imports forbidden package "${specifier}".`);
         continue;
@@ -276,10 +276,10 @@ async function verifyWorkspaceDependencies(workspacePackages) {
     const headless = HEADLESS_CORES.includes(name);
     const sharedLibrary = Object.hasOwn(SHARED_LIBRARY_DEPENDENCIES, name);
     const check = (specifier, file) => {
-      const self = "@ai0/" + name;
+      const self = "@kernelbrand/" + name;
       const publicSelfReference = matchesPackage(specifier, self) &&
         Object.hasOwn(manifest?.exports ?? {}, "." + specifier.slice(self.length));
-      if (specifier.startsWith("@ai0/") && !publicSelfReference && !allowed.some(dep => matchesPackage(specifier, "@ai0/" + dep))) {
+      if (specifier.startsWith("@kernelbrand/") && !publicSelfReference && !allowed.some(dep => matchesPackage(specifier, "@kernelbrand/" + dep))) {
         report(rule, relativePath(file) + ' uses forbidden internal dependency "' + specifier + '".');
       }
       if ((headless || sharedLibrary) && isForbiddenHeadlessDependency(specifier)) {
@@ -300,7 +300,7 @@ async function verifyWorkspaceDependencies(workspacePackages) {
         if (!specifier.startsWith(".")) continue;
         const target = path.resolve(path.dirname(file), specifier.replace(/[?#].*$/, "").replaceAll("\\", path.sep));
         const [other] = path.relative(packagesRoot, target).split(path.sep);
-        if (workspacePackages.includes(other) && other !== name) check("@ai0/" + other, file);
+        if (workspacePackages.includes(other) && other !== name) check("@kernelbrand/" + other, file);
       }
       if (name === "agent-core" && AGENT_DOMAIN_TERMS.test(stripComments(source))) {
         report(rule, relativePath(file) + " contains a cognition or persona domain term.");
@@ -380,7 +380,7 @@ async function verifyHostZeroPluginPollution() {
       const relPkg = relativePath(pkgPath);
       for (const dep of dependencyEntries(pkg)) {
         if (dep.invalid) continue;
-        if (dep.name.startsWith("@ai0/plugin-")) {
+        if (dep.name.startsWith("@kernelbrand/plugin-")) {
           report(
             rule,
             `${relPkg} ${dep.section} depends on plugin package "${dep.name}"; host packages/apps must never depend on specific plugins at compile time.`,
@@ -405,7 +405,7 @@ async function verifyHostZeroPluginPollution() {
       const source = await readFile(filePath, "utf8");
       const relFile = relativePath(filePath);
       for (const specifier of moduleSpecifiers(source, filePath)) {
-        if (specifier.startsWith("@ai0/plugin-")) {
+        if (specifier.startsWith("@kernelbrand/plugin-")) {
           report(
             rule,
             `${relFile} imports plugin package "${specifier}"; host code must mount plugins dynamically via manifests and SDK contracts.`,
@@ -454,7 +454,7 @@ async function verifyDomainAndAuthorBoundaries(workspacePackages) {
   const legacyShimTerms = /legacySeedDigests|D2_HOMEOSTASIS_AFFECT|legacyToolContract|legacy_unknown|migrateLegacyAffect|agentToolDefinitionFacet/;
   const ownerFacets = new Map();
   const sdkFacets = new Map();
-  const sdkExportsHost = /export\s+\*\s+from\s+["']@ai0\/extension-core["']/.test(
+  const sdkExportsHost = /export\s+\*\s+from\s+["']@kernelbrand\/extension-core["']/.test(
     await readFile(path.join(repoRoot, "packages/sdk/src/index.ts"), "utf8"));
   const productionTs = file => file.endsWith(".ts") && !file.endsWith(".test.ts");
   for (const name of workspacePackages) {
@@ -499,7 +499,7 @@ async function verifyDomainAndAuthorBoundaries(workspacePackages) {
   for (const [name, identity] of sdkFacets) {
     if (hostUiSdkFacets.has(name)) continue;
     if (ownerFacets.get(name) !== identity) {
-      report(rule, name + " is exported by @ai0/sdk without a matching 1:1 owner core FacetPoint.");
+      report(rule, name + " is exported by @kernelbrand/sdk without a matching 1:1 owner core FacetPoint.");
     }
   }
   for (const file of await walkFiles(path.join(repoRoot, "apps", "daemon", "src"), { include: productionTs })) {
@@ -537,7 +537,7 @@ async function verifyTwoTierMicrokernelStratification() {
     for (const filePath of kernelFiles) {
       const source = await readFile(filePath, "utf8");
       for (const specifier of moduleSpecifiers(source, filePath)) {
-        if (specifier === `@ai0/${name}/subsystems` || specifier.startsWith(`@ai0/${name}/subsystems/`)) {
+        if (specifier === `@kernelbrand/${name}/subsystems` || specifier.startsWith(`@kernelbrand/${name}/subsystems/`)) {
           report(rule, `${relativePath(filePath)} imports L1 subsystems package "${specifier}" from L0 kernel.`);
           continue;
         }
@@ -587,9 +587,9 @@ async function verifyBehaviorOwnership() {
         const relativeImport = specifier.startsWith(".")
           ? relativePath(path.resolve(path.dirname(file), specifier.replaceAll("\\", path.sep)))
           : "";
-        if ((matchesPackage(specifier, "@ai0/model-providers") && specifier !== "@ai0/model-providers/metadata") ||
+        if ((matchesPackage(specifier, "@kernelbrand/model-providers") && specifier !== "@kernelbrand/model-providers/metadata") ||
           relativeImport.startsWith(modelProviders)) {
-          report(rule, `${rel} must consume @ai0/model-providers through its ./metadata export.`);
+          report(rule, `${rel} must consume @kernelbrand/model-providers through its ./metadata export.`);
         }
       }
       if (production) {
@@ -760,11 +760,11 @@ async function verifyFullModalityAndFacetSymmetry() {
       continue;
     }
     if (!sdkFacets.has(facetName)) {
-      report(rule, `Required FacetPoint "${facetName}" is missing from @ai0/sdk.`);
+      report(rule, `Required FacetPoint "${facetName}" is missing from @kernelbrand/sdk.`);
       continue;
     }
     if (ownerFacets.get(facetName) !== sdkFacets.get(facetName)) {
-      report(rule, `FacetPoint "${facetName}" contract diverges between owner core and @ai0/sdk.`);
+      report(rule, `FacetPoint "${facetName}" contract diverges between owner core and @kernelbrand/sdk.`);
     }
   }
 }

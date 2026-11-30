@@ -39,7 +39,7 @@ export function FirstBootOnboardingModal(
       aria-label="First boot onboarding"
       maxWidth="xs"
       fullWidth
-      slotProps={{ paper: { className: "ai0-first-boot-onboarding" } }}
+      slotProps={{ paper: { className: "kernelbrand-first-boot-onboarding" } }}
     >
       <DialogContent sx={{ p: 2 }}>
         <header style={{ display: "flex", justifyContent: "space-between" }}>
@@ -96,10 +96,10 @@ export function TelemetryMetricStrip(props: TelemetryMetricStripProps): ReactEle
   const badgeTone = (tone: TelemetryMetric["tone"]) =>
     tone === "good" ? "success" : tone === "warn" ? "warning" : tone ?? "neutral";
   return (
-    <div className={`ai0-telemetry-metric-strip-host${props.className ? ` ${props.className}` : ""}`}>
+    <div className={`kernelbrand-telemetry-metric-strip-host${props.className ? ` ${props.className}` : ""}`}>
       <section
         aria-label="Live telemetry metrics"
-        className="ai0-telemetry-metric-strip"
+        className="kernelbrand-telemetry-metric-strip"
         style={{
           minHeight: "40px",
           display: "flex",
@@ -107,7 +107,7 @@ export function TelemetryMetricStrip(props: TelemetryMetricStripProps): ReactEle
           gap: "8px",
           padding: "0 8px",
           overflowX: "auto",
-          borderBottom: "var(--ai0-border-subtle)"
+          borderBottom: "var(--kernelbrand-border-subtle)"
         }}
       >
         <StatusBadge tone={props.connected === false ? "danger" : "live"}>

@@ -48,7 +48,7 @@ export function CompactSelect<Value extends string = string>(props: CompactSelec
   const ariaLabel = props.labelId ? undefined : (props.ariaLabel ?? props.name);
 
   return (
-    <div className={"ai0-select " + (props.className ?? "")} data-disabled={disabled} style={props.style}>
+    <div className={"kernelbrand-select " + (props.className ?? "")} data-disabled={disabled} style={props.style}>
       <Select<Value | "">
         fullWidth
         displayEmpty
@@ -62,7 +62,7 @@ export function CompactSelect<Value extends string = string>(props: CompactSelec
         SelectDisplayProps={{
           ...dataAttributes(props),
           id: props.id ?? generatedId,
-          className: "ai0-select__field " + (props.selectClassName ?? ""),
+          className: "kernelbrand-select__field " + (props.selectClassName ?? ""),
           "aria-label": ariaLabel
         }}
         MenuProps={{
@@ -70,13 +70,13 @@ export function CompactSelect<Value extends string = string>(props: CompactSelec
           marginThreshold: 12,
           transitionDuration: reduceMotion ? 0 : 160,
           slotProps: {
-            paper: { className: "ai0-select__menu" },
-            list: { className: "ai0-select__options", "aria-label": ariaLabel }
+            paper: { className: "kernelbrand-select__menu" },
+            list: { className: "kernelbrand-select__options", "aria-label": ariaLabel }
           }
         }}
         value={value}
         renderValue={() => selectedOption?.label ?? (
-          <span className="ai0-select__placeholder">{unavailableValue ? value : (props.placeholder ?? (firstEnabled ? "请选择" : "无可选项"))}</span>
+          <span className="kernelbrand-select__placeholder">{unavailableValue ? value : (props.placeholder ?? (firstEnabled ? "请选择" : "无可选项"))}</span>
         )}
         onChange={(event) => {
           const next = props.options.find((option) => option.value === event.target.value && !option.disabled);
@@ -89,8 +89,8 @@ export function CompactSelect<Value extends string = string>(props: CompactSelec
         {unavailableValue ? <MenuItem value={value} disabled>{value}</MenuItem> : null}
         {props.options.map((option) => (
           <MenuItem key={option.value} value={option.value} disabled={option.disabled} data-hint={option.hint}>
-            <span className="ai0-select__option-label">{option.label}</span>
-            {option.hint ? <span className="ai0-select__option-hint">{option.hint}</span> : null}
+            <span className="kernelbrand-select__option-label">{option.label}</span>
+            {option.hint ? <span className="kernelbrand-select__option-hint">{option.hint}</span> : null}
           </MenuItem>
         ))}
       </Select>

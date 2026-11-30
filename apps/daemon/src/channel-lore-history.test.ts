@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readConsoleStudioConfig, readInstanceArchiveConfig } from "@ai0/storage";
+import { readConsoleStudioConfig, readInstanceArchiveConfig } from "@kernelbrand/storage";
 import { expect, it } from "vitest";
 import { deriveChannelSessionId } from "./channel-turn.js";
 import { createDefaultDaemonRuntime, createUnifiedDaemonHttpApp } from "./index.js";
@@ -37,7 +37,7 @@ it("tracks delivered lore matches across restart and restricts outbound history 
   const upstreamUrl = "http://127.0.0.1:" + (upstream.address() as AddressInfo).port + "/v1";
   ctx.onTestFinished(() => new Promise<void>(resolve => upstream.close(() => resolve())));
 
-  const directory = mkdtempSync(join(tmpdir(), "ai0-lore-history-"));
+  const directory = mkdtempSync(join(tmpdir(), "kernelbrand-lore-history-"));
   const instancesRoot = join(directory, "agents");
   mkdirSync(instancesRoot);
   const ownerMasterToken = randomUUID();
@@ -51,7 +51,7 @@ it("tracks delivered lore matches across restart and restricts outbound history 
   async function post(path: string, json: Record<string, unknown>, status = 200) {
     const response = await app.request(path, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-ai0-owner-token": ownerMasterToken },
+      headers: { "content-type": "application/json", "x-kernelbrand-owner-token": ownerMasterToken },
       body: JSON.stringify(json)
     });
     const content = await response.text();

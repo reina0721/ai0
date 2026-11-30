@@ -1,15 +1,15 @@
 import { registerChannelActions } from "./channel-actions.js";
 import { Hono, type Context } from "hono";
 import { ResponseContractUnavailable } from "./channel-inference.js";
-import { ModelContextLimitError, ProviderNotConfiguredError, UpstreamInferenceError } from "@ai0/model-providers";
-import { CHANNEL_PROTOCOL_PATH } from "@ai0/gateway";
-import { HandshakeManifestSchema, type AudienceScope, type SensorModality, type VenueType } from "@ai0/protocol";
-import { readInstanceArchiveConfig } from "@ai0/storage";
-import { InstanceNotAwakenedError, type Ai0DaemonRuntime } from "./index.js";
+import { ModelContextLimitError, ProviderNotConfiguredError, UpstreamInferenceError } from "@kernelbrand/model-providers";
+import { CHANNEL_PROTOCOL_PATH } from "@kernelbrand/gateway";
+import { HandshakeManifestSchema, type AudienceScope, type SensorModality, type VenueType } from "@kernelbrand/protocol";
+import { readInstanceArchiveConfig } from "@kernelbrand/storage";
+import { InstanceNotAwakenedError, type KernelBrandDaemonRuntime } from "./index.js";
 import { registerChannelProtocolRunRoutes } from "./channel-runs.js";
 import { readJsonObject, isOwnerRequest } from "./http-helpers.js";
 
-export function registerChannelHttpRoutes(app: Hono, runtime: Ai0DaemonRuntime): void {
+export function registerChannelHttpRoutes(app: Hono, runtime: KernelBrandDaemonRuntime): void {
   const verifyOwner = (c: Context) => isOwnerRequest(runtime, c);
   registerChannelActions(app, runtime, verifyOwner);
 

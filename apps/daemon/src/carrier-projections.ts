@@ -1,5 +1,5 @@
 import Ajv2020Module from "ajv/dist/2020.js";
-import type { AgentValueSchema, Ai0ExtensionManifest } from "@ai0/protocol";
+import type { AgentValueSchema, KernelBrandExtensionManifest } from "@kernelbrand/protocol";
 import {
   defaultCarrierProjectors,
   mountCarrierProjections as mountSdkCarrierProjections,
@@ -11,7 +11,7 @@ import {
   type ExtensionActivationScope,
   type McpCarrierTransport,
   type MountCarrierProjectionsOptions
-} from "@ai0/sdk";
+} from "@kernelbrand/sdk";
 import { mcpCapabilities } from "./mcp-capabilities.js";
 
 export {
@@ -46,7 +46,7 @@ function ajvCompileSchema(schema: Readonly<Record<string, unknown>>): AgentValue
 
 export function mountCarrierProjections(
   scope: ExtensionActivationScope,
-  manifest: Ai0ExtensionManifest,
+  manifest: KernelBrandExtensionManifest,
   origin: CarrierOrigin | undefined,
   options: MountCarrierProjectionsOptions = {}
 ): string[] {

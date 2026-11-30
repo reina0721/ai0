@@ -7,8 +7,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { createDefaultDaemonRuntime, createUnifiedDaemonHttpServer, createUnifiedDaemonHttpApp } from "./index.js";
-import { CharacterCardV3Schema, type AgentModelAdapter } from "@ai0/protocol";
-import { AgentBlueprintV1Schema, projectCharacterIdentity, type CharacterCardV3 } from "@ai0/sdk/character-card";
+import { CharacterCardV3Schema, type AgentModelAdapter } from "@kernelbrand/protocol";
+import { AgentBlueprintV1Schema, projectCharacterIdentity, type CharacterCardV3 } from "@kernelbrand/sdk/character-card";
 import {
   getConsoleStudioConfigPath,
   getHostInfrastructureFilePath,
@@ -21,7 +21,7 @@ import {
   readInstanceProfileConfig,
   resolveEffectiveSourceApiKeys,
   writeInstanceProfileConfig
-} from "@ai0/storage";
+} from "@kernelbrand/storage";
 import { lifecycleFixture } from "./test-support/lifecycle.js";
 import {
   agentModelAdapterFacet,
@@ -31,7 +31,7 @@ import {
   defineExtensionPackage,
   extensionAssetCodecFacet,
   taskExecutorContract
-} from "@ai0/sdk";
+} from "@kernelbrand/sdk";
 import { installStudioTestProfile } from "./test-support/studio-profile.js";
 import { updateStudioConfig } from "./studio-config.js";
 import { bindStudioTaskAction } from "./task-executors.js";
@@ -43,7 +43,7 @@ afterEach(() => {
 });
 
 function fixture(dialogueModelPackageId?: string) {
-  const root = mkdtempSync(join(tmpdir(), "ai0-composition-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-composition-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   const instanceDir = join(root, "person.agent"),
     builtinPluginsDir = join(root, "plugins");
@@ -62,7 +62,7 @@ function fixture(dialogueModelPackageId?: string) {
       method,
       headers: {
         authorization: "Bearer " + token,
-        "x-ai0-owner-token": token === ownerMasterToken ? token : "",
+        "x-kernelbrand-owner-token": token === ownerMasterToken ? token : "",
         "content-type": "application/json"
       },
       ...(data !== undefined ? { body: JSON.stringify(data) } : {})
@@ -233,7 +233,7 @@ it("uses mounted author codecs and state guards in Studio and the live profile",
       activate(scope) {
         scope.contributeFacet(extensionAssetCodecFacet, {
           format: "author.title",
-          target: "ai0.distilled-card.v1",
+          target: "kernelbrand.distilled-card.v1",
           decode: (title) => ({
             identity_dna: { name: String(title), description: "Imported", personality: "" },
             voice_exemplars: [],
@@ -290,7 +290,7 @@ it("favors an installed codec for the default asset format and requires an expli
       },
       activate(scope) {
         scope.contributeFacet(extensionAssetCodecFacet, {
-          format: "sillytavern.card", target: "ai0.distilled-card.v1",
+          format: "sillytavern.card", target: "kernelbrand.distilled-card.v1",
           decode: () => ({
             identity_dna: { name, description: "", personality: "" },
             voice_exemplars: [], lore_entries: [], stripped_jailbreak_lines: [], stripped_pua_lines: [], clean: {}
@@ -332,7 +332,7 @@ it("uses one card identity across Studio distillation, saved-card creation and b
       mes_example: "[observatory] The signal is intermittent.",
       character_book: { entries: [{ name: "Telescope", keys: ["Telescope"], content: "The primary mirror is in calibration." }] },
       extensions: { "author.presentation": { pace: 1.1, api_key: "exclude-from-release" },
-        "ai0.studio.v1": { futureMetadata: "preserve this field", reference_books: ["obsolete release section"] } }
+        "kernelbrand.studio.v1": { futureMetadata: "preserve this field", reference_books: ["obsolete release section"] } }
     }
   });
   const identity = {
@@ -380,8 +380,8 @@ it("uses one card identity across Studio distillation, saved-card creation and b
     description: "Evaluates signal quality"
   });
   expect(JSON.stringify(payload)).not.toContain("exclude-from-release");
-  expect(payload.extensions["ai0.studio.v1"].futureMetadata).toBe("preserve this field");
-  expect(payload.extensions["ai0.studio.v1"]).not.toHaveProperty("reference_books");
+  expect(payload.extensions["kernelbrand.studio.v1"].futureMetadata).toBe("preserve this field");
+  expect(payload.extensions["kernelbrand.studio.v1"]).not.toHaveProperty("reference_books");
   const savedBlueprint = await f.request("/api/admin/v1/blueprints", "POST", { blueprint: payload });
   expect(savedBlueprint.status).toBe(201);
   const { blueprintId } = await savedBlueprint.json();
@@ -566,7 +566,7 @@ it("keeps discovery, presence, confirmed messages and identity independent acros
   expect(empty.studioConfig?.agency.activeTasks).toEqual([]);
   const root = join(f.builtinPluginsDir, "view");
   mkdirSync(root, { recursive: true });
-  const file = join(root, "ai0.extension.json");
+  const file = join(root, "kernelbrand.extension.json");
   writeFileSync(
     file,
     JSON.stringify({
@@ -771,8 +771,8 @@ it("keeps discovery, presence, confirmed messages and identity independent acros
       windowsHide: true,
       env: {
         ...process.env,
-        AI0_URL: "http://127.0.0.1:" + (server.address() as AddressInfo).port,
-        AI0_CHANNEL_TOKEN: terminal
+        KERNELBRAND_URL: "http://127.0.0.1:" + (server.address() as AddressInfo).port,
+        KERNELBRAND_CHANNEL_TOKEN: terminal
       }
     });
     let output = "",
@@ -923,7 +923,7 @@ it("onboards a Markdown card with a vault key and reports a missing consciousnes
       data: {
         name: "Cygnus",
         extensions: {
-          "ai0.blueprint.v1": {
+          "kernelbrand.blueprint.v1": {
             capability_slot_overrides: { reasoning: { mode: "Override", modelInstanceId: "mdl_unavailable" } }
           }
         }

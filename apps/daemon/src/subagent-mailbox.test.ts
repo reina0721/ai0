@@ -1,8 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentToolResult, PreparedAgentRequest } from "@ai0/protocol";
-import { agentModelAdapterFacet, defineExtensionPackage } from "@ai0/sdk";
+import type { AgentToolResult, PreparedAgentRequest } from "@kernelbrand/protocol";
+import { agentModelAdapterFacet, defineExtensionPackage } from "@kernelbrand/sdk";
 import { expect, it } from "vitest";
 import { createDefaultDaemonRuntime } from "./index.js";
 
@@ -11,7 +11,7 @@ const sessionId = "session:parent";
 const ownerMasterToken = "mailbox-fixture-owner";
 
 it("admits scoped mail once in order and cold-resumes the same child with its settled history", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "ai0-subagent-e2e-"));
+  const directory = mkdtempSync(join(tmpdir(), "kernelbrand-subagent-e2e-"));
   const runtime = createDefaultDaemonRuntime({ instanceDir: join(directory, "mailbox.agent"), ownerMasterToken });
   let releaseChild!: () => void;
   const pauseChild = new Promise<void>(resolve => { releaseChild = resolve; });
@@ -20,7 +20,7 @@ it("admits scoped mail once in order and cold-resumes the same child with its se
   let subagentId: string;
   const admin = (method: string, path: string, body?: object, authenticated = true) => runtime.adminServer.handleRequest({
     method, path: `/api/admin/v1/runtime/${path}`,
-    headers: authenticated ? { "x-ai0-owner-token": ownerMasterToken } : {}, body,
+    headers: authenticated ? { "x-kernelbrand-owner-token": ownerMasterToken } : {}, body,
     query: method === "GET" ? (body as Record<string, string>) : undefined
   });
   const turn = async (text: string, session = sessionId) => {

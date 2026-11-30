@@ -4,12 +4,12 @@ import {
   type ExpressionEnvelope,
   type PerceptionEnvelope,
   type SensorModality
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
 import {
   type BargeInResult,
   type WebChatProtocolClient
-} from "../client/webchat-protocol-client.js";
+} from "./webchat-protocol-client.js";
 
 export const WEBCHAT_STAGE_ROUTE = "/webchat";
 

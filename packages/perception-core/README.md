@@ -1,6 +1,6 @@
-# @ai0/perception-core · 结构化感知（L0 Kernel + L1 Subsystems）
+# @kernelbrand/perception-core · 结构化感知（L0 Kernel + L1 Subsystems）
 
-`@ai0/perception-core` 采用双层微内核分层：
+`@kernelbrand/perception-core` 采用双层微内核分层：
 - `./kernel`（L0 不可约内核）：`UniversalObservationFrame` 六元组元语法、感官覆盖桶（`SensoryCoverageBucketManager`）TTL 与 `"blind"` 锁、`ScopedContextRegistry` 受众隔离、`TurnLifecycleGate`（`activity|interim|commit|retract`）及冬眠扣除时间感知。[L0 入口](src/kernel/index.ts)
 - `./subsystems`（L1 治理子系统）：具身能力可供性注册表（`EmbodimentAffordanceRegistry`）、`perceptionIngressFacet`（`perception.ingress@1`）、`perceptionSourceFacet`（`perception.source@1`）、`perceptionExtractorFacet`、`perceptionFilterFacet` 与 `PerceptionFilterPipeline`。[L1 入口](src/subsystems/index.ts)
 

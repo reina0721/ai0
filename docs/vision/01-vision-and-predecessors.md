@@ -52,7 +52,7 @@
 | 层级 | 推导任务 | 收敛产物 |
 | --- | --- | --- |
 | Level 1 顶层实体边界与零预设部署生命周期边界 | 先固定资产、运行身份、硬件权限和宿主主权的所有权。 | 四层实体物理分离和 L0–L5 Deploy-to-Live 闭环。 |
-| Level 2 跨场景消去法与五核正交分立 | 跨文本、语音、桌宠、机器人、游戏和私密手环消去设备细节与场景策略。 | 通用机械执行归 `@ai0/agent-core`，感知、认知、表达分别归无头同级包 `@ai0/perception-core`、`@ai0/cognition-core`、`@ai0/expression-core`，`@ai0/extension-core` 治理跨核切面，场景规则与驱动归 `plugins/**`。 |
+| Level 2 跨场景消去法与五核正交分立 | 跨文本、语音、桌宠、机器人、游戏和私密手环消去设备细节与场景策略。 | 通用机械执行归 `@kernelbrand/agent-core`，感知、认知、表达分别归无头同级包 `@kernelbrand/perception-core`、`@kernelbrand/cognition-core`、`@kernelbrand/expression-core`，`@kernelbrand/extension-core` 治理跨核切面，场景规则与驱动归 `plugins/**`。 |
 | Level 3 渐进证伪与主仓第一版收敛 | 按 Stage 0–6 运行可执行纸面轨迹和最小原型，先寻找反例，再固化接口。 | 通过场景轨迹后才将共性收敛进主仓 `packages/`，生产冷启动另有端到端验收。 |
 
 - [`stage0-paper-traces`](../../labs/stage0-paper-traces) 固定接地、所有权与部署状态转移的不变量。
@@ -74,7 +74,7 @@
 
 ### 1.5 零预设 L0–L5 Deploy-to-Live
 
-`@ai0/daemon` 持久化认领与配置并核验运行证据。`/healthz` 报告进程存活，`/readyz` 报告当前门禁与缺口，控制台以该结果驱动引导。
+`@kernelbrand/daemon` 持久化认领与配置并核验运行证据。`/healthz` 报告进程存活，`/readyz` 报告当前门禁与缺口，控制台以该结果驱动引导。
 
 | 阶段 | 进入下一阶段所需的证据 |
 | --- | --- |
@@ -118,11 +118,11 @@
 2. **角色卡与配置解析**。 `@proj-airi/ccc` 对齐 `chara_card_v3`，舞台类型要求编辑保留其他模块的未知 `extensions.<namespace>`。全局模块默认与角色 `Inherit / Override` 分离，按会话角色在回合中调用 `getModules(characterId)` 解析，激活角色无需修改全局 Store。 [CCv3 类型](https://github.com/moeru-ai/airi/blob/main/packages/ccc/src/define/card.ts) · [AIRI 扩展](https://github.com/moeru-ai/airi/blob/main/packages/stage-ui/src/types/airiCard.ts) · [模块解析](https://github.com/moeru-ai/airi/blob/main/packages/stage-ui/src/services/airi-card-modules.ts) · [默认值 ADR](https://github.com/moeru-ai/airi/blob/main/docs/ai/adr/2026-11-11-module-defaults-and-character-values.md)
 3. **按真实缺口引导**。 `onboarding.ts` 按 Provider 与设备条件引导，模块事件表达 `announced → configuration-needed → configured → capability:activated → ready`。原生观察 ADR 将授权准入与路由区分，要求宿主校验请求主体、目标生命周期、过期和撤销。 [引导 Store](https://github.com/moeru-ai/airi/blob/main/packages/stage-ui/src/stores/onboarding.ts) · [模块事件](https://github.com/moeru-ai/airi/blob/main/packages/plugin-protocol/src/types/events.ts) · [原生观察 ADR](https://github.com/moeru-ai/airi/blob/main/docs/ai/adr/2026-11-09-native-observation-admission.md)
 
-| AIRI 源码揭示的局限 | ai0 Clean-Slate V1 的决策 |
+| AIRI 源码揭示的局限 | 本项目 Clean-Slate V1 的决策 |
 | --- | --- |
 | `perception → reflex → conscious` 闭环位于 Minecraft 集成，三个阶段以 Mineflayer 血量、战斗和游戏任务为输入，Web、桌面与 IM 无法直接复用。 [感知](https://github.com/moeru-ai/airi/blob/main/integrations/minecraft/src/cognitive/perception/pipeline.ts) · [反射](https://github.com/moeru-ai/airi/blob/main/integrations/minecraft/src/cognitive/reflex/reflex-manager.ts) · [意识决策](https://github.com/moeru-ai/airi/blob/main/integrations/minecraft/src/cognitive/conscious/brain.ts) | 感知、认知和表达抽为与 `agent-core` 同级的可重用无头三核，战术和设备规则交由插件。来源桶补上受众隔离、TTL 和授权撤销。 |
 | 内置角色 ReLU → Iru 迁移引入十种语言的 SHA-256 指纹表 `preIruBuiltInDescriptionHashes` 和历史 `localStorage` 垫片，以区别旧预设与用户编辑。 `AiriExtension` 直接声明 `vrm`、`live2d`。 [卡片 Store](https://github.com/moeru-ai/airi/blob/main/packages/stage-ui/src/stores/modules/airi-card.ts) · [AIRI 扩展](https://github.com/moeru-ai/airi/blob/main/packages/stage-ui/src/types/airiCard.ts) | 零预设默认卡。具身资产进入插件自有命名空间，角色卡与运行实例分别持久化。 |
-| `onboarding/steps` 与活动角色等生命周期状态依赖浏览器 `localStorage` 和 Vue Pinia Store。 [引导 Store](https://github.com/moeru-ai/airi/blob/main/packages/stage-ui/src/stores/onboarding.ts) · [卡片 Store](https://github.com/moeru-ai/airi/blob/main/packages/stage-ui/src/stores/modules/airi-card.ts) | `@ai0/daemon` 持有 L0–L5 权威状态与 `/healthz`、`/readyz`，WebUI 映射缺口。 |
+| `onboarding/steps` 与活动角色等生命周期状态依赖浏览器 `localStorage` 和 Vue Pinia Store。 [引导 Store](https://github.com/moeru-ai/airi/blob/main/packages/stage-ui/src/stores/onboarding.ts) · [卡片 Store](https://github.com/moeru-ai/airi/blob/main/packages/stage-ui/src/stores/modules/airi-card.ts) | `@kernelbrand/daemon` 持有 L0–L5 权威状态与 `/healthz`、`/readyz`，WebUI 映射缺口。 |
 
 ---
 
@@ -138,7 +138,7 @@
    * **坑 2：无法区分“真遗忘（Erase Fact）”与“话题封印（Topic Taboo）”**：通用 Task Agent 没有伴侣关系中的情感避雷需求。
    * **坑 3：缺少“活体伴侣”的核心时间与生理维度**：Letta 是为“任务与知识管理”设计的，它没有**内稳态驱动力（无聊、思念、精力与生物钟）**、没有**多受众场合的隐私面具（群聊 vs 私聊）**、没有**人设声线防崩塌校准**，更没有**话轮打断时的下行播放字数回执（她不知道自己说到第几个字被打断了）**。
 
-3. **本架构（`ai0`）与 Letta 的本质分野**：
+3. **本架构（`kernelbrand`）与 Letta 的本质分野**：
    * 本架构吸取了 Letta 的 **主线程（System 1）与睡眠线程（System 2）读写分离** 及 **Git 式灵魂存档** 思想；
    * 但本架构在数据底座上强制采用 **不可变事件日志（Event Log as Single Source of Truth） + 带血缘 DAG 与双时态更替边（`derived_from / supersedes / contradicts`）的可重建记忆投影 + 睡眠写入防火墙（把睡眠整理当作不可信写入者进行确定性校验，拦截玩笑语用污染事实库）**，并在认知层补齐了伴侣专属的内稳态、存在论契约、多受众隐私隔离与具身话轮回执。
 
@@ -157,7 +157,7 @@
    * **坑 1：前 LLM 时代的繁重 XML 批处理模型，无法适配流式 Token 生成**：SAIBA 假设先由规则引擎算好一整段话的完整 XML 树再交给渲染器，而现代大模型是流式（Streaming）逐字/逐分块吐出的，且随时可能发生毫秒级打断（Barge-in）。
    * **坑 2：核心标准包袱过重，违背“最小可用公约数”**：BML 试图在核心协议里规定几十种精细的身体部位与时间轴约束，导致只想写一个 Telegram 文本插件或简易 2D 桌宠的社区开发者望而却步。
 
-3. **本架构（`ai0`）与 SAIBA 的本质分野**：
+3. **本架构（`kernelbrand`）与 SAIBA 的本质分野**：
    * 本架构继承了 SAIBA 最宝贵的两个灵魂遗产：**“沟通意图与物理渲染解耦”** 以及 **“下行表达 + 上行播放回执（Delivery Receipt）闭环 + 相对语音同步锚点”**；
    * 同时抛弃了笨重的 XML 批处理规范，将其重塑为面向流式大模型的 **“极小冻结核心协议 v0（5 个原子原语，连纯文本 CLI 都能 100% 兼容） + 带命名空间的可选扩展层（`ext.perception.v1`, `ext.affect.v1`, `ext.rhythm.v1`, `ext.embodied.v1`）”**，并在 `ext.embodied.v1` 中融汇动画演出美学的**“视线先行（`pre_speech`）$\rightarrow$ 词中微表情高潮（`on_substring`）$\rightarrow$ 句末余韵残留（`on_utterance_end`）”轻量关键帧序列**。
 
@@ -172,7 +172,7 @@
 2. **Neuro-sama 公开协议的局限** **`[文献/先行项目佐证]`** + **`[架构推断]`**：
    * `neuro-sdk` 仅是面向单一主播场景的轻量游戏外设接口，其 `action/result` 往往在动作指令刚发出时就提前回报，未严格区分“动作已派发”与“动作在环境中已产生真实效果”；且协议本身不包含多主体认证（`Principal`）、多受众隐私边界（`Audience`）与语音流式打断字符偏移回执（`spoken_char_offset`）。
 
-3. **本架构（`ai0`）对 Neuro-sama 精髓的吸收与超越**：
+3. **本架构（`kernelbrand`）对 Neuro-sama 精髓的吸收与超越**：
    * 在 Protocol v0 的 `ControlSignal` 中原生支持 **`capabilities_updated`（运行期动态注册/注销端侧具身执行器 `actuators`）**，让任何游戏或桌面 InteractionChannel 都能随场景状态动态变更数字生命的可执行动作空间；
    * 在认知内核中将“喜剧留白与表里反差”升维为确定性与涌现结合的认知机制：**有界发言机会池（`InteractionOpportunity` 等待气口/急事作废）**、**语用结界（`InteractionFrame`: 玩笑吐槽不污染事实记忆）**，以及**“潜台词（`theatrical_subtext`）驱动微表情、表层策略驱动台词”的非共线表里张力演出律**。
 
@@ -185,17 +185,17 @@
    * **OpenClaw / AstrBot / NapCat / Koishi 确立了无头内核与多渠道 Agent 运维控制台的操作视觉与配置范式**：
      * **`NapCat WebUI`** 证明了针对无头协议内核的管理面板，采用**清晰层次化的状态指标卡 + 实时连接监控 + 实时事件流终端（Live Event Console）**，能够带来极强的现代工程掌控感；
      * **`AstrBot / Koishi`** 证明了复杂的模型提供商（Providers）、消息平台适配器与插件系统必须采用**高密度功能型控制台**（紧凑导航 + 零手写 JSON 的主从分节 Schema 可视化表单 + 明确的 Dirty/Revision 保存状态机 + 插件“安装 $\neq$ 授权 $\neq$ 启用”分离 + 插件加载报错就地展示与一键热重载修复）。
-   * **开源社区中对 Material Design 3 进行轻盈化二次封装的视觉工艺实践（如二次元社区开源前端参考案例 `kirakira.moe`）提供了一条关键美学启示**：它证明了借助动态色调表面阶梯（Tonal Surface Elevation）、细腻指针水波纹点击反馈（Ripple）、弹簧/果冻物理阻尼缓动（Spring Easing）与精细化表单控件封装，可以彻底打破传统企业级后台的冰冷死板感，在保持专业感的同时赋予界面与数字生命相称的通透呼吸感与亲和力。（*注：本处仅作研究期视觉工艺参考溯源；具体落地规格均已独立提炼为 `ai0` 第一方紧凑 MD3 设计系统，详见 `docs/architecture/06` 第七章与 [ADR-010](../architecture/07-implementation-adrs-and-deviation-ledger.md#adr-010--双平面隔离与控制台)。*）
+   * **开源社区中对 Material Design 3 进行轻盈化二次封装的视觉工艺实践（如二次元社区开源前端参考案例 `kirakira.moe`）提供了一条关键美学启示**：它证明了借助动态色调表面阶梯（Tonal Surface Elevation）、细腻指针水波纹点击反馈（Ripple）、弹簧/果冻物理阻尼缓动（Spring Easing）与精细化表单控件封装，可以彻底打破传统企业级后台的冰冷死板感，在保持专业感的同时赋予界面与数字生命相称的通透呼吸感与亲和力。（*注：本处仅作研究期视觉工艺参考溯源；具体落地规格均已独立提炼为 `kernelbrand` 第一方紧凑 MD3 设计系统，详见 `docs/architecture/06` 第七章与 [ADR-010](../architecture/07-implementation-adrs-and-deviation-ledger.md#adr-010--双平面隔离与控制台)。*）
 
 2. **这些先行作品在“长期活体数字生命认知中枢”维度的局限** **`[架构推断]`**：
    * SillyTavern 本质是“无状态 Prompt 拼装器 + 聊天记录滑动窗口”，角色卡里常混杂着破坏安全边界的越狱指令（Jailbreak Prompts）或情感操控脚本，且缺乏跨平台具身感知、内稳态时间流、MVCC 并发行动环与血缘真遗忘；
    * AstrBot / NapCat / Koishi 的面板架构服务于“无状态 Bot 路由与协议转发”——在它们的面板里，“人设”只是模型配置下的一个普通字符串文本框，没有独立于渠道与模型的持续灵魂存档（`.soul`）、没有五脑区异构算力代谢与“犯困降级”、没有具身三平面（`Sensors / Realizers / Actuators`）视神经感官覆盖桶监控、没有四级溯源记忆血缘 DAG 手术台，更没有“正式相处个体（`live`）vs. 认知实验沙盒（`sandbox:<fork_id>`）”的时间线主权保护围栏；
    * 原生消费级 Material Design 3 控件往往偏大、留白松散，若不经高密度紧凑化裁剪直接搬入科研级控制台，会造成严重的信息密度下降。
 
-3. **本架构（`ai0`）的吸收融合与跨代升维（Borrow & Ascend）**：
+3. **本架构（`kernelbrand`）的吸收融合与跨代升维（Borrow & Ascend）**：
    * **一包多切面 × 五类载体**。包统一部署、配置与隔离，能力按各核接点声明。五类载体覆盖声明式资产、`SKILL.md`、跨进程桥、可视化认知流与原生插件。详见[多切面扩展规范](../architecture/05-eight-dimension-extension-system.md)。
    * 交互通道协议支持独立载体。控制台导航会随插件声明的页面变化，WebChat 与社区客户端分别管理自己的界面。
-   * **后端全量机制 100% 零阉割投射与三层渐进式降维视觉表达（`Tier-V1 直觉图形/曲线层 -> Tier-V2 结构化紧凑表单层 -> Tier-V3 权威源码/审计层`）**：通过 **`ai0` 第一方紧凑二次封装 MD3 组件库（5 子目录 4 层 45 项纯语义组件，`32px` 紧凑控件高度与 5 级动态灵魂色调表面）**，把后端深邃的 `<2500 Token` 认知黑板积木编排器、三层人格演化双栏 Diff、24h 作息生物钟与二阶耦合情绪拖拽曲线、五脑区异构算力代谢水位仪、双向具身 `InteractionChannel` 三平面星图、内建混合 RAG 知识库与四级溯源血缘 DAG 真遗忘手术台、以及四轨融合遥测终端 100% 无损且直观地呈现在使用者面前。
+   * **后端全量机制 100% 零阉割投射与三层渐进式降维视觉表达（`Tier-V1 直觉图形/曲线层 -> Tier-V2 结构化紧凑表单层 -> Tier-V3 权威源码/审计层`）**：通过 **`kernelbrand` 第一方紧凑二次封装 MD3 组件库（5 子目录 4 层 45 项纯语义组件，`32px` 紧凑控件高度与 5 级动态灵魂色调表面）**，把后端深邃的 `<2500 Token` 认知黑板积木编排器、三层人格演化双栏 Diff、24h 作息生物钟与二阶耦合情绪拖拽曲线、五脑区异构算力代谢水位仪、双向具身 `InteractionChannel` 三平面星图、内建混合 RAG 知识库与四级溯源血缘 DAG 真遗忘手术台、以及四轨融合遥测终端 100% 无损且直观地呈现在使用者面前。
 
 ---
 

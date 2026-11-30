@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
-import { blueprintToCharacterCardV3, sanitizeAgentBlueprint, sanitizeCharacterCardV3 } from "@ai0/character-card";
-import { parseAgentBlueprint, parseCharacterCardV3 } from "@ai0/character-card/node";
+import { blueprintToCharacterCardV3, sanitizeAgentBlueprint, sanitizeCharacterCardV3 } from "@kernelbrand/character-card";
+import { parseAgentBlueprint, parseCharacterCardV3 } from "@kernelbrand/character-card/node";
 import type { InstanceDirectoryLayout } from "./instance-directory.js";
 
 export function readRawSourceBlueprint(layout: InstanceDirectoryLayout) {

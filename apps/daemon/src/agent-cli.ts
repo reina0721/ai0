@@ -1,20 +1,22 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { join, resolve } from "node:path";
+import { resolveProductDataDirectory } from "../../../scripts/data-directory.mjs";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { UpstreamModelClient, type LlmProviderConfig } from "@ai0/model-providers";
+import { loadProductConfig } from "../../../scripts/product-config.mjs";
+import { UpstreamModelClient, type LlmProviderConfig } from "@kernelbrand/model-providers";
 import { workspaceInstructionGrant } from "./workspace-instruction-grant.js";
-import { createUniversalAgent, type ComposedAgentRuntime } from "@ai0/agent-runtime";
+import { createUniversalAgent, type ComposedAgentRuntime } from "@kernelbrand/agent-runtime";
 import { resolveHostChatProvider } from "./runtime-provider.js";
 import { createUpstreamAgentAdapter } from "./upstream-agent-adapter.js";
 import { deliverCliTurn } from "./cli-tool-approval.js";
 import { openCliHistory, validateCliHistoryPath } from "./cli-history.js";
-import type { AgentModelAdapter } from "@ai0/protocol";
-import { discoverAndMountExtensions, ExtensionCoreHost, parseWorkspaceSkillGrants, refreshHeadlessSkills } from "@ai0/sdk";
+import type { AgentModelAdapter } from "@kernelbrand/protocol";
+import { discoverAndMountExtensions, ExtensionCoreHost, parseWorkspaceSkillGrants, refreshHeadlessSkills } from "@kernelbrand/sdk";
 import {
   getHostInfrastructureFilePath,
   readHostInfrastructureConfig
-} from "@ai0/storage";
+} from "@kernelbrand/storage";
 
 export interface StandaloneCliArgs {
   readonly workspace: string;
@@ -201,23 +203,23 @@ function resolveCliModelAdapter(args: StandaloneCliArgs): AgentModelAdapter {
   }
 
   const envApiKey =
-    process.env.AI0_API_KEY?.trim() ||
+    process.env.KERNELBRAND_API_KEY?.trim() ||
     process.env.OPENAI_API_KEY?.trim() ||
     process.env.ANTHROPIC_API_KEY?.trim();
   const envProvider: StandaloneCliArgs["provider"] =
     args.provider ??
-    (process.env.ANTHROPIC_API_KEY && !process.env.OPENAI_API_KEY && !process.env.AI0_API_KEY
+    (process.env.ANTHROPIC_API_KEY && !process.env.OPENAI_API_KEY && !process.env.KERNELBRAND_API_KEY
       ? "anthropic"
       : undefined);
 
   if (envApiKey || args.provider === "ollama") {
     const modelId =
       args.model ??
-      process.env.AI0_MODEL?.trim() ??
+      process.env.KERNELBRAND_MODEL?.trim() ??
       (envProvider === "anthropic" ? "claude-3-5-sonnet-latest" : "gpt-4o-mini");
     const cfg: LlmProviderConfig = {
       provider: envProvider ?? "openai-compatible",
-      ...(args.baseUrl ?? process.env.AI0_BASE_URL ? { baseUrl: args.baseUrl ?? process.env.AI0_BASE_URL } : {}),
+      ...(args.baseUrl ?? process.env.KERNELBRAND_BASE_URL ? { baseUrl: args.baseUrl ?? process.env.KERNELBRAND_BASE_URL } : {}),
       ...(envApiKey ? { apiKey: envApiKey } : {}),
       model: modelId
     };
@@ -226,7 +228,7 @@ function resolveCliModelAdapter(args: StandaloneCliArgs): AgentModelAdapter {
 
   // Strictly read-only lookup against host infrastructure (never creates or mutates agents/host/*).
   try {
-    const hostDir = join(resolve(process.cwd(), "agents"), "host");
+    const hostDir = join(resolveProductDataDirectory(), "agents", "host");
     if (existsSync(getHostInfrastructureFilePath(hostDir))) {
       const infra = readHostInfrastructureConfig(hostDir);
       const config = resolveHostChatProvider(infra, hostDir)?.config;
@@ -240,7 +242,7 @@ function resolveCliModelAdapter(args: StandaloneCliArgs): AgentModelAdapter {
   }
 
   throw new Error(
-    "No LLM provider configured. Set AI0_API_KEY / OPENAI_API_KEY, configure a host provider, or pass --sandbox for deterministic local verification."
+    "No LLM provider configured. Set KERNELBRAND_API_KEY / OPENAI_API_KEY, configure a host provider, or pass --sandbox for deterministic local verification."
   );
 }
 
@@ -420,7 +422,7 @@ export async function runAgentCli(
   process.on("SIGINT", onSigint);
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   rl.on("SIGINT", onSigint);
-  io.writeOut(`ai0 standalone agent ready (workspace: ${args.workspace}). Type 'exit' to quit.\n`);
+  io.writeOut(`${loadProductConfig().name} standalone agent ready (workspace: ${args.workspace}). Type 'exit' to quit.\n`);
   try {
     while (!shutdown.signal.aborted) {
       const line = (await rl.question("agent> ", { signal: shutdown.signal })).trim();

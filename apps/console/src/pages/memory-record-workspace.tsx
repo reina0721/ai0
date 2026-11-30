@@ -171,7 +171,7 @@ export function MemoryRecordWorkspace({ eventsOnly }: { eventsOnly: boolean }) {
               ))}
             </>
           )}
-          <div className="ai0-workspace-actions">
+          <div className="kernelbrand-workspace-actions">
             <RippleButton size="sm" variant="secondary" onClick={() => setConfirmation({
               id: targetId, kind: "seal",
               label: (selected.node_type === "event" ? selected.summary_text : selected.content_text).slice(0, 100) || targetId

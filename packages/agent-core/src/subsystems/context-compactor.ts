@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { sortFacetsByPriority, type ExtensionHostView } from "@ai0/extension-core";
+import { sortFacetsByPriority, type ExtensionHostView } from "@kernelbrand/extension-core";
 import type {
   AgentContextCompactionResult,
   AgentRound,
@@ -8,11 +8,11 @@ import type {
   AgentToolScope,
   ArtifactOffloadEntry,
   AudienceScope
-} from "@ai0/protocol";
-import { sameAgentToolScope } from "@ai0/protocol";
+} from "@kernelbrand/protocol";
+import { sameAgentToolScope } from "@kernelbrand/protocol";
 import { agentContextCompactorFacet } from "./facets.js";
 
-export type { ArtifactOffloadEntry } from "@ai0/protocol";
+export type { ArtifactOffloadEntry } from "@kernelbrand/protocol";
 
 export interface ArtifactOffloadStorePort {
   saveArtifact(entry: ArtifactOffloadEntry): void | boolean;

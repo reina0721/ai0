@@ -8,14 +8,14 @@ import {
   type CapabilitySlotOverrides,
   type CharacterCardV3,
   type HostInfrastructureConfig
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import {
   CharacterLibrary,
   blueprintFromCharacterCardV3,
   sanitizeAgentBlueprint,
   sanitizeCharacterCardV3
-} from "@ai0/character-card";
-import { parseAgentBlueprint, parseCharacterCardV3 } from "@ai0/character-card/node";
+} from "@kernelbrand/character-card";
+import { parseAgentBlueprint, parseCharacterCardV3 } from "@kernelbrand/character-card/node";
 import { z } from "zod";
 import {
   createDefaultConsoleStudioConfig,
@@ -39,8 +39,8 @@ export type HostOwnerClaim = z.infer<typeof HostOwnerClaimSchema>;
 export type BlueprintOrCardInput = string | Uint8Array | Record<string, unknown>;
 export type CharacterCardInput = BlueprintOrCardInput;
 
-export { parseAgentBlueprint, parseCharacterCardV3 } from "@ai0/character-card/node";
-export { sanitizeAgentBlueprint, sanitizeCharacterCardV3 } from "@ai0/character-card";
+export { parseAgentBlueprint, parseCharacterCardV3 } from "@kernelbrand/character-card/node";
+export { sanitizeAgentBlueprint, sanitizeCharacterCardV3 } from "@kernelbrand/character-card";
 
 const blueprintSuffix = ".blueprint.json";
 const cardSuffix = ".ccv3.json";

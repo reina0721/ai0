@@ -696,7 +696,7 @@ export interface AgentSkillManual {
 }
 
 // ---------------------------------------------------------------------------
-// 1:1 Shared Facet Contracts (Consumed by Core & Re-exported by @ai0/sdk)
+// 1:1 Shared Facet Contracts (Consumed by Core & Re-exported by @kernelbrand/sdk)
 // ---------------------------------------------------------------------------
 
 export const agentModelAdapterContract = {

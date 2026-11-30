@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
-import { zodValueSchema } from "@ai0/sdk";
+import { zodValueSchema } from "@kernelbrand/sdk";
 import { z } from "zod";
 import { resolveSandboxedWorkspacePath } from "./sandbox-path.js";
 import { startWorkspaceProcess } from "./workspace-process.js";
 import type { WorkspaceDockerConfig } from "./docker-terminal.js";
 import type { WorkspaceChangeSets } from "./change-set-tools.js";
-import { sameAgentToolScope, type AgentToolDefinition, type AgentToolScope } from "@ai0/protocol";
+import { sameAgentToolScope, type AgentToolDefinition, type AgentToolScope } from "@kernelbrand/protocol";
 
 const RunCommandInputSchema = z.object({
   command: z.string().min(1),

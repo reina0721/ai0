@@ -27,9 +27,9 @@ Clean-Slate V1 将 `core.safety.sb243` 设为 Tier 0 不可覆盖组件。角色
 
 | 所有者 | 权威职责 |
 | --- | --- |
-| `@ai0/cognition-core` | 执行独立危机分类与双向内容守卫，裁决身份披露、互动计时、未成年人保护及反操控策略。 |
-| `@ai0/gateway` | 在任何伴侣交互之前核验披露能力、受众和令牌。下发 Tier 0 提示并追踪实际呈现，阻断绕过守卫的输入和输出。 |
-| `@ai0/storage` | 持久化 Owner 授权与部署配置，按权限记录安全执行凭证、去标识统计及到期边界。年度统计仅纳入实际发出的转介，按事件 ID 去重。 |
+| `@kernelbrand/cognition-core` | 执行独立危机分类与双向内容守卫，裁决身份披露、互动计时、未成年人保护及反操控策略。 |
+| `@kernelbrand/gateway` | 在任何伴侣交互之前核验披露能力、受众和令牌。下发 Tier 0 提示并追踪实际呈现，阻断绕过守卫的输入和输出。 |
+| `@kernelbrand/storage` | 持久化 Owner 授权与部署配置，按权限记录安全执行凭证、去标识统计及到期边界。年度统计仅纳入实际发出的转介，按事件 ID 去重。 |
 
 [零预设 L0–L5 上线流程](01-vision-and-predecessors.md#15-零预设-l0l5-deploy-to-live)从冷启动即在设置界面标示 AI 身份。Owner 认领并初始化 Vault 时须明确确认 `deployment_mode`，未认领或未选择模式只能进入设置。L3–L4 确认扩展包、感官和 `InteractionChannel` 授权。L5 核验安全组件与通道披露能力，面向用户的 InteractionChannel 在首轮之前实际展示 AI 身份及未成年人适用性提示。配置缺失或必要能力被撤销时阻止交互，`/readyz` 记录缺口。部署模式作为安全配置，运营者义务依据实际服务方式判定。
 

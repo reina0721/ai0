@@ -1,4 +1,4 @@
-/** Shared public contracts for every AI0 runtime boundary. */
+/** Shared public contracts for every KERNELBRAND runtime boundary. */
 export * from "./channel-run.js";
 export type * from "./channel-directory.js";
 export * from "./core-v0/primitives.js";

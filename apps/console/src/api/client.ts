@@ -39,12 +39,12 @@ export async function fetchSnapshot(mode: ConsoleMode): Promise<ConsoleLiveSnaps
 async function requestJson<T>(url: string, init: RequestInit, ownerToken: string): Promise<T> {
   const headers = new Headers(init.headers);
   if (ownerToken) {
-    headers.set("x-ai0-owner-token", ownerToken);
+    headers.set("x-kernelbrand-owner-token", ownerToken);
   }
   const res = await fetch(url, { ...init, headers, cache: "no-store" });
   const data = (await res.json().catch(() => null)) as (T & { error?: string; message?: string }) | null;
   if (!res.ok) {
-    throw new Error(data?.error ?? data?.message ?? `HTTP_${res.status}`);
+    throw new Error(data?.message || data?.error || `HTTP_${res.status}`);
   }
   if (data === null) throw new Error("服务端未返回有效 JSON");
   return data;

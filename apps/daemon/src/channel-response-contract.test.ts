@@ -1,11 +1,11 @@
 import { expect, it } from "vitest";
-import { createDefaultConsoleStudioConfig } from "@ai0/storage";
-import { type AgentModelAdapter, type Ai0ExtensionManifest } from "@ai0/protocol";
-import { agentModelAdapterFacet, cognitionResponseContractFacet, ExtensionCoreHost } from "@ai0/sdk";
-import { UpstreamModelClient } from "@ai0/model-providers";
+import { createDefaultConsoleStudioConfig } from "@kernelbrand/storage";
+import { type AgentModelAdapter, type KernelBrandExtensionManifest } from "@kernelbrand/protocol";
+import { agentModelAdapterFacet, cognitionResponseContractFacet, ExtensionCoreHost } from "@kernelbrand/sdk";
+import { UpstreamModelClient } from "@kernelbrand/model-providers";
 import { channelInference, selectResponseContract, type DialogueSynthesisInput } from "./channel-inference.js";
 
-const manifest = (id: string, facets: Ai0ExtensionManifest["facets"]): Ai0ExtensionManifest => ({
+const manifest = (id: string, facets: KernelBrandExtensionManifest["facets"]): KernelBrandExtensionManifest => ({
   manifest_version: "2.0.0",
   extension_id: id,
   display_name: id,

@@ -1,5 +1,5 @@
 {
-  "name": "@ai0/plugin-workspace-tools",
+  "name": "@kernelbrand/plugin-workspace-tools",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -10,8 +10,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@ai0/protocol": "workspace:*",
-    "@ai0/sdk": "workspace:*",
+    "@kernelbrand/protocol": "workspace:*",
+    "@kernelbrand/sdk": "workspace:*",
     "@lydell/node-pty": "1.2.0-beta.18",
     "diff": "9.0.0",
     "ignore": "7.0.17",

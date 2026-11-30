@@ -1,6 +1,6 @@
-import { getSupportedReasoningEfforts } from "@ai0/model-providers/metadata";
+import { getSupportedReasoningEfforts } from "@kernelbrand/model-providers/metadata";
 import { modelCatalogNeedsRefresh } from "./provider-catalog-policy.js";
-import type { ModelInstance, ProviderCapabilityKind, ProviderSource, ReasoningEffort } from "@ai0/protocol";
+import type { ModelInstance, ProviderCapabilityKind, ProviderSource, ReasoningEffort } from "@kernelbrand/protocol";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
@@ -136,7 +136,7 @@ export function ProviderModelDialog({ editingModel, editingSource, modelCatalogR
     <Dialog open onClose={() => !savingModel && onClose()} fullWidth maxWidth="sm">
       <DialogTitle>模型参数设置 · {editingModel.modelId}</DialogTitle>
       <DialogContent>
-        <div className="ai0-workspace-stack" style={{ paddingTop: 6 }}>
+        <div className="kernelbrand-workspace-stack" style={{ paddingTop: 6 }}>
           <WorkspaceGrid columns={2}>
             <WorkspaceField>
               <label>显示别名</label>
@@ -251,7 +251,7 @@ export function ProviderModelDialog({ editingModel, editingSource, modelCatalogR
               </RippleButton>
             </WorkspaceRow>
           ) : null}
-          <div className="ai0-workspace-actions">
+          <div className="kernelbrand-workspace-actions">
             <JellySwitch label="视觉 Vision" checked={editModelVision} onChange={setEditModelVision} />
             <JellySwitch label="工具调用 Tools" checked={editModelTools} onChange={setEditModelTools} />
             <JellySwitch label="支持推理" checked={editModelReasoning} onChange={setEditModelReasoning} />

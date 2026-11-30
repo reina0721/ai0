@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { AudienceScopeSchema, PrincipalTrustSchema, TaintLevelSchema, type AgentReplayTurn, type AgentToolScope } from "@ai0/protocol";
-import type { CoordinatorStorageMutator } from "@ai0/storage";
+import { AudienceScopeSchema, PrincipalTrustSchema, TaintLevelSchema, type AgentReplayTurn, type AgentToolScope } from "@kernelbrand/protocol";
+import type { CoordinatorStorageMutator } from "@kernelbrand/storage";
 
 interface LegacyReplayIdentity {
   archiveInstanceId: string;
@@ -29,7 +29,7 @@ function backfillLegacySessionReplay(storage: CoordinatorStorageMutator, identit
     WHERE e.source_channel_id=? AND e.audience_scope=? AND e.summary_text=? AND e.virtual_ts_ms<=?
       AND e.event_category='perception_committed' AND e.event_id GLOB 'evt_channel_*'
       AND e.redacted_at_ts_ms IS NULL AND coalesce(json_extract(e.payload_json,'$.channel_process_redacted'),0)=0
-      AND json_extract(t.extension_metadata_json,'$.__ai0_target_instance')=?
+      AND json_extract(t.extension_metadata_json,'$.__kernelbrand_target_instance')=?
       AND json_valid(t.step7_emitted_intent_json) AND json_valid(t.step8_delivery_receipt_json)
       AND NOT EXISTS (SELECT 1 FROM session_checkpoints known WHERE
         json_extract(known.metadata_json,'$.replay.sourceEventId')=e.event_id)`);

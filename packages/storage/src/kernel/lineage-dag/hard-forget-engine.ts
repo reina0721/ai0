@@ -866,7 +866,7 @@ function mutateFromPlan(
     let working = checkpoint.working_memory_json;
     let attributes = checkpoint.state_attributions_json;
     const saved = JSON.parse(working);
-    if (saved?.format === "ai0.coordinator.v1" || saved?.format === "ai0.coordinator.v2") {
+    if (saved?.format === "kernelbrand.coordinator.v1" || saved?.format === "kernelbrand.coordinator.v2") {
       const snapshot = saved.snapshot;
       const sensitive = (value: unknown) => checkpointSensitiveValues.some(part => part && JSON.stringify(value).includes(part));
       snapshot.D1_WORKING_TURN.recent_turns = snapshot.D1_WORKING_TURN.recent_turns.filter((turn: unknown) => !sensitive(turn));

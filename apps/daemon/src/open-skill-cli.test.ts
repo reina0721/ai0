@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { AgentModelAdapter } from "@ai0/protocol";
+import type { AgentModelAdapter } from "@kernelbrand/protocol";
 import { expect, it } from "vitest";
 import { createStandaloneCliAgent, parseAgentCliArgs, runAgentCli } from "./agent-cli.js";
 
@@ -18,7 +18,7 @@ const signatures = [
 ] as const;
 
 it("activates all seven bundled manuals through the standalone CLI's real slash path", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-cli-bundled-skills-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-cli-bundled-skills-"));
   let expected = "";
   const agent = await createStandaloneCliAgent(parseAgentCliArgs(["--workspace", root]), {
     adapter: {
@@ -38,7 +38,7 @@ it("activates all seven bundled manuals through the standalone CLI's real slash 
 });
 
 it("enforces independent model and user invocation rules and narrows tools on activation", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-cli-skill-invocation-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-cli-skill-invocation-"));
   const projectSkill = (name: string, flags: string) => {
     const folder = join(root, ".agents", "skills", name);
     mkdirSync(folder, { recursive: true });
@@ -84,7 +84,7 @@ it("enforces independent model and user invocation rules and narrows tools on ac
 });
 
 it("runs the architecture-review slash command and @file mention through read-only Git, resource, deliverable and metered CLI receipts", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-cli-architecture-skill-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-cli-architecture-skill-"));
   const path = "packages/agent-core/src/kernel/turn-runtime.ts";
   const report = "review.md";
   const review = "# Fixture architecture report\n";
@@ -145,7 +145,7 @@ it("runs the architecture-review slash command and @file mention through read-on
 });
 
 it("rejects resuming a pending Owner question when its activated skill digest changes", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-cli-skill-resume-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-cli-skill-resume-"));
   const skill = join(root, ".agents", "skills", "decision", "SKILL.md");
   mkdirSync(dirname(skill), { recursive: true });
   const source = "---\nname: decision\ndescription: Review a fixture decision.\n---\nRequest one explicit decision.\n";

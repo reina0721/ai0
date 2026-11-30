@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test";
 
-const baseURL = `http://127.0.0.1:${process.env.AI0_TEST_CONSOLE_PORT ?? "4183"}`;
+const baseURL = `http://127.0.0.1:${process.env.KERNELBRAND_TEST_CONSOLE_PORT ?? "4183"}`;
 
 export default defineConfig({
   testDir: "./tests",

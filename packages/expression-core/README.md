@@ -1,6 +1,6 @@
-# @ai0/expression-core · 可验证表达与回执（L0 Kernel + L1 Subsystems）
+# @kernelbrand/expression-core · 可验证表达与回执（L0 Kernel + L1 Subsystems）
 
-`@ai0/expression-core` 采用双层微内核分层：
+`@kernelbrand/expression-core` 采用双层微内核分层：
 - `./kernel`（L0 不可约内核）：四态物理着陆状态机（`generated_unpresented → physically_presented → actuation_verified → interlocutor_grounded`）、双边界打断（`silenced` + `done`）与 UTF-16/码点安全的 `unsaid_remainder` 切分，以及 `InteractionOpportunityPool` 生命周期。[L0 入口](src/kernel/index.ts)
 - `./subsystems`（L1 治理子系统）：`expressionRealizerFacet`、`expressionIntentDecoratorFacet`、`expressionMediaTranscoderFacet`、`RealizerVocabularyNegotiator` 与 `GroundingReceiptTracker`。[L1 入口](src/subsystems/index.ts)
 

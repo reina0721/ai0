@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { PendingApprovalSummary } from "@ai0/protocol";
+import type { PendingApprovalSummary } from "@kernelbrand/protocol";
 
 test("shows paged tool approvals while the saved model is offline and submits decisions", async ({ page, request }) => {
   const bootstrap = await (await request.get("/api/studio/bootstrap?mode=live")).json();

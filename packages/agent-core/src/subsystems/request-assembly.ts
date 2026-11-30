@@ -1,4 +1,4 @@
-import { ExtensionCoreHost, sortFacetsByPriority, type ExtensionHostView, type FacetRegistration } from "@ai0/extension-core";
+import { ExtensionCoreHost, sortFacetsByPriority, type ExtensionHostView, type FacetRegistration } from "@kernelbrand/extension-core";
 import { randomUUID } from "node:crypto";
 import {
   AgentPromptInputSchema,
@@ -30,7 +30,7 @@ import {
   type PreparedAgentRequest,
   type SuspendedTurnCheckpoint,
   type TaintLevel
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import { effectiveRunTokenBudget, RunTokenLedger } from "../kernel/token-usage.js";
 import { abortable } from "../kernel/abortable.js";
 import {
@@ -94,7 +94,7 @@ const HOST_TASK_TOOL_PACKAGE_ID = "host.task";
 
 /** These grants belong to the host. An extension cannot promote its own fragments to instructions. */
 export interface AgentBindings {
-  usageLedger?: import("@ai0/protocol").AgentUsageLedger;
+  usageLedger?: import("@kernelbrand/protocol").AgentUsageLedger;
   host: ExtensionHostView;
   /** Invocation-local tools whose names are reserved against mounted providers for this run. */
   hostTools?: readonly AgentHostTool[];
@@ -1052,7 +1052,7 @@ function createStepCompiler(
         const host = new ExtensionCoreHost();
         host.mountPackage({
           manifest: {
-            manifest_version: "2.0.0", extension_id: "builtin.execution-hygiene", version: "1.0.0", author: "ai0",
+            manifest_version: "2.0.0", extension_id: "builtin.execution-hygiene", version: "1.0.0", author: "kernelbrand",
             display_name: "Execution Hygiene", carrier_kind: "native_code_plugin", facets: [agentExecutionGuardFacet.id],
             permissions: { read_blackboard_domains: [], propose_mutation_domains: [], max_audience_scope: "public_all", network_access: false }
           },

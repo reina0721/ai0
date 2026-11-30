@@ -1,4 +1,4 @@
-import type { CharacterCardV3 } from "@ai0/sdk/character-card";
+import type { CharacterCardV3 } from "@kernelbrand/sdk/character-card";
 import type {
   AgentSkillRecord,
   DeploymentReadinessReport,
@@ -12,7 +12,7 @@ import type {
   RuntimeConsoleUiSlot,
   StateObservation,
   VerifiableTurnTrace
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
 export interface LiveBlackboardSlotSnapshot {
   id: string;

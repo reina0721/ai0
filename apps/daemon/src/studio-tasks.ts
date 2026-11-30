@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import type { AgentRound } from "@ai0/protocol";
-import { ServiceBindingError } from "@ai0/sdk";
+import type { AgentRound } from "@kernelbrand/protocol";
+import { ServiceBindingError } from "@kernelbrand/sdk";
 import { bindStudioTaskAction } from "./task-executors.js";
 import {
   isKnowledgeExecutor,
@@ -20,8 +20,8 @@ import {
   type StoredEventLogEntry,
   type SubAgentEntry,
   type InstanceConsoleStudioConfig
-} from "@ai0/storage";
-import type { Ai0DaemonRuntime } from "./index.js";
+} from "@kernelbrand/storage";
+import type { KernelBrandDaemonRuntime } from "./index.js";
 import { updateStudioConfig } from "./studio-config.js";
 
 const activeDispatches = new WeakMap<AbortSignal, Set<string>>();
@@ -76,7 +76,7 @@ function matchesStudioClaim(task: CoWorkTaskEntry, claim: StoredEventLogEntry, e
   return knowledgeReceiptMatchesQuery(receipt, approved.title);
 }
 
-export function readStudioSearchReceipt(runtime: Ai0DaemonRuntime, task: CoWorkTaskEntry) {
+export function readStudioSearchReceipt(runtime: KernelBrandDaemonRuntime, task: CoWorkTaskEntry) {
   if (task.status !== "completed" || task.completionRequirement !== "knowledge_search" ||
       task.evidenceId !== "evt_task_" + task.id) return;
   const claim = runtime.storage.getEventById("evt_task_claim_" + task.id);
@@ -85,7 +85,7 @@ export function readStudioSearchReceipt(runtime: Ai0DaemonRuntime, task: CoWorkT
   return projectKnowledgeTaskReceipt(eventPayload(evidence));
 }
 
-function projectStudioTask(runtime: Ai0DaemonRuntime, task: CoWorkTaskEntry): boolean {
+function projectStudioTask(runtime: KernelBrandDaemonRuntime, task: CoWorkTaskEntry): boolean {
   const claimId = "evt_task_claim_" + task.id;
   const claim = runtime.storage.getEventById(claimId);
   if (!claim || activeDispatches.get(runtime.archiveSignal)?.has(task.id)) return false;
@@ -112,7 +112,7 @@ function projectStudioTask(runtime: Ai0DaemonRuntime, task: CoWorkTaskEntry): bo
   return true;
 }
 
-export function reconcileStudioTasks(runtime: Ai0DaemonRuntime) {
+export function reconcileStudioTasks(runtime: KernelBrandDaemonRuntime) {
   const config = readConsoleStudioConfig(runtime.instanceDir);
   let changed = false;
   for (const task of config.agency.activeTasks) {
@@ -123,7 +123,7 @@ export function reconcileStudioTasks(runtime: Ai0DaemonRuntime) {
 }
 
 export async function dispatchOrAdvanceCoWorkTask(
-  runtime: Ai0DaemonRuntime,
+  runtime: KernelBrandDaemonRuntime,
   input: {
     action: "create" | "approve" | "complete" | "execute" | "pause";
     taskId?: string;
@@ -194,7 +194,7 @@ export async function dispatchOrAdvanceCoWorkTask(
 }
 
 async function executeStudioTask(
-  runtime: Ai0DaemonRuntime,
+  runtime: KernelBrandDaemonRuntime,
   studio: InstanceConsoleStudioConfig,
   target: CoWorkTaskEntry,
   agent: SubAgentEntry | undefined

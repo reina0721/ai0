@@ -1,9 +1,9 @@
-import { resolveTurnActiveTaint, type AgentRunResult } from "@ai0/agent-core";
-import type { AuthoritativeStateCoordinator, SessionGraphEngine } from "@ai0/cognition-core";
-import type { ExpressionCore, RealizerVocabularyNegotiator, StreamingExpressionSessionResult } from "@ai0/expression-core";
-import type { ExtensionHostView } from "@ai0/extension-core";
-import type { PerceptionCore } from "@ai0/perception-core";
-import { sameAgentToolScope, TaintLevelSchema, type AgentToolScope, type TaintLevel } from "@ai0/protocol";
+import { resolveTurnActiveTaint, type AgentRunResult } from "@kernelbrand/agent-core";
+import type { AuthoritativeStateCoordinator, SessionGraphEngine } from "@kernelbrand/cognition-core";
+import type { ExpressionCore, RealizerVocabularyNegotiator, StreamingExpressionSessionResult } from "@kernelbrand/expression-core";
+import type { ExtensionHostView } from "@kernelbrand/extension-core";
+import type { PerceptionCore } from "@kernelbrand/perception-core";
+import { sameAgentToolScope, TaintLevelSchema, type AgentToolScope, type TaintLevel } from "@kernelbrand/protocol";
 import type { AdmittedAgentObservation, AgentDeliveryOutcome } from "./composed-agent.js";
 import { DEFAULT_SESSION_ID } from "./composed-turn.js";
 

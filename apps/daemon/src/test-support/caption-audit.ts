@@ -2,8 +2,8 @@ import { z } from "zod";
 import {
   agentToolProviderFacet, cognitionContextContributorFacet, defineExtensionPackage, defineServiceContract,
   expressionRealizerFacet, perceptionFilterFacet, type SdkDebounceInputEvent
-} from "@ai0/sdk";
-import type { InteractionChannel } from "@ai0/protocol";
+} from "@kernelbrand/sdk";
+import type { InteractionChannel } from "@kernelbrand/protocol";
 
 const cue = z.object({ id: z.string().min(1), startMs: z.number().int().nonnegative(), endMs: z.number().int().positive() })
   .refine(item => item.endMs > item.startMs, "Cue must have positive duration");

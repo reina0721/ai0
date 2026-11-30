@@ -2,12 +2,12 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import type { AgentModelAdapter } from "@ai0/protocol";
+import type { AgentModelAdapter } from "@kernelbrand/protocol";
 import { createStandaloneCliAgent, parseAgentCliArgs } from "./agent-cli.js";
 import { deliverCliTurn } from "./cli-tool-approval.js";
 
 it("shows the CLI workspace diff and waits for an operator before applying the change set", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-cli-approval-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-cli-approval-"));
   const adapter: AgentModelAdapter = {
     capabilities: { tools: true, structuredOutput: false },
     async *model({ rounds, tools }) {
@@ -66,7 +66,7 @@ it("shows the CLI workspace diff and waits for an operator before applying the c
 });
 
 it("renders plan details and resumes a CLI question with the chosen option ID", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-cli-question-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-cli-question-"));
   const adapter: AgentModelAdapter = {
     capabilities: { tools: true, structuredOutput: false },
     async *model({ step, messages }) {

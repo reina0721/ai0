@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { VirtualClock, type IVirtualClock } from "@ai0/cognition-core";
+import { VirtualClock, type IVirtualClock } from "@kernelbrand/cognition-core";
 
 export const ADMIN_API_PREFIX = "/api/admin/v1";
 
@@ -76,6 +76,7 @@ const ROUTES = [
   { methods: ["GET", "PATCH"], pattern: /^\/api\/admin\/v1\/capabilities\/knowledge$/, operation: "capabilities.knowledge" },
   { methods: ["GET", "PATCH"], pattern: /^\/api\/admin\/v1\/capabilities\/multimodal$/, operation: "capabilities.multimodal" },
   { methods: ["GET", "PATCH"], pattern: /^\/api\/admin\/v1\/system\/settings$/, operation: "system.settings" },
+  { methods: ["GET", "PATCH"], pattern: /^\/api\/admin\/v1\/system\/data-directory$/, operation: "system.dataDirectory" },
   { methods: ["GET"], pattern: /^\/api\/admin\/v1\/readiness$/, operation: "system.readiness" },
   { methods: ["POST"], pattern: /^\/api\/admin\/v1\/host\/claim$/, operation: "host.claim" },
   { methods: ["GET", "POST"], pattern: /^\/api\/admin\/v1\/blueprints$/, operation: "blueprints.collection" },
@@ -130,6 +131,7 @@ export interface AdminTelemetryFrame {
 }
 export interface PrivilegedAdminServerOptions {
   ownerToken: string;
+  consoleSessionToken?: string;
   clock?: IVirtualClock;
   handlers?: Partial<Record<AdminOperation, AdminRouteHandler>>;
   fallbackHandler?: AdminRouteHandler;
@@ -160,6 +162,7 @@ function isCoreOrganAblation(body: unknown, path: string): boolean {
 
 export class PrivilegedAdminServer {
   private readonly ownerToken: string;
+  private readonly consoleSessionToken?: string;
   private readonly clock: IVirtualClock;
   private readonly handlers: Partial<Record<AdminOperation, AdminRouteHandler>>;
   private readonly pluginRoutes = new Map<
@@ -188,6 +191,7 @@ export class PrivilegedAdminServer {
       this.maxBodyBytes = 1_048_576;
     } else {
       this.ownerToken = options.ownerToken;
+      this.consoleSessionToken = options.consoleSessionToken;
       this.clock = options.clock ?? new VirtualClock({ targetInstance: "live" });
       this.handlers = { ...options.handlers };
       this.fallbackHandler = options.fallbackHandler;
@@ -345,8 +349,9 @@ export class PrivilegedAdminServer {
     for (const [key, value] of Object.entries(headers)) normalized[key.toLowerCase()] = value;
     const authorization = normalized.authorization;
     const bearer = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
-    const supplied = bearer ?? normalized["x-ai0-owner-token"];
-    return supplied !== undefined && secureEqual(supplied, this.ownerToken);
+    const supplied = bearer ?? normalized["x-kernelbrand-owner-token"];
+    return supplied !== undefined && (secureEqual(supplied, this.ownerToken) ||
+      (this.consoleSessionToken !== undefined && secureEqual(supplied, this.consoleSessionToken)));
   }
 
   private targetInstance(request: AdminRequest): "live" | `sandbox:${string}` | undefined {

@@ -1,4 +1,4 @@
-import { AgentUserQuestionsSchema, type AgentToolDefinition } from "@ai0/protocol";
+import { AgentUserQuestionsSchema, type AgentToolDefinition } from "@kernelbrand/protocol";
 
 export const askUserTool: AgentToolDefinition = {
   name: "agent.ask_user",

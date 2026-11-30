@@ -1,5 +1,5 @@
-import { cognitionResponseContractPoint } from "@ai0/protocol";
-import { defineFacetPoint } from "@ai0/extension-core";
+import { cognitionResponseContractPoint } from "@kernelbrand/protocol";
+import { defineFacetPoint } from "@kernelbrand/extension-core";
 import {
   cognitionCapabilityPolicyContract,
   cognitionConsolidationStrategyContract,
@@ -8,7 +8,7 @@ import {
   cognitionStateDomainContract,
   perceptionExtractorContract,
   perceptionTransducerContract
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 export const perceptionExtractorFacet = defineFacetPoint(perceptionExtractorContract);
 export const perceptionTransducerFacet = defineFacetPoint(perceptionTransducerContract);
 export const cognitionProposalPolicyFacet = defineFacetPoint(cognitionProposalPolicyContract);
@@ -31,7 +31,7 @@ import {
   type PluginConfigField,
   type RuntimeConsolePage,
   type UniversalObservationFrame
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
 export interface SdkDebounceInputEvent {
   frame?: UniversalObservationFrame;
@@ -62,7 +62,7 @@ export interface SdkExpressionRealizer {
 
 export interface SdkExpressionMediaTranscoder {
   priority?: number;
-  cursor?: import("@ai0/protocol").MediaCursorResolver;
+  cursor?: import("@kernelbrand/protocol").MediaCursorResolver;
   getSupportedVocabulary?(): {
     voice_emotion_tags?: string[];
     visual_semantic_cues?: string[];

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { BackgroundSubagentRecord, SubagentMailboxResponse } from "@ai0/protocol";
+import type { BackgroundSubagentRecord, SubagentMailboxResponse } from "@kernelbrand/protocol";
 import { useConsole } from "../context/ConsoleContext.js";
 import { CompactInput, RippleButton } from "../design-system/primitives/index.js";
 import { WorkspaceRow, WorkspaceSection } from "./workspace-layout.js";

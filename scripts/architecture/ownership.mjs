@@ -8,7 +8,7 @@ const modelProvidersSymbols = new Set([
   "getEffectiveModelContextWindow", "planContextWindow", "inferModelCapabilities",
   "ProviderNotConfiguredError", "UpstreamInferenceError"
 ]);
-const ai0ModelSymbols = new Set([
+const productModelSymbols = new Set([
   "AgentContentPart", "AgentMessageContent", "AgentRequestMessage", "AgentToolAdvertisement",
   "AgentToolCall", "AgentModelAdapter", "AgentModelEvent", "AgentEmbeddingAdapter",
   "AgentTranscriptionAdapter", "AgentSpeechAdapter", "AgentImageGenerationAdapter",
@@ -33,8 +33,8 @@ export function findOwnershipViolations(file, source) {
     if (agentCore && ts.isIdentifier(node) && modelProvidersSymbols.has(node.text)) {
       messages.add("returns model transport API ownership to agent-core");
     }
-    if (modelProviders && ts.isIdentifier(node) && ai0ModelSymbols.has(node.text)) {
-      messages.add("includes an ai0 Agent transport type or adapter in model-providers");
+    if (modelProviders && ts.isIdentifier(node) && productModelSymbols.has(node.text)) {
+      messages.add("includes an kernelbrand Agent transport type or adapter in model-providers");
     }
     if (hostConfig && node.name?.text === "providers" &&
         (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node) || ts.isPropertySignature(node) || ts.isPropertyAccessExpression(node))) {

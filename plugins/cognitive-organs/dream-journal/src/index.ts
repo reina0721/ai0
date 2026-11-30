@@ -1,8 +1,8 @@
-import { Ai0ExtensionManifestSchema } from "@ai0/protocol";
-import manifestJson from "../ai0.extension.json" with { type: "json" };
-const manifest = Ai0ExtensionManifestSchema.parse(manifestJson);
+import { KernelBrandExtensionManifestSchema } from "@kernelbrand/protocol";
+import manifestJson from "../kernelbrand.extension.json" with { type: "json" };
+const manifest = KernelBrandExtensionManifestSchema.parse(manifestJson);
 
-import { cognitionContextContributorFacet, cognitionSleepOrganFacet, consoleSurfaceFacet, consoleUiSlotFacet, defineExtensionPackage } from "@ai0/sdk";
+import { cognitionContextContributorFacet, cognitionSleepOrganFacet, consoleSurfaceFacet, consoleUiSlotFacet, defineExtensionPackage } from "@kernelbrand/sdk";
 
 type JsonMap = Record<string, unknown>;
 

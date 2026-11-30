@@ -3,8 +3,8 @@ import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ZodError } from "zod";
 import { ResponseContractUnavailable } from "./channel-inference.js";
-import { AudienceScopeSchema, ExtensionPermissionsSchema } from "@ai0/protocol";
-import { enforceAudienceScope } from "@ai0/gateway";
+import { AudienceScopeSchema, ExtensionPermissionsSchema } from "@kernelbrand/protocol";
+import { enforceAudienceScope } from "@kernelbrand/gateway";
 import {
   CoWorkTaskEntrySchema,
   InstanceConsoleStudioConfigSchema,
@@ -16,8 +16,8 @@ import {
   readInstanceArchiveConfig,
   writeExtensionRuntimeConfig,
   type CoWorkTaskEntry
-} from "@ai0/storage";
-import { type Ai0DaemonRuntime } from "./index.js";
+} from "@kernelbrand/storage";
+import { type KernelBrandDaemonRuntime } from "./index.js";
 import { completeOnboarding, lifecycleErrorResponse, LifecycleRequestError } from "./instance-lifecycle.js";
 import {
   createNewAgentInstance,
@@ -34,7 +34,7 @@ import { prepareStudioConfigPatch, updateStudioConfig } from "./studio-config.js
 import { parseMode, readJsonObject, isOwnerRequest } from "./http-helpers.js";
 import { channelDirectory, isBuiltinChannelRecord, isExternalClient } from "./channel-directory.js";
 
-function acceptStudioTaskEdits(runtime: Ai0DaemonRuntime, proposed: unknown): CoWorkTaskEntry[] | undefined {
+function acceptStudioTaskEdits(runtime: KernelBrandDaemonRuntime, proposed: unknown): CoWorkTaskEntry[] | undefined {
   const parsed = CoWorkTaskEntrySchema.array().safeParse(proposed);
   const saved = readConsoleStudioConfig(runtime.instanceDir).agency.activeTasks;
   if (!parsed.success || parsed.data.length !== saved.length) return;
@@ -67,13 +67,13 @@ function acceptStudioTaskEdits(runtime: Ai0DaemonRuntime, proposed: unknown): Co
   return tasks;
 }
 
-export function registerStudioHttpRoutes(app: Hono, runtime: Ai0DaemonRuntime): void {
+export function registerStudioHttpRoutes(app: Hono, runtime: KernelBrandDaemonRuntime): void {
   app.get("/api/studio/bootstrap", async (c) => {
     const mode = parseMode(c.req.query("mode"));
     const snapshot = await runtime.buildConsoleLiveSnapshot(mode);
     return c.json({
       ok: true,
-      ownerToken: runtime.ownerMasterToken,
+      ownerToken: runtime.consoleSessionToken,
       snapshot
     });
   });
@@ -281,7 +281,7 @@ export function registerStudioHttpRoutes(app: Hono, runtime: Ai0DaemonRuntime): 
     if (!runtime.hasActiveInstance) return c.json({ error: "NO_ACTIVE_INSTANCE" }, 409);
     const body = await readJsonObject(c);
     const result = createPrivacyScrubbedReleasePackage(runtime, {
-      packageType: body.packageType === "ai0pack" ? "ai0pack" : "blueprint-template",
+      packageType: body.packageType === "kernelbrandpack" ? "kernelbrandpack" : "blueprint-template",
       includePromptBricks: body.includePromptBricks !== false,
       includeReferenceBooks: body.includeReferenceBooks !== false,
       includeSkillsAndFlows: body.includeSkillsAndFlows !== false
@@ -328,7 +328,7 @@ export function registerStudioHttpRoutes(app: Hono, runtime: Ai0DaemonRuntime): 
       const result = await runtime.adminServer.handleRequest({
         method: "POST",
         path: "/api/admin/v1/" + adminRoute,
-        headers: { "x-ai0-owner-token": c.req.header("x-ai0-owner-token") },
+        headers: { "x-kernelbrand-owner-token": c.req.header("x-kernelbrand-owner-token") },
         body: await readJsonObject(c)
       });
       return c.json(result.body, result.status as ContentfulStatusCode);

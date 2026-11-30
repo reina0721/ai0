@@ -6,7 +6,7 @@ import {
   ExtEmbodiedV1Schema,
   type ChannelDirectory,
   type ExpressionEnvelope
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import { useState } from "react";
 
 import { useConsole } from "../context/ConsoleContext.js";

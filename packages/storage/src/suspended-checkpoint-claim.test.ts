@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 import { CoordinatorStorageMutator } from "./index.js";
 
 it("reclaims a dead process claim only for its durable decision and fences stale tokens", () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-suspended-claim-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-suspended-claim-"));
   const db = join(root, "journal.sqlite");
   const previousProcess = spawnSync(process.execPath, ["-e", "process.exit(0)"]);
   expect(previousProcess.status).toBe(0);

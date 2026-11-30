@@ -1,5 +1,5 @@
-import type { AudienceScope, StateObservation, StateObservationInput } from "@ai0/protocol";
-import { stateObservationContract, type ExtensionHostView } from "@ai0/sdk";
+import type { AudienceScope, StateObservation, StateObservationInput } from "@kernelbrand/protocol";
+import { stateObservationContract, type ExtensionHostView } from "@kernelbrand/sdk";
 
 export async function projectContinuousState(
   host: ExtensionHostView,

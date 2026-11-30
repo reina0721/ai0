@@ -4,8 +4,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAdaptorServer } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { Hono } from "hono";
-import { type Ai0DaemonRuntime } from "./index.js";
+import { Hono, type Context } from "hono";
+import { loadProductConfig } from "../../../scripts/product-config.mjs";
+import { brandConsoleHtml, escapeHtml } from "../../../scripts/product-html.mjs";
+import { type KernelBrandDaemonRuntime } from "./index.js";
 import { registerStudioHttpRoutes } from "./studio-http-routes.js";
 import { registerPluginHttpRoutes } from "./plugin-http-routes.js";
 import { registerAdminHttpRoutes } from "./admin-http-routes.js";
@@ -21,10 +23,11 @@ const DEFAULT_CONSOLE_DIST_DIR = fileURLToPath(
 );
 
 export function createUnifiedDaemonHttpApp(
-  runtime: Ai0DaemonRuntime,
+  runtime: KernelBrandDaemonRuntime,
   options: DaemonHttpServerOptions = {}
 ): Hono {
   const app = new Hono();
+  const { name, id } = loadProductConfig({ root: runtime.dataDirectories.projectRoot });
 
   app.onError((error, c) =>
     c.json(
@@ -48,13 +51,14 @@ export function createUnifiedDaemonHttpApp(
     c.res.headers.set("cache-control", "no-store");
   });
 
+  app.get("/api/public/v1/brand", c => c.json({ name, id }));
   app.get("/healthz", (c) => {
     c.header("cache-control", "no-store");
     const readiness = runtime.computeReadiness();
     return c.json({
       ok: true,
       alive: true,
-      service: "ai0-daemon",
+      service: "kernelbrand-daemon",
       stage: readiness.stage,
       hasActiveInstance: runtime.hasActiveInstance,
       instanceDir: runtime.hasActiveInstance ? runtime.instanceDir : null,
@@ -77,8 +81,18 @@ export function createUnifiedDaemonHttpApp(
   // Production Console SPA Static Hosting + History Fallback
   // ---------------------------------------------------------------------------
   const consoleDistDir =
-    options.consoleDistDir ?? process.env.AI0_CONSOLE_DIST_DIR ?? DEFAULT_CONSOLE_DIST_DIR;
+    options.consoleDistDir ?? process.env.KERNELBRAND_CONSOLE_DIST_DIR ?? DEFAULT_CONSOLE_DIST_DIR;
   const indexHtmlPath = join(consoleDistDir, "index.html");
+  const serveConsole = (c: Context) => {
+    c.header("cache-control", "no-store");
+    if (existsSync(indexHtmlPath)) return c.html(brandConsoleHtml(readFileSync(indexHtmlPath, "utf8"), name));
+    const escaped = escapeHtml(name);
+    return c.html(
+      `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"/><title>${escaped} · 守护进程</title></head><body><h1>${escaped} 守护进程已启动</h1><p>运行 <code>pnpm dev</code> 启动开发控制台，或运行 <code>pnpm build</code> 构建控制台。</p></body></html>`
+    );
+  };
+  app.get("/", serveConsole);
+  app.get("/index.html", serveConsole);
 
   if (existsSync(consoleDistDir)) {
     app.use(
@@ -99,14 +113,7 @@ export function createUnifiedDaemonHttpApp(
     if (c.req.path.startsWith("/api/") || c.req.path.startsWith("/protocol/")) {
       return c.json({ error: "NOT_FOUND" }, 404);
     }
-    if (existsSync(indexHtmlPath)) {
-      c.header("cache-control", "no-store");
-      return c.html(readFileSync(indexHtmlPath, "utf8"));
-    }
-    c.header("cache-control", "no-store");
-    return c.html(
-      `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"/><title>ai0 Daemon</title></head><body><h1>ai0 Daemon API Running</h1><p>Console static bundle not built yet. Run <code>pnpm dev</code> (Vite HMR on port 4173) or <code>pnpm build</code>.</p></body></html>`
-    );
+    return serveConsole(c);
   });
 
   app.notFound((c) => c.json({ error: "NOT_FOUND" }, 404));
@@ -115,7 +122,7 @@ export function createUnifiedDaemonHttpApp(
 }
 
 export function createUnifiedDaemonHttpServer(
-  runtime: Ai0DaemonRuntime,
+  runtime: KernelBrandDaemonRuntime,
   options: DaemonHttpServerOptions = {}
 ): Server {
   const app = createUnifiedDaemonHttpApp(runtime, options);

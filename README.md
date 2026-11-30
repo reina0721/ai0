@@ -1,4 +1,13 @@
-# ai0 · Universal Agent & Situated Subject Microkernel
+# 通用智能体内核 · Universal Agent & Situated Subject Microkernel
+
+## 启动与数据目录
+
+安装 Node.js 24 和仓库声明的 pnpm 版本后，在项目根目录运行 `pnpm install`，然后运行 `pnpm dev`。生产构建使用 `pnpm build`，启动使用 `pnpm start`。
+
+官方名称来自 [产品默认配置](config/product.defaults.env)。可以复制 [.env.example](.env.example) 为本机 `.env`，设置 `PRODUCT_NAME` 和可选的 `PRODUCT_ID`。例如 `PRODUCT_NAME=星舟`、`PRODUCT_ID=starboat` 会生成 `@starboat/sdk`、`starboat.handshake` 和 `STARBOAT_DATA_DIR`。改技术标识后重新构建。源码里的 `kernelbrand` 是构建占位符，生成的工作区位于 `.product/<product-id>/`。
+
+首次启动将宿主配置、Vault、聊天和附件保存到 `.local-data/<product-id>/`。在控制台「数据与存储」或本机 `.env` 中设置 `<PREFIX>_DATA_DIR` 可以更换目录，重启后生效。仓库内的自定义目录必须整目录被 Git 忽略且没有已跟踪文件。运行 `pnpm verify:data` 可检查 Git 索引中的私有路径。Docker 使用 `pnpm product:compose up --build -d`，它将选定的数据目录绑定到容器；修改宿主路径后需重新创建容器。
+
 
 > **Clean-Slate V1 · 底层通用架构设计阶段（Universal Foundation Phase）**
 >
@@ -19,9 +28,9 @@
 
 **大模型不是智能体，对话外壳也不是数字生命。** 许多现有的 Agent 或 AI 伴侣工程从一开始就将“模型调用循环”“人格与情绪参数”“本地文件/网络工具”以及“具体交互平台（WebUI / IM / 桌面化身）”写死在同一个运行体中：结果要么无法脱离特定客户端独立运行，要么一旦接入外部网页、群聊或工具副作用，就会爆发提示词注入越权、记忆事实污染、跨端状态撕裂与上下文窗口膨胀。
 
-**`ai0` 采取了一条更克制、自底向上的系统工程路径：** 它首先构建一套**用户自托管（Local-First / User-Owned）、零预设、完全可组合的无头运行底座**——所有能力均通过强类型契约、涌现式动态契约注册表（`DynamicContractRegistry`）与插件切面（`FacetPoint` / `ServiceContract` / `HookPoint`）动态装配，核心层在脱离 WebUI、脱离聊天软件、甚至移除全部伴侣策略插件后，依然是一台逻辑自洽、可离线验证、可热替换提供方的通用智能体引擎。
+**本项目采取了一条更克制、自底向上的系统工程路径：** 它首先构建一套**用户自托管（Local-First / User-Owned）、零预设、完全可组合的无头运行底座**——所有能力均通过强类型契约、涌现式动态契约注册表（`DynamicContractRegistry`）与插件切面（`FacetPoint` / `ServiceContract` / `HookPoint`）动态装配，核心层在脱离 WebUI、脱离聊天软件、甚至移除全部伴侣策略插件后，依然是一台逻辑自洽、可离线验证、可热替换提供方的通用智能体引擎。
 
-在设计哲学上，`ai0` 借鉴了现代插件化 Harness（如早期 **DeepSeek Harness** 以 Cordis 驱动的时空可组合性与“核心中立、配置组装”思想）以及自托管数字生命容器（如 **Project AIRI** 的跨媒介具身与用户主权理念），并进一步通过**双轮同构渐进派生**将整个系统解耦为三个正交层级：
+在设计哲学上，本项目借鉴了现代插件化 Harness（如早期 **DeepSeek Harness** 以 Cordis 驱动的时空可组合性与“核心中立、配置组装”思想）以及自托管数字生命容器（如 **Project AIRI** 的跨媒介具身与用户主权理念），并进一步通过**双轮同构渐进派生**将整个系统解耦为三个正交层级：
 
 - **Tier I · 通用智能体底层工程底座（Universal Agent Foundation）**：外环执行闭环、四车道权威隔离、同轮动态污点熔断、涌现式动态契约自举与分层作用域扩展配线架、可热替换记忆与信念纠偏契约，以及 `Tools × Skills × MCP` 标准扩展库；
 - **Tier II · 具身与社会情境主体通用底座（Situated Subject Foundation）**：面向语音、桌宠、无眼机器人、游戏队友与多人群聊场景提炼出的一体自洽三核（`PerceptionCore` / `CognitionCore` / `ExpressionCore`）、`X × Y × Z` 三轴正交感知扩展、两阶段跨状态域原子事务（`D1..D5 + custom.*`）、认识论记忆防火墙与血缘纠偏级联、四态交付接地回执——在纯编码/任务 CLI 模式下可零开销旁路；
@@ -37,7 +46,7 @@
 | 维度 | 本阶段已固化并受机器门禁锁死的通用底座 | 留待后续阶段展开的上层愿景与产品演进 |
 | :--- | :--- | :--- |
 | **微内核边界** | 8 个有状态核心包采用 `L0 ./kernel ← L1 ./subsystems` 双层分层。工作区还容纳模型接入等独立通用库，所有包的内部依赖由 [架构门禁](scripts/verify-architecture-boundaries.mjs) 检查。 | 上层多角色编排产品形态、长期关系叙事产品体验与跨设备商业化部署封装。 |
-| **通用智能体能力** | `@ai0/agent-runtime` 无头双环运行时、`DynamicContractRegistry` 涌现契约与多跳版本迁移（`v1 -> v2`）、`AgentCore` 统一门面与 `ExecutionIdempotencyLedger` 副作用幂等账本、`ScopedExtensionView` 单调收窄、四车道安全投影、同轮污点熔断、有界可串行化跨状态域原子事务、多前提（`all_of / any_of`）非单调信念纠偏与内生经验结晶、以及独立 `pnpm agent` CLI。 | 面向特定垂直行业的复杂多智能体协作工作流、大规模强化学习闭环与云端托管容器沙箱。 |
+| **通用智能体能力** | `@kernelbrand/agent-runtime` 无头双环运行时、`DynamicContractRegistry` 涌现契约与多跳版本迁移（`v1 -> v2`）、`AgentCore` 统一门面与 `ExecutionIdempotencyLedger` 副作用幂等账本、`ScopedExtensionView` 单调收窄、四车道安全投影、同轮污点熔断、有界可串行化跨状态域原子事务、多前提（`all_of / any_of`）非单调信念纠偏与内生经验结晶、以及独立 `pnpm agent` CLI。 | 面向特定垂直行业的复杂多智能体协作工作流、大规模强化学习闭环与云端托管容器沙箱。 |
 | **标准扩展生态** | 一等内置工具链（`workspace-tools` 9 工具、`web-tools` 检索+抓取、`utility-tools` 零副作用计算、`mcp-bridge` 渐进式标准 MCP 桥）及 2 份通用元技能 `SKILL.md`。 | 社区插件市场分发基础设施、第三方生态签名校验与大规模具身硬件驱动集。 |
 | **形式化证伪基线** | `labs/stage0` → `labs/stage10` 渐进实验套件、黄金剧本明暗消融回放与 Playwright 浏览器端到端回归测试。 | 真实长周期（数周至数月）人机共处实证标定与个性化记忆压缩参数调优。 |
 
@@ -45,10 +54,10 @@
 
 ## 二、立基公理、双轮渐进派生与系统全景蓝图
 
-`ai0` 的全部结构边界源自三条不可约的顶层解耦公理：
+本项目的全部结构边界源自三条不可约的顶层解耦公理：
 
 1. **执行与领域策略分离（Execution ≠ Domain Policy）**：模型流、多步工具回合、取消信号、重试窗口与 `goalVerification` 核验是纯机械执行原语，零陪伴、零情绪、零人设依赖；人格、稳态、世界书与场景反射全部经由外部切面注入。
-2. **身份与具身分离（Identity ≠ Embodiment）**：宿主基础设施（`souls/host/`）、静态角色卡（`chara_card_v3`）、唤醒后的独立灵魂实例（`{soul_id}.soul/`）与运行期挂载的 `InteractionChannel` 四层正交分立；切设备不丢经历，无摄像头绝不可伪造视觉观察。
+2. **身份与具身分离（Identity ≠ Embodiment）**：宿主基础设施（数据目录下的 `agents/host/`）、静态角色卡（`chara_card_v3`）、唤醒后的独立灵魂实例（`{id}.agent/`）与运行期挂载的 `InteractionChannel` 四层正交分立；切设备不丢经历，无摄像头绝不可伪造视觉观察。
 3. **输出与接地分离（Generated ≠ Presented ≠ Actuated ≠ UserGrounded）**：模型生成文本不等于对方已听见或执行器已生效；媒介断连或语音打断时，必须依据真实播放游标与回执结算已呈现前缀并保留 `unsaid_remainder`。
 
 ### 图 1 · 系统架构与核心包双层分层（`L0 ./kernel ← L1 ./subsystems`）
@@ -57,37 +66,37 @@
 flowchart TB
     subgraph Surfaces["交互入口与运行宿主层 (Interaction Surfaces & Hosts)"]
         CLI["pnpm agent 独立终端 CLI\n(单次任务 / 交互式 REPL / Ctrl+C 取消)"]
-        Console["@ai0/console-webui\n(Owner 控制台 · 5 正交平面 · 零预设上线向导)"]
+        Console["@kernelbrand/console-webui\n(Owner 控制台 · 5 正交平面 · 零预设上线向导)"]
         Channels["已挂载 InteractionChannel 通道群\n(builtin.webchat / terminal / IM / 具身设备)"]
         Probes["部署与健康探针\n(GET /healthz · GET /readyz)"]
     end
 
     subgraph Transport["双平面网关与薄宿主装配层 (Gateway & Thin Host Assembly)"]
-        subgraph GW["@ai0/gateway (L0 ← L1)"]
+        subgraph GW["@kernelbrand/gateway (L0 ← L1)"]
             GW_L0["L0 kernel: ScopedCapabilityToken 签发校验 · Audience 隔离"]
             GW_L1["L1 subsystems: Channel A Protocol v0 (/protocol/v0/channel) · Channel B Admin REST/SSE (/api/admin/v1/*)"]
             GW_L0 --> GW_L1
         end
-        Daemon["@ai0/daemon (薄宿主装配 · 零硬编码人设)\nW1 快环 / W2 异步工具环 / W3 睡眠巩固 / W4 多模态分析 · RuntimePluginLoader"]
-        Models["@ai0/model-providers\n目录发现 · 连通性探测 · 供应商适配 · 推理传输"]
+        Daemon["@kernelbrand/daemon (薄宿主装配 · 零硬编码人设)\nW1 快环 / W2 异步工具环 / W3 睡眠巩固 / W4 多模态分析 · RuntimePluginLoader"]
+        Models["@kernelbrand/model-providers\n目录发现 · 连通性探测 · 供应商适配 · 推理传输"]
     end
 
     subgraph Tier1["Tier I · 通用智能体底层工程底座 (Universal Agent Foundation)"]
-        Proto["@ai0/protocol (零内部依赖 · Zod 机器契约唯一真相源)\nObservation / Intent / Manifest / Open custom.* Domains / TaintLevel / Provenance / CCv3 / L0-L5"]
+        Proto["@kernelbrand/protocol (零内部依赖 · Zod 机器契约唯一真相源)\nObservation / Intent / Manifest / Open custom.* Domains / TaintLevel / Provenance / CCv3 / L0-L5"]
 
-        subgraph ExtCore["@ai0/extension-core (全局扩展与自举动态契约配线架)"]
+        subgraph ExtCore["@kernelbrand/extension-core (全局扩展与自举动态契约配线架)"]
             Ext_L0["L0 kernel: ExtensionComposition (Cordis) · DynamicContract · FacetPoint (含 custom.*) · ServiceContract · HookPoint"]
             Ext_L1["L1 subsystems: ExtensionCoreHost (DynamicContractRegistry 自举/防劫持/引用计数) · ScopedExtensionView (单调收窄) · ServiceDirectory"]
             Ext_L0 --> Ext_L1
         end
 
-        subgraph AgentCore["@ai0/agent-core (内环机械执行引擎 · Inner Harness)"]
+        subgraph AgentCore["@kernelbrand/agent-core (内环机械执行引擎 · Inner Harness)"]
             Agent_L0["L0 kernel: Turn/Round 引擎 · 四车道权威投影 · 重试边界 · AbortSignal · goalVerification"]
             Agent_L1["L1 subsystems: ContextAssemblyCompiler · 动态污点升级 · 多模型回退链 (modelPackageIds)"]
             Agent_L0 --> Agent_L1
         end
 
-        subgraph AgentRT["@ai0/agent-runtime (无头通用双环运行时 · Outer Loop)"]
+        subgraph AgentRT["@kernelbrand/agent-runtime (无头通用双环运行时 · Outer Loop)"]
             RT_L0["L0 kernel: UniversalAgentLoop (Perceive -> State -> Context -> Execute -> Express · 通道级打断)"]
             RT_L1["L1 subsystems: ComposedAgentRuntime · PrincipalIdentityBinder · IntrinsicToolsHostOverlay (8 内生工具含 revise_memory)"]
             RT_L0 --> RT_L1
@@ -95,19 +104,19 @@ flowchart TB
     end
 
     subgraph Tier2["Tier II · 具身与社会情境主体通用底座 (Situated Subject Foundation · 可旁路)"]
-        subgraph PercCore["@ai0/perception-core (一体自洽上行感官核)"]
+        subgraph PercCore["@kernelbrand/perception-core (一体自洽上行感官核)"]
             Perc_L0["L0 kernel: UniversalObservationFrame (含因果溯源印记) · SensoryCoverage · TurnLifecycleGate · ReflexGate · Chronoception"]
             Perc_L1["L1 subsystems: PerceptionCore · PerceptionTransducer (跨管道模态转译) · PerceptionFilterPipeline (通道隔离防抖) · ObservationNormalizer"]
             Perc_L0 --> Perc_L1
         end
 
-        subgraph CogCore["@ai0/cognition-core (一体自洽战略状态与认识论核)"]
+        subgraph CogCore["@kernelbrand/cognition-core (一体自洽战略状态与认识论核)"]
             Cog_L0["L0 kernel: VirtualClock · ContinuousStateMetaEngine (Abelian ODE) · StateDomainArbiter (两阶段批量预演) · BrainRegionRouter"]
             Cog_L1["L1 subsystems: CognitionCore · AuthoritativeStateCoordinator (D1-D5 + custom.* 原子事务与崩溃恢复) · BeliefRevision · Monotonic CapabilityPolicyGate · BlackboardCompiler"]
             Cog_L0 --> Cog_L1
         end
 
-        subgraph ExprCore["@ai0/expression-core (一体自洽对人外显与接地核)"]
+        subgraph ExprCore["@kernelbrand/expression-core (一体自洽对人外显与接地核)"]
             Expr_L0["L0 kernel: InteractionOpportunityPool · KernelGroundingTracker (四态真值机与 unsaid_remainder)"]
             Expr_L1["L1 subsystems: ExpressionCore · RealizerVocabularyNegotiator (优先级与渠道溯源) · GroundingReceiptTracker · bindActuatorDelivery"]
             Expr_L0 --> Expr_L1
@@ -115,15 +124,15 @@ flowchart TB
     end
 
     subgraph SDK_Storage["扩展接入 SDK 与本地优先持久化 (SDK & Local-First Persistence)"]
-        SDK["@ai0/sdk (零后门扩展 SDK)\n全部核心 FacetPoint 1:1 导出 · defineDynamicContract · mountCarrierProjections · discoverAndMountExtensions"]
-        subgraph Stor["@ai0/storage (Local-First 持久化)"]
+        SDK["@kernelbrand/sdk (零后门扩展 SDK)\n全部核心 FacetPoint 1:1 导出 · defineDynamicContract · mountCarrierProjections · discoverAndMountExtensions"]
+        subgraph Stor["@kernelbrand/storage (Local-First 持久化)"]
             Stor_L0["L0 kernel: node:sqlite WAL/FTS5 · MemoryLineage & reviseBeliefLineage (信念纠偏级联) · HardForgetEngine (真遗忘账本)"]
             Stor_L1["L1 subsystems: HybridMemoryRetriever · HostInfrastructure & Vault · CCv3 无损编解码 · SoulArchive"]
             Stor_L0 --> Stor_L1
         end
     end
 
-    subgraph Plugins["外置多切面扩展生态 (plugins/** · 仅依赖 @ai0/protocol 与 @ai0/sdk)"]
+    subgraph Plugins["外置多切面扩展生态 (plugins/** · 仅依赖 @kernelbrand/protocol 与 @kernelbrand/sdk)"]
         T1Tools["Tier I 标准通用工具链与元技能\nworkspace-tools (9工具+fs_watch) · web-tools (search+fetch) · utility-tools (3计算工具) · mcp-bridge (3 MCP代理) · 2 份通用 SKILL.md"]
         T3Domain["Tier III 垂直领域与具身插件\ncompanion-homeostasis · lorebook-contributor · attention-arbitrator · dream-journal · conversational-gate · emotion-tts-sideband · webchat / terminal"]
     end
@@ -151,24 +160,24 @@ flowchart TB
 
 | 核心包 | 层级归属 | `L0 ./kernel` 不可约公理原语 | `L1 ./subsystems` 可替换治理与切面消费层 | 包级文档 |
 | :--- | :--- | :--- | :--- | :--- |
-| **`@ai0/protocol`** | 公共契约 | 纯 Zod Schema 与开放 `custom.*` 契约（零内部依赖、零 Node I/O 依赖、零伴侣预设） | — | [protocol](packages/protocol/README.md) |
-| **`@ai0/extension-core`** | Tier I 扩展核 | `ExtensionComposition`（Cordis）、`DynamicContract` & `DynamicContractMigration`、`FacetPoint`（含 `custom.*`）、`ServiceContract`、`HookPoint` | `ExtensionCoreHost`（`DynamicContractRegistry` 自举/多跳版本迁移/防劫持/引用计数撤回）、`ScopedExtensionView`（单调收窄）、`ServiceDirectory`、`AssetCodec` | [extension-core](packages/extension-core/README.md) |
-| **`@ai0/agent-core`** | Tier I 内环 | `runKernelAgentTurn`、`ExecutionIdempotencyLedger`（外部副作用幂等账本）、四车道权威投影、重试边界、`AbortSignal`、`goalVerification` | 一体自洽 `AgentCore`、`agent.execution_guard@1`（死循环/震荡熔断护栏）、`dynamicCapabilityContract` 校验、`ContextAssemblyCompiler` | [agent-core](packages/agent-core/README.md) |
-| **`@ai0/agent-runtime`** | Tier I 外环 | `UniversalAgentLoop`（时钟推进、通道队列与打断取消） | `ComposedAgentRuntime`、`PrincipalIdentityBinder` 跨端主体绑定、`IntrinsicToolsHostOverlay`（8 内生工具含 `agent.revise_memory`） | [agent-runtime](packages/agent-runtime/README.md) |
-| **`@ai0/perception-core`** | Tier II 感知核 | `UniversalObservationFrame` 六元组（含全链路溯源印记）、`SensoryCoverage`、`TurnLifecycleGate`、`ReflexGate`、`Chronoception` | 一体自洽 `PerceptionCore`、`perception.transducer@1` 跨管道模态转译、`PerceptionFilterPipeline` 通道隔离防抖、`ObservationNormalizer` | [perception-core](packages/perception-core/README.md) |
-| **`@ai0/cognition-core`** | Tier II 认知核 | `VirtualClock`、`ContinuousStateMetaEngine`（阿贝尔群潜空间闭式 ODE）、两阶段批量 `StateDomainArbiter`、`BrainRegionRouter` | 一体自洽 `CognitionCore`、`D1..D5 + custom.*` 跨状态域原子事务与崩溃对账、`reviseMemoryBelief` 信念纠偏、单调收紧 `CapabilityPolicyGate`、`BlackboardCompiler` | [cognition-core](packages/cognition-core/README.md) |
-| **`@ai0/expression-core`** | Tier II 表达核 | `InteractionOpportunityPool`、`KernelGroundingTracker`（四态真值机与 `unsaid_remainder`） | 一体自洽 `ExpressionCore`、`RealizerVocabularyNegotiator`（优先级消歧与渠道溯源）、`GroundingReceiptTracker`、`bindActuatorDelivery` | [expression-core](packages/expression-core/README.md) |
-| **`@ai0/storage`** | 基础设施 | `node:sqlite` WAL/FTS5 引擎、`reviseBeliefLineage` 信念血缘纠偏级联、`HardForgetEngine`（跨快照擦除账本） | `HybridMemoryRetriever`、宿主 Vault、`chara_card_v3` 无损编解码、`.soul` 归档管理 | [storage](packages/storage/README.md) |
-| **`@ai0/gateway`** | 传输边界 | `ScopedCapabilityToken` 签发校验、受众/主体鉴权原语 | `ChannelProtocolGateway`（Channel A）、`PrivilegedAdminServer`（Channel B）、`/healthz` & `/readyz` | [gateway](packages/gateway/README.md) |
-| **`@ai0/sdk`** | 扩展作者 SDK | — | 全部核心 `FacetPoint` 1:1 对等导出、`defineDynamicContract`、`mountCarrierProjections`、`discoverAndMountExtensions` 无头加载器 | [sdk](packages/sdk/README.md) |
+| **`@kernelbrand/protocol`** | 公共契约 | 纯 Zod Schema 与开放 `custom.*` 契约（零内部依赖、零 Node I/O 依赖、零伴侣预设） | — | [protocol](packages/protocol/README.md) |
+| **`@kernelbrand/extension-core`** | Tier I 扩展核 | `ExtensionComposition`（Cordis）、`DynamicContract` & `DynamicContractMigration`、`FacetPoint`（含 `custom.*`）、`ServiceContract`、`HookPoint` | `ExtensionCoreHost`（`DynamicContractRegistry` 自举/多跳版本迁移/防劫持/引用计数撤回）、`ScopedExtensionView`（单调收窄）、`ServiceDirectory`、`AssetCodec` | [extension-core](packages/extension-core/README.md) |
+| **`@kernelbrand/agent-core`** | Tier I 内环 | `runKernelAgentTurn`、`ExecutionIdempotencyLedger`（外部副作用幂等账本）、四车道权威投影、重试边界、`AbortSignal`、`goalVerification` | 一体自洽 `AgentCore`、`agent.execution_guard@1`（死循环/震荡熔断护栏）、`dynamicCapabilityContract` 校验、`ContextAssemblyCompiler` | [agent-core](packages/agent-core/README.md) |
+| **`@kernelbrand/agent-runtime`** | Tier I 外环 | `UniversalAgentLoop`（时钟推进、通道队列与打断取消） | `ComposedAgentRuntime`、`PrincipalIdentityBinder` 跨端主体绑定、`IntrinsicToolsHostOverlay`（8 内生工具含 `agent.revise_memory`） | [agent-runtime](packages/agent-runtime/README.md) |
+| **`@kernelbrand/perception-core`** | Tier II 感知核 | `UniversalObservationFrame` 六元组（含全链路溯源印记）、`SensoryCoverage`、`TurnLifecycleGate`、`ReflexGate`、`Chronoception` | 一体自洽 `PerceptionCore`、`perception.transducer@1` 跨管道模态转译、`PerceptionFilterPipeline` 通道隔离防抖、`ObservationNormalizer` | [perception-core](packages/perception-core/README.md) |
+| **`@kernelbrand/cognition-core`** | Tier II 认知核 | `VirtualClock`、`ContinuousStateMetaEngine`（阿贝尔群潜空间闭式 ODE）、两阶段批量 `StateDomainArbiter`、`BrainRegionRouter` | 一体自洽 `CognitionCore`、`D1..D5 + custom.*` 跨状态域原子事务与崩溃对账、`reviseMemoryBelief` 信念纠偏、单调收紧 `CapabilityPolicyGate`、`BlackboardCompiler` | [cognition-core](packages/cognition-core/README.md) |
+| **`@kernelbrand/expression-core`** | Tier II 表达核 | `InteractionOpportunityPool`、`KernelGroundingTracker`（四态真值机与 `unsaid_remainder`） | 一体自洽 `ExpressionCore`、`RealizerVocabularyNegotiator`（优先级消歧与渠道溯源）、`GroundingReceiptTracker`、`bindActuatorDelivery` | [expression-core](packages/expression-core/README.md) |
+| **`@kernelbrand/storage`** | 基础设施 | `node:sqlite` WAL/FTS5 引擎、`reviseBeliefLineage` 信念血缘纠偏级联、`HardForgetEngine`（跨快照擦除账本） | `HybridMemoryRetriever`、宿主 Vault、`chara_card_v3` 无损编解码、`.agent` 归档管理 | [storage](packages/storage/README.md) |
+| **`@kernelbrand/gateway`** | 传输边界 | `ScopedCapabilityToken` 签发校验、受众/主体鉴权原语 | `ChannelProtocolGateway`（Channel A）、`PrivilegedAdminServer`（Channel B）、`/healthz` & `/readyz` | [gateway](packages/gateway/README.md) |
+| **`@kernelbrand/sdk`** | 扩展作者 SDK | — | 全部核心 `FacetPoint` 1:1 对等导出、`defineDynamicContract`、`mountCarrierProjections`、`discoverAndMountExtensions` 无头加载器 | [sdk](packages/sdk/README.md) |
 
-`@ai0/model-providers` 是独立的模型接入工作区包。调用方通过 `workspace:*` 声明依赖，再按包名导入。Daemon 解析配置和凭据，并把通用模型请求接入 ai0 话轮。CLI 复用推理入口，Console 从 `@ai0/model-providers/metadata` 读取供应商模板和参数规则。[model-providers](packages/model-providers/README.md)
+`@kernelbrand/model-providers` 是独立的模型接入工作区包。调用方通过 `workspace:*` 声明依赖，再按包名导入。Daemon 解析配置和凭据，并把通用模型请求接入 本项目 话轮。CLI 复用推理入口，Console 从 `@kernelbrand/model-providers/metadata` 读取供应商模板和参数规则。[model-providers](packages/model-providers/README.md)
 
 ---
 
 ## 三、内外双环运行机制、动态污点熔断与四态接地
 
-`ai0` 在同一套 `@ai0/agent-runtime` 引擎上原生承载两种运行拓扑，无需为“编码助手”和“具身伴侣”维护两套分裂架构：
+`kernelbrand` 在同一套 `@kernelbrand/agent-runtime` 引擎上原生承载两种运行拓扑，无需为“编码助手”和“具身伴侣”维护两套分裂架构：
 
 - **`direct_inline`（通用编码 / 调研 / 任务智能体模式）**：支持旁路感知去抖与表达词表协商（策略等待 `0 ms`），在策略与动态污点门控校验后，内联完成规划、读写改、补丁、Git 检查、子智能体委派与 MCP 调用。
 - **`dual_speed_w1_w2`（具身与对话主体模式）**：`W1` 快环强制仅放行 `read_only_safe` 主动求知与后台目标登记（`agent.dispatch_background_goal`），维持低延迟实时交互；所有写改、命令与长耗时外部动作路由至 `W2` 异步多步工具环，并实时回写 `D4_COMMITMENTS_TASKS` 本体感觉进度供表达层感知，随时响应 `AbortSignal` 打断强杀。
@@ -179,12 +188,12 @@ flowchart TB
 sequenceDiagram
     autonumber
     participant Caller as "InteractionChannel / CLI"
-    participant Perc as "@ai0/perception-core"
-    participant Cog as "@ai0/cognition-core"
-    participant Ext as "@ai0/extension-core (ScopedView)"
-    participant Agent as "@ai0/agent-core (4-Lane Harness)"
+    participant Perc as "@kernelbrand/perception-core"
+    participant Cog as "@kernelbrand/cognition-core"
+    participant Ext as "@kernelbrand/extension-core (ScopedView)"
+    participant Agent as "@kernelbrand/agent-core (4-Lane Harness)"
     participant Tool as "Tools / MCP / Subagent"
-    participant Expr as "@ai0/expression-core"
+    participant Expr as "@kernelbrand/expression-core"
 
     Caller->>Perc: "输入事件 (text / audio / sensor · lifecycle: activity|interim|commit|retract)"
     alt "retract 撤稿或新话轮打断"
@@ -237,13 +246,13 @@ sequenceDiagram
 
 ## 四、零后门扩展中枢与 `Tools × Skills × MCP` 标准库
 
-`@ai0/extension-core` 拒绝成为反向耦合业务核的“上帝路由器”，而是采用严格的 **IoC“插座 $\times$ 插头 $\times$ 分层作用域配线架”**架构：
+`@kernelbrand/extension-core` 拒绝成为反向耦合业务核的“上帝路由器”，而是采用严格的 **IoC“插座 $\times$ 插头 $\times$ 分层作用域配线架”**架构：
 
 - **消费核定义插座**：通过 `defineFacetPoint` 与 `defineHookPoint` 声明强类型、带版本号的扩展接点（并向第三方生态开放 `custom.<namespace>.<name>` 多提供方切面）；
-- **扩展包声明插头**：任何扩展包仅依赖 `@ai0/protocol` 与 `@ai0/sdk`，在一个 `ai0.extension.json` 清单中声明多切面与最小权限集；
+- **扩展包声明插头**：任何扩展包仅依赖 `@kernelbrand/protocol` 与 `@kernelbrand/sdk`，在一个 `kernelbrand.extension.json` 清单中声明多切面与最小权限集；
 - **扩展核治理配线架**：`ExtensionCoreHost` 掌管整包启停、乐观锁 `rev` 配置热重载、`onDidChange` 订阅与异常自动 `faulted_isolated` 整包熔断；通过 `host.createScopedView(policy)` 派生可递归嵌套且**严格单调收窄（Monotonic Attenuation）**的 `ScopedExtensionView`——子作用域绝不可放大父作用域已收紧的包白名单、切面集、受众上限或网络访问权。
 
-### 图 3 · 五类扩展载体投影、`@ai0/extension-core` 配线架与分层单调收窄作用域蓝图
+### 图 3 · 五类扩展载体投影、`@kernelbrand/extension-core` 配线架与分层单调收窄作用域蓝图
 
 ```mermaid
 flowchart LR
@@ -252,17 +261,17 @@ flowchart LR
         C2["Carrier II · Markdown Skill Manual\n(标准 SKILL.md · 默认投影 agent.skill_manual@1)"]
         C3["Carrier III · Protocol & MCP Bridge\n(stdio / SSE / Streamable HTTP MCP 服务)"]
         C4["Carrier IV · Visual Cognitive Flow\n(声明式多步服务编排流)"]
-        C5["Carrier V · Native Code Plugin\n(ai0.extension.json + ESM 构建产物)"]
+        C5["Carrier V · Native Code Plugin\n(kernelbrand.extension.json + ESM 构建产物)"]
     end
 
     subgraph Loaders["双路径统一发现与投影 (Discovery & Carrier Projection)"]
-        HLoader["@ai0/sdk · discoverAndMountExtensions\n(无头目录扫描 · 零 Daemon 依赖 · CLI/SDK 直装)"]
-        DLoader["@ai0/daemon · RuntimePluginLoader\n(多根目录扫描 + 控制台配置持久化 + 资源路由)"]
+        HLoader["@kernelbrand/sdk · discoverAndMountExtensions\n(无头目录扫描 · 零 Daemon 依赖 · CLI/SDK 直装)"]
+        DLoader["@kernelbrand/daemon · RuntimePluginLoader\n(多根目录扫描 + 控制台配置持久化 + 资源路由)"]
         Proj["mountCarrierProjections\n(统一 Schema 编译与多态切面投影)"]
         HLoader & DLoader --> Proj
     end
 
-    subgraph Host["@ai0/extension-core · ExtensionCoreHost (全局配线架)"]
+    subgraph Host["@kernelbrand/extension-core · ExtensionCoreHost (全局配线架)"]
         Reg["包注册表与生命周期\n(mount / unmount / rev 热重载 / onDidChange)"]
         Facets["强类型切面与服务总线\n(22 核心 FacetPoint + custom.* + 双边校验 ServiceDirectory)"]
         Hooks["类型化钩子引擎\n(defineHookPoint · runWaterfallHook / runBroadcastHook)"]
@@ -296,11 +305,11 @@ flowchart LR
 
 | 类别 | 扩展包 / 技能标识 | 默认状态 | 风险与污点边界 | 核心能力清单 |
 | :--- | :--- | :--- | :--- | :--- |
-| **L1 内生机制工具** | `runtime.intrinsic`（[@ai0/agent-runtime](packages/agent-runtime/src/subsystems/intrinsic-tools.ts)） | 按需开启（CLI 默认开） | 可被同名外部 `agent.tool_provider@1` 覆盖替换 | `agent.update_plan`、`agent.delegate_subagent`（`ScopedExtensionView` 单调收窄）、`agent.list_skills`、`agent.activate_skill`、`agent.dispatch_background_goal`、`agent.recall_memory`、`agent.propose_memory`（过认识论防火墙）、`agent.revise_memory`（认识论信念纠偏与依赖任务挂起） |
-| **一等工作区工具包** | `builtin.workspace-tools`（[workspace-tools](plugins/agent-tools/workspace-tools/ai0.extension.json)） | `default_enabled: false` | `realpath` 路径沙箱 + 敏感凭证拒止 + 子进程环境变量脱敏 | **9 项主动工具**：`list_directory`、`glob_files`、`read_file`、`search_files`、`git_status_diff`（`shell: false` 只读 Git 检查）、`write_file`、`edit_file`、`apply_patch`（多块全有或全无原子补丁）、`run_command`（`AbortSignal` 终止子进程树）；**1 项被动感知源**：`workspace.fs_watch`（`perception.source@1`） |
-| **一等联网工具包** | `builtin.web-tools`（[web-tools](plugins/agent-tools/web-tools/ai0.extension.json)） | `default_enabled: false` | DNS 预解析 + 逐跳重定向私网/环回/云元数据 SSRF 拦截；**全量强制 `untrusted_external`** | `web.search`（支持免 Key DuckDuckGo HTML / SearXNG / Tavily / Brave）、`web.fetch_url`（有界流读取与 HTML 正文提纯） |
-| **一等辅助工具包** | `builtin.utility-tools`（[utility-tools](plugins/agent-tools/utility-tools/ai0.extension.json)） | **`default_enabled: true`** | 纯内存无副作用（`network_access: false`、`read_only_safe`） | `util.datetime`（IANA 时区与精确时长差）、`util.calculate`（纯手写递归下降求值器，零 `eval`）、`util.json_query`（JSON 校验与路径投影） |
-| **渐进式 MCP 协议桥** | `builtin.mcp-bridge`（[mcp-bridge](plugins/agent-tools/mcp-bridge/ai0.extension.json)） | `default_enabled: false` | 兼容标准 `{"mcpServers": {...}}`（`stdio/SSE/HTTP`）；调用与读取强制 `untrusted_external` | 仅以 3 个固定工具（`mcp.list_servers_and_tools`、`mcp.call_tool`、`mcp.read_resource`）按需代理任意数量外部 MCP 服务，彻底规避大批量 Schema 撑爆上下文窗口 |
+| **L1 内生机制工具** | `runtime.intrinsic`（[@kernelbrand/agent-runtime](packages/agent-runtime/src/subsystems/intrinsic-tools.ts)） | 按需开启（CLI 默认开） | 可被同名外部 `agent.tool_provider@1` 覆盖替换 | `agent.update_plan`、`agent.delegate_subagent`（`ScopedExtensionView` 单调收窄）、`agent.list_skills`、`agent.activate_skill`、`agent.dispatch_background_goal`、`agent.recall_memory`、`agent.propose_memory`（过认识论防火墙）、`agent.revise_memory`（认识论信念纠偏与依赖任务挂起） |
+| **一等工作区工具包** | `builtin.workspace-tools`（[workspace-tools](plugins/agent-tools/workspace-tools/kernelbrand.extension.json)） | `default_enabled: false` | `realpath` 路径沙箱 + 敏感凭证拒止 + 子进程环境变量脱敏 | **9 项主动工具**：`list_directory`、`glob_files`、`read_file`、`search_files`、`git_status_diff`（`shell: false` 只读 Git 检查）、`write_file`、`edit_file`、`apply_patch`（多块全有或全无原子补丁）、`run_command`（`AbortSignal` 终止子进程树）；**1 项被动感知源**：`workspace.fs_watch`（`perception.source@1`） |
+| **一等联网工具包** | `builtin.web-tools`（[web-tools](plugins/agent-tools/web-tools/kernelbrand.extension.json)） | `default_enabled: false` | DNS 预解析 + 逐跳重定向私网/环回/云元数据 SSRF 拦截；**全量强制 `untrusted_external`** | `web.search`（支持免 Key DuckDuckGo HTML / SearXNG / Tavily / Brave）、`web.fetch_url`（有界流读取与 HTML 正文提纯） |
+| **一等辅助工具包** | `builtin.utility-tools`（[utility-tools](plugins/agent-tools/utility-tools/kernelbrand.extension.json)） | **`default_enabled: true`** | 纯内存无副作用（`network_access: false`、`read_only_safe`） | `util.datetime`（IANA 时区与精确时长差）、`util.calculate`（纯手写递归下降求值器，零 `eval`）、`util.json_query`（JSON 校验与路径投影） |
+| **渐进式 MCP 协议桥** | `builtin.mcp-bridge`（[mcp-bridge](plugins/agent-tools/mcp-bridge/kernelbrand.extension.json)） | `default_enabled: false` | 兼容标准 `{"mcpServers": {...}}`（`stdio/SSE/HTTP`）；调用与读取强制 `untrusted_external` | 仅以 3 个固定工具（`mcp.list_servers_and_tools`、`mcp.call_tool`、`mcp.read_resource`）按需代理任意数量外部 MCP 服务，彻底规避大批量 Schema 撑爆上下文窗口 |
 | **Tier I 通用元技能** | [systematic-code-engineering](plugins/skills-and-mcp/systematic-code-engineering/SKILL.md) · [verified-research-synthesis](plugins/skills-and-mcp/verified-research-synthesis/SKILL.md) | 渐进按需激活 | 零代码副作用；经 `agent.list_skills / activate_skill` 或 `--skill` 按需加载 | 规范代码“探索 → 规划 → 原子补丁 → Diff/测试核验”与联网“多源检索 → 一手正文 → 污点隔离引用”的工程纪律 |
 | **Tier III 领域参考插件** | `companion-homeostasis` · `lorebook-contributor` · `attention-arbitrator` · `dream-journal` · `conversational-gate` · `emotion-tts-sideband` · `webchat` · `terminal` · `daily-companion-review` | 按需挂载 | 100% 外置于 `plugins/`，卸载后核心瞬时退回纯净中立状态 | 示范数字生命情绪稳态、世界书递归激活、多通道注意力仲裁、语音播放游标换算与悬浮式 WebChat 舞台的零后门实现 |
 
@@ -308,16 +317,16 @@ flowchart LR
 
 ## 五、技术栈、依赖边界与 AST 架构铁律
 
-`ai0` 对第三方依赖执行严格的**分层隔离原则**：任何重型 SDK（模型传输、MCP 客户端、HTTP 路由、富文本对话 UI）都只允许出现在其唯一责任包中，绝不允许向无关核心泄漏。
+`kernelbrand` 对第三方依赖执行严格的**分层隔离原则**：任何重型 SDK（模型传输、MCP 客户端、HTTP 路由、富文本对话 UI）都只允许出现在其唯一责任包中，绝不允许向无关核心泄漏。
 
 | 架构层次 | 核心技术与版本 | 徽章 | 唯一允许落位与工程选型理由 |
 | :--- | :--- | :--- | :--- |
 | **运行时与语言** | Node.js `>=24.0` · TypeScript `5.7` · pnpm `10.22` | ![Node](https://img.shields.io/badge/Node.js-24+-339933?style=flat-square&logo=node.js&logoColor=white) ![TS](https://img.shields.io/badge/TS-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white) ![pnpm](https://img.shields.io/badge/pnpm-10.22-F69220?style=flat-square&logo=pnpm&logoColor=white) | 全仓原生 ESM（`NodeNext`）与严格类型检查，利用 Node 24 原生 `node:sqlite` 与 `process.getBuiltinModule` 减少外部原生编译依赖。 |
-| **机器契约层** | Zod `^3.24` · Ajv `8.20` · YAML `2.9` | ![Zod](https://img.shields.io/badge/Zod-3.24-3E67B1?style=flat-square) | `@ai0/protocol` 仅允许依赖 `zod`，作为全仓数据、权限与清单的唯一运行时验证源；Ajv 用于严格校验外部 MCP JSON Schema 2020-12。 |
-| **扩展与 IoC 内核** | `@deepseek-ai/cordis` `4.1.0` | ![Cordis](https://img.shields.io/badge/Cordis-4.1.0-4f46e5?style=flat-square) | 仅落位于 `@ai0/extension-core`，支撑插件 Fiber 生命周期、服务依赖图谱与作用域资源自动回收。 |
-| **模型推理传输** | Vercel AI SDK `ai` `7.0`（`@ai-sdk/openai-compatible` / `@ai-sdk/anthropic` / `@ai-sdk/deepseek`） | ![AI SDK](https://img.shields.io/badge/Vercel_AI_SDK-7.0-000000?style=flat-square) | `@ai0/model-providers` 持有厂商 SDK，统一提供多供应商流式推理、结构化输出与多密钥轮换。 |
+| **机器契约层** | Zod `^3.24` · Ajv `8.20` · YAML `2.9` | ![Zod](https://img.shields.io/badge/Zod-3.24-3E67B1?style=flat-square) | `@kernelbrand/protocol` 仅允许依赖 `zod`，作为全仓数据、权限与清单的唯一运行时验证源；Ajv 用于严格校验外部 MCP JSON Schema 2020-12。 |
+| **扩展与 IoC 内核** | `@deepseek-ai/cordis` `4.1.0` | ![Cordis](https://img.shields.io/badge/Cordis-4.1.0-4f46e5?style=flat-square) | 仅落位于 `@kernelbrand/extension-core`，支撑插件 Fiber 生命周期、服务依赖图谱与作用域资源自动回收。 |
+| **模型推理传输** | Vercel AI SDK `ai` `7.0`（`@ai-sdk/openai-compatible` / `@ai-sdk/anthropic` / `@ai-sdk/deepseek`） | ![AI SDK](https://img.shields.io/badge/Vercel_AI_SDK-7.0-000000?style=flat-square) | `@kernelbrand/model-providers` 持有厂商 SDK，统一提供多供应商流式推理、结构化输出与多密钥轮换。 |
 | **MCP 外部协议** | `@modelcontextprotocol/sdk` `1.32.2` | ![MCP](https://img.shields.io/badge/MCP_SDK-1.32.2-0369a1?style=flat-square) | 仅落位于 `plugins/agent-tools/mcp-bridge` 与 `apps/daemon`，支持 `stdio`、`SSE` 与 `Streamable HTTP` 全传输。 |
-| **本地优先存储** | Node 内置 `node:sqlite`（WAL + FTS5） | ![SQLite](https://img.shields.io/badge/SQLite-WAL_%2B_FTS5-003B57?style=flat-square&logo=sqlite&logoColor=white) | 仅落位于 `@ai0/storage`，零 C++ 原生二进制编译痛点，实现受众 SQL 隔离、记忆血缘溯源与跨快照硬遗忘。 |
+| **本地优先存储** | Node 内置 `node:sqlite`（WAL + FTS5） | ![SQLite](https://img.shields.io/badge/SQLite-WAL_%2B_FTS5-003B57?style=flat-square&logo=sqlite&logoColor=white) | 仅落位于 `@kernelbrand/storage`，零 C++ 原生二进制编译痛点，实现受众 SQL 隔离、记忆血缘溯源与跨快照硬遗忘。 |
 | **宿主服务网关** | Hono `4.13` + `@hono/node-server` `2.1` | ![Hono](https://img.shields.io/badge/Hono-4.13-E36002?style=flat-square&logo=hono&logoColor=white) | 仅落位于 `apps/daemon`，承载双平面 REST/SSE 路由与静态编译后插件资产安全分发。 |
 | **控制台与通道 UI** | React `19.3` · MUI `9.5` · React Router `8.5` · Vite `8.3` · `@assistant-ui/react` `0.15` · `streamdown` `2.8` | ![React](https://img.shields.io/badge/React-19.3-61DAFB?style=flat-square&logo=react&logoColor=black) ![MUI](https://img.shields.io/badge/MUI-9.5-007FFF?style=flat-square&logo=mui&logoColor=white) ![Vite](https://img.shields.io/badge/Vite-8.3-646CFF?style=flat-square&logo=vite&logoColor=white) | `apps/console` 专注宿主运维控制台；聊天流式渲染依赖（`@assistant-ui/react`、`streamdown`）由 AST 门禁锁死在 `plugins/channels/webchat` 内部，宿主零污染。 |
 | **自动化验证与门禁** | Vitest `3.0` · Playwright `1.65` · TypeScript AST Compiler API | ![Vitest](https://img.shields.io/badge/Vitest-3.0-6E9F18?style=flat-square&logo=vitest&logoColor=white) ![Playwright](https://img.shields.io/badge/Playwright-1.65-2EAD33?style=flat-square) | 覆盖 13 条仓库级 AST 架构不变量检查、61 个测试文件（221 条用例）、黄金剧本回归与真实浏览器 E2E 测试。 |
@@ -325,13 +334,13 @@ flowchart LR
 ### 13 条机械强制执行的 AST 架构不变量（`pnpm verify:boundaries`）
 
 1. **工作区包登记**。`packages/*` 按目录发现，新增核心包或通用库在依赖策略中登记，包名与目录对应。
-2. **协议零依赖**：`@ai0/protocol` 仅可依赖 `zod`，严禁引用任何内部包或 `node:fs / sqlite / http`；
-3. **插件零后门**：`plugins/**` 在所有内部包中仅允许引用 `@ai0/protocol` 与 `@ai0/sdk`；
+2. **协议零依赖**：`@kernelbrand/protocol` 仅可依赖 `zod`，严禁引用任何内部包或 `node:fs / sqlite / http`；
+3. **插件零后门**：`plugins/**` 在所有内部包中仅允许引用 `@kernelbrand/protocol` 与 `@kernelbrand/sdk`；
 4. **单向依赖与无头边界**。工作区包遵循已登记的内部依赖，无头核心与通用库隔离 UI、Electron、聊天平台 SDK 和 Live2D。
 5. **控制台设计系统分治**：业务组件与设计原语分层隔离；
 6. **禁止静态旁路 Schema**：杜绝未通过协议校验的静态旁路定义；
-7. **宿主零插件污染**：`packages/**` 与 `apps/**` 严禁在编译期静态导入 `@ai0/plugin-*` 或 `plugins/**` 源码，一切插件仅通过清单与 SDK 动态装配；
-8. **Clean-Slate V1 纯净与切面 1:1 对等**：严禁历史兼容垫片、严禁在无头核心嵌入伴侣人设预设、严禁在 `extension-core/kernel` 残留 UI 符号，并强制校验 `@ai0/sdk` 与消费核 `FacetPoint` 1:1 契约对等；
+7. **宿主零插件污染**：`packages/**` 与 `apps/**` 严禁在编译期静态导入 `@kernelbrand/plugin-*` 或 `plugins/**` 源码，一切插件仅通过清单与 SDK 动态装配；
+8. **Clean-Slate V1 纯净与切面 1:1 对等**：严禁历史兼容垫片、严禁在无头核心嵌入伴侣人设预设、严禁在 `extension-core/kernel` 残留 UI 符号，并强制校验 `@kernelbrand/sdk` 与消费核 `FacetPoint` 1:1 契约对等；
 9. **八包双层微内核单向锁**：全部 8 个有状态包必须同时导出 `.`、`./kernel`、`./subsystems`，且 `L0 ./kernel` 严禁反向导入 `L1 ./subsystems`。
 10. 检查核心与 daemon 中已退役的符号。
 11. daemon 的话轮统一经过组合运行时。
@@ -349,13 +358,13 @@ stateDiagram-v2
     [*] --> L0_UNCLAIMED: "冷启动 (零预设卡 · 零灵魂 · 零挂载通道)"
     L0_UNCLAIMED --> L1_CLAIMED_NO_PROVIDER: "Owner 认领宿主并初始化加密 Secrets Vault"
     L1_CLAIMED_NO_PROVIDER --> L2_PROVIDER_READY_NO_SOUL: "Host Provider Pool 探测通过并绑定默认 consciousness 模型"
-    L2_PROVIDER_READY_NO_SOUL --> L3_SOUL_AWAKENED_CONFIG_NEEDED: "导入/新建 CCv3 角色卡并显式唤醒独立 {soul_id}.soul"
+    L2_PROVIDER_READY_NO_SOUL --> L3_SOUL_AWAKENED_CONFIG_NEEDED: "导入/新建 CCv3 角色卡并显式唤醒独立 {id}.agent"
     L3_SOUL_AWAKENED_CONFIG_NEEDED --> L4_SOUL_AWAKENED_NO_CHANNEL: "补齐必需扩展、Vault 引用与角色模型 Inherit/Override 绑定"
     L4_SOUL_AWAKENED_NO_CHANNEL --> L5_LIVE_READY: "签发 ScopedCapabilityToken 并配对首个合规 InteractionChannel"
 
     L5_LIVE_READY --> L4_SOUL_AWAKENED_NO_CHANNEL: "最后一个在线通道断连或解绑"
     L4_SOUL_AWAKENED_NO_CHANNEL --> L3_SOUL_AWAKENED_CONFIG_NEEDED: "必需扩展停用或模型绑定失效"
-    L5_LIVE_READY --> L1_CLAIMED_NO_PROVIDER: "撤销宿主 Provider 凭据 (保留角色卡与 .soul 存档)"
+    L5_LIVE_READY --> L1_CLAIMED_NO_PROVIDER: "撤销宿主 Provider 凭据 (保留角色卡与 .agent 存档)"
     L3_SOUL_AWAKENED_CONFIG_NEEDED --> L1_CLAIMED_NO_PROVIDER: "撤销宿主 Provider 凭据"
 
     note right of L5_LIVE_READY
@@ -369,14 +378,14 @@ stateDiagram-v2
 | :--- | :--- |
 | `L0_UNCLAIMED` | Owner 认领宿主、确认 `deployment_mode` 并初始化加密 Secrets Vault。新部署的角色卡、Soul 与挂载列表为空。 |
 | `L1_CLAIMED_NO_PROVIDER` | 在 Host Provider Pool 配置并在线验证真实模型，绑定必需的 `consciousness` 宿主默认模型（`vision` / `speech` 按需配置）。支持 OpenCode Go（`opencode_go`）、OpenAI-compatible、Anthropic、DeepSeek 与 Ollama。 |
-| `L2_PROVIDER_READY_NO_SOUL` | 创建空白 Character Card V3（`chara_card_v3`）或导入角色卡（无损保留未知 `extensions.<namespace>`），Owner 显式从静态卡唤醒独立的 `<soul_id>.soul`。 |
+| `L2_PROVIDER_READY_NO_SOUL` | 创建空白 Character Card V3（`chara_card_v3`）或导入角色卡（无损保留未知 `extensions.<namespace>`），Owner 显式从静态卡唤醒独立的 `<id>.agent`。 |
 | `L3_SOUL_AWAKENED_CONFIG_NEEDED` | 补齐必需扩展、Vault 引用及角色模型绑定（支持按模块 `Inherit` 或 `Override`）。未授权的可选传感器锁定为 `"blind"`，严禁凭空推断未观测事实。 |
 | `L4_SOUL_AWAKENED_NO_CHANNEL` | 绑定跨端 `Principal`，签发受限作用域 `ScopedCapabilityToken`，通过 `HandshakeManifest` 配对首个在线合规通道（如 `builtin.webchat`）。 |
 | `L5_LIVE_READY` | 全部前置条件满足，开始接纳 LIVE 话轮，`VirtualClock` 锁定 1x；任何前置条件失效时自动从首个缺口重新降级计算。 |
 
 ### 渐进式架构推演实验室（`labs/stage0` → `labs/stage10`）
 
-`ai0` 的每一层核心抽象都先在 [labs/](labs/README.md) 中以零产品依赖的可执行反例轨迹证伪，再收敛回主仓 `packages/`：
+`kernelbrand` 的每一层核心抽象都先在 [labs/](labs/README.md) 中以零产品依赖的可执行反例轨迹证伪，再收敛回主仓 `packages/`：
 
 - **`Stage 0 · 纸面形式化推演`**（[stage0-paper-traces](labs/stage0-paper-traces/index.ts)）：固定四态接地互斥不变量、四层物理实体引用完整性与 L0–L5 生命周期轨迹；
 - **`Stage 1 · 最小通用 Agent`**（[stage1-agent-core](labs/stage1-agent-core/index.ts)）：验证三层授权分栏、工具回执配对、首增量后禁重试与 `AbortSignal`；
@@ -392,7 +401,7 @@ stateDiagram-v2
 ### Monorepo 工程拓扑
 
 ```text
-ai0/
+kernelbrand/
 ├── packages/                                # 核心包与独立通用库
 │   ├── protocol/                            # 纯 Zod 机器契约唯一真相源
 │   ├── extension-core/                      # Cordis · Facet/Service/Hook · ScopedExtensionView 单调收窄
@@ -405,7 +414,7 @@ ai0/
 │   ├── storage/                             # Local-First node:sqlite WAL/FTS5 · 血缘图谱 · 跨快照真遗忘
 │   ├── gateway/                             # Channel A Protocol v0 + Channel B Admin REST/SSE + 令牌鉴权
 │   └── sdk/                                 # 零后门插件 SDK · 1:1 切面导出 · 无头目录发现加载器
-├── plugins/                                 # 一包多切面外置扩展生态（仅依赖 @ai0/protocol 与 @ai0/sdk）
+├── plugins/                                 # 一包多切面外置扩展生态（仅依赖 @kernelbrand/protocol 与 @kernelbrand/sdk）
 │   ├── agent-tools/                         # Tier I 一等标准工具包：workspace-tools / web-tools / utility-tools / mcp-bridge
 │   ├── skills-and-mcp/                      # 通用工程/调研元技能 SKILL.md 与伴侣示例技能
 │   ├── channels/                            # webchat / terminal 等交互通道
@@ -415,11 +424,12 @@ ai0/
 │   └── flows-and-assets/                    # 声明式流程与资产包
 ├── labs/                                    # Stage 0 -> Stage 10 渐进式形式化证伪实验套件
 ├── apps/
-│   ├── daemon/                              # @ai0/daemon：薄宿主装配 + 独立 pnpm agent CLI 入口
-│   └── console/                             # @ai0/console-webui：Owner 控制台（React 19 + MUI 9 + Vite 8）
-├── souls/
-│   ├── host/                                # 宿主基础设施与加密 Vault（初始零角色卡）
-│   └── <soul_id>.soul/                      # Owner 显式唤醒后生成的独立灵魂存档
+│   ├── daemon/                              # @kernelbrand/daemon：薄宿主装配 + 独立 pnpm agent CLI 入口
+│   └── console/                             # @kernelbrand/console-webui：Owner 控制台（React 19 + MUI 9 + Vite 8）
+├── .local-data/<product-id>/                # 本机运行数据，Git 整目录忽略
+│   ├── agents/host/                         # 宿主配置、角色卡和私有 Vault
+│   ├── agents/<id>.agent/                   # 实例、聊天数据库、附件与快照
+│   └── user-plugins/                        # 本机安装的插件
 ├── scripts/
 │   └── verify-architecture-boundaries.mjs   # 13 条仓库级 AST 架构不变量门禁
 └── docs/
@@ -438,7 +448,7 @@ ai0/
 ```bash
 pnpm install
 pnpm verify:boundaries          # 13 条 AST 架构不变量静态门禁
-pnpm build && pnpm typecheck    # 全仓 24 个工作区项目构建与类型检查
+pnpm build && pnpm typecheck    # 工作区构建与类型检查
 pnpm test:local                 # 使用临时目录与可控上游运行 Vitest 回归
 pnpm test:live-provider         # 在临时宿主探测真实 OpenCode Go 模型并完成一轮对话
 pnpm test:live-media            # 在独立 CLI 中读取临时 PNG/PDF 并验证真实模型回答
@@ -447,9 +457,9 @@ pnpm replay:golden              # 黄金回归场景明暗消融回放（22/22 �
 pnpm dev                        # 启动守护进程与 Owner 控制台 (http://127.0.0.1:4173)
 ```
 
-`pnpm test:live-provider` 需要在进程环境中设置 `AI0_LIVE_OPENCODE_GO_API_KEY` 和 `AI0_LIVE_OPENCODE_GO_MODEL`。模型 ID 必须是该 Key 可调用的聊天模型。测试通过环境变量引用获取凭据，并在临时宿主中验证模型探测、通道对话和追踪落库。缺少变量时命令会指出缺失项并返回失败。`pnpm verify:all` 也会运行此检查，可控上游回归可独立运行 `pnpm test:local`。
+`pnpm test:live-provider` 需要在进程环境中设置 `KERNELBRAND_LIVE_OPENCODE_GO_API_KEY` 和 `KERNELBRAND_LIVE_OPENCODE_GO_MODEL`。模型 ID 必须是该 Key 可调用的聊天模型。测试通过环境变量引用获取凭据，并在临时宿主中验证模型探测、通道对话和追踪落库。缺少变量时命令会指出缺失项并返回失败。`pnpm verify:all` 也会运行此检查，可控上游回归可独立运行 `pnpm test:local`。
 
-`pnpm test:live-media` 使用 `AI0_LIVE_MEDIA_API_KEY` 和 `AI0_LIVE_MEDIA_MODEL`，模型需同时支持工具调用、图片和 PDF。 `AI0_LIVE_MEDIA_PROVIDER` 默认是 `anthropic`，也可设为 `openai-compatible`。直连使用对应的官方 API 根地址，自定义网关通过 `AI0_LIVE_MEDIA_BASE_URL` 指定 HTTPS API 根地址。测试仅发送临时生成的图片和 PDF，校验真实模型识别的颜色、形状与文档验证码。无有效凭据时，可通过 `pnpm exec vitest run apps/daemon/src/cli-media-http.test.ts` 验证同一路径到本地 HTTP 服务的实际出站消息。 [媒体验收](docs/architecture/10-agent-workspace-tools.md)
+`pnpm test:live-media` 使用 `KERNELBRAND_LIVE_MEDIA_API_KEY` 和 `KERNELBRAND_LIVE_MEDIA_MODEL`，模型需同时支持工具调用、图片和 PDF。 `KERNELBRAND_LIVE_MEDIA_PROVIDER` 默认是 `anthropic`，也可设为 `openai-compatible`。直连使用对应的官方 API 根地址，自定义网关通过 `KERNELBRAND_LIVE_MEDIA_BASE_URL` 指定 HTTPS API 根地址。测试仅发送临时生成的图片和 PDF，校验真实模型识别的颜色、形状与文档验证码。无有效凭据时，可通过 `pnpm exec vitest run apps/daemon/src/cli-media-http.test.ts` 验证同一路径到本地 HTTP 服务的实际出站消息。 [媒体验收](docs/architecture/10-agent-workspace-tools.md)
 
 ### 2. 脱离 WebUI 与 HTTP 网关运行独立通用 Agent CLI（`pnpm agent`）
 
@@ -459,7 +469,7 @@ pnpm dev                        # 启动守护进程与 Owner 控制台 (http://
 # 离线沙箱烟雾验证（自动挂载 workspace-tools、utility-tools 并预绑定通用工程技能）
 pnpm agent --workspace . --sandbox --skill builtin.skill.systematic-code-engineering --prompt "List files and summarize"
 
-# 连接真实模型（读取 AI0_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY 或宿主只读配置）进入支持 Ctrl+C 打断的交互式 REPL
+# 连接真实模型（读取 KERNELBRAND_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY 或宿主只读配置）进入支持 Ctrl+C 打断的交互式 REPL
 pnpm agent --workspace /path/to/repo --enable-web --mcp-config ./mcp.json
 ```
 

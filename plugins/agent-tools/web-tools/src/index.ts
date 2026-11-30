@@ -2,9 +2,9 @@ import { htmlToMarkdown } from "./html-to-markdown.js";
 import { decodeUtf8, limitUtf8 } from "./utf8.js";
 import { z } from "zod";
 import { fetch as fetchWithDispatcher, type Response as DispatcherResponse } from "undici";
-import type { AgentToolDefinition, Ai0ExtensionManifest } from "@ai0/protocol";
-import { zodValueSchema, agentToolProviderFacet, consoleConfigSchemaFacet, defineExtensionPackage } from "@ai0/sdk";
-import rawManifest from "../ai0.extension.json" with { type: "json" };
+import type { AgentToolDefinition, KernelBrandExtensionManifest } from "@kernelbrand/protocol";
+import { zodValueSchema, agentToolProviderFacet, consoleConfigSchemaFacet, defineExtensionPackage } from "@kernelbrand/sdk";
+import rawManifest from "../kernelbrand.extension.json" with { type: "json" };
 import {
   assertSafePublicUrl,
   isBlockedIpAddress,
@@ -223,7 +223,7 @@ export function createWebToolDefinitions(config: WebToolsConfig = {}): AgentTool
             const res = await fetchImpl(endpointUrl.toString(), {
               method: "GET",
               redirect: "error",
-              headers: { Accept: "application/json", "User-Agent": "ai0-web-tools/1.1" },
+              headers: { Accept: "application/json", "User-Agent": "kernelbrand-web-tools/1.1" },
               signal: combinedSignal
             });
             if (!res.ok) return { status: "failed", error: `SearXNG HTTP ${res.status}` };
@@ -296,7 +296,7 @@ export function createWebToolDefinitions(config: WebToolsConfig = {}): AgentTool
               redirect: "error",
               headers: {
                 Accept: "text/html",
-                "User-Agent": "ai0-web-tools/1.1"
+                "User-Agent": "kernelbrand-web-tools/1.1"
               },
               signal: combinedSignal
             });
@@ -375,7 +375,7 @@ export function createWebToolDefinitions(config: WebToolsConfig = {}): AgentTool
               redirect: "manual" as const,
               headers: {
                 Accept: "text/html, text/plain, application/json;q=0.9, */*;q=0.5",
-                "User-Agent": "ai0-web-tools/1.1"
+                "User-Agent": "kernelbrand-web-tools/1.1"
               },
               signal: combinedSignal
             };
@@ -437,7 +437,7 @@ export function createWebToolDefinitions(config: WebToolsConfig = {}): AgentTool
   ];
 }
 
-const typedManifest = rawManifest as unknown as Omit<Ai0ExtensionManifest, "manifest_version">;
+const typedManifest = rawManifest as unknown as Omit<KernelBrandExtensionManifest, "manifest_version">;
 
 export const webToolsPackage = defineExtensionPackage({
   manifest: typedManifest,

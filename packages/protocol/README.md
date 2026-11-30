@@ -1,6 +1,6 @@
-# @ai0/protocol · 跨包契约
+# @kernelbrand/protocol · 跨包契约
 
-当通道、核心、宿主或插件需要对同一份数据作出一致解释时，从 `@ai0/protocol` 导入契约。包内使用 Zod 校验外部载荷，导出相应的 TypeScript 类型，也定义模型适配器等进程内接口。它没有对其他 `@ai0/*` 包的依赖。全部公开导出见[包入口](src/index.ts)。
+当通道、核心、宿主或插件需要对同一份数据作出一致解释时，从 `@kernelbrand/protocol` 导入契约。包内使用 Zod 校验外部载荷，导出相应的 TypeScript 类型，也定义模型适配器等进程内接口。它没有对其他 `@kernelbrand/*` 包的依赖。全部公开导出见[包入口](src/index.ts)。
 
 ## 按数据边界选择契约
 
@@ -14,7 +14,7 @@
 
 ## 接收外部输入
 
-例如，网关接收握手时调用 `HandshakeManifestSchema.parse(manifestInput)`，得到已校验的字段，再检查令牌及其适用范围。只在编译期引用形状时可用 `import type { HandshakeManifest } from "@ai0/protocol"`。通道握手体现了载荷校验与宿主授权各自发生的位置。[网关实现](../gateway/src/channel-ws-server.ts) · [握手及回执测试](src/core-v0/primitives.test.ts)
+例如，网关接收握手时调用 `HandshakeManifestSchema.parse(manifestInput)`，得到已校验的字段，再检查令牌及其适用范围。只在编译期引用形状时可用 `import type { HandshakeManifest } from "@kernelbrand/protocol"`。通道握手体现了载荷校验与宿主授权各自发生的位置。[网关实现](../gateway/src/channel-ws-server.ts) · [握手及回执测试](src/core-v0/primitives.test.ts)
 
 在仓库根目录运行协议回归。
 

@@ -1,4 +1,4 @@
-import type { AgentReplayTurn, AgentRound, AgentToolScope, AudienceScope, TaintLevel } from "@ai0/protocol";
+import type { AgentReplayTurn, AgentRound, AgentToolScope, AudienceScope, TaintLevel } from "@kernelbrand/protocol";
 import type { IVirtualClock } from "./virtual-clock.js";
 
 export interface PreemptedGoalFrame {

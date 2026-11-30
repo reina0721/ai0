@@ -2,21 +2,21 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { createUniversalAgent } from "@ai0/agent-runtime";
+import { createUniversalAgent } from "@kernelbrand/agent-runtime";
 import {
   SleepConsolidationWorker,
   VirtualClock,
   type CoordinatorStorageMutator as KernelCoordinatorStorage,
   type ReadOnlyCognitiveEventView
-} from "@ai0/cognition-core";
-import * as Protocol from "@ai0/protocol";
-import { cognitionMemoryProviderFacet, ExtensionCoreHost } from "@ai0/sdk";
+} from "@kernelbrand/cognition-core";
+import * as Protocol from "@kernelbrand/protocol";
+import { cognitionMemoryProviderFacet, ExtensionCoreHost } from "@kernelbrand/sdk";
 import {
   CoordinatorStorageMutator as SqliteStorageDriver,
   HardForgetEngine,
   HybridMemoryRetriever as HybridRetriever,
   InstanceArchiveManager
-} from "@ai0/storage";
+} from "@kernelbrand/storage";
 import { projectTurnTrace } from "./trace-projector.js";
 
 export class AssertionUndefinedPathError extends Error {
@@ -270,7 +270,7 @@ export class ScenarioReplayRunner {
     const scenario = Protocol.ScenarioPlaybookSchema.parse(playbook);
     const runs: ScenarioRunResult[] = [];
     for (const run of scenario.ablation_matrix_runs) {
-      const root = mkdtempSync(join(tmpdir(), "ai0-wo11-"));
+      const root = mkdtempSync(join(tmpdir(), "kernelbrand-wo11-"));
       const instanceDir = join(root, `${run.run_name}.agent`);
       mkdirSync(instanceDir, { recursive: true });
       let storage = new SqliteStorageDriver(join(instanceDir, "state", "agent_core.sqlite"));
@@ -296,7 +296,7 @@ export class ScenarioReplayRunner {
             extension_id: "scenario.memory",
             display_name: "Scenario SQLite Memory",
             version: "1.0.0",
-            author: "ai0",
+            author: "kernelbrand",
             carrier_kind: "native_code_plugin",
             facets: [cognitionMemoryProviderFacet.id],
             permissions: {

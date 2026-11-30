@@ -3,7 +3,7 @@ import {
   CharacterCardV3Schema,
   type AgentBlueprintV1,
   type CharacterCardV3
-} from "@ai0/protocol/character-card";
+} from "@kernelbrand/protocol/character-card";
 import { parse as parseYaml } from "yaml";
 import { blueprintFromCharacterCardV3, blueprintToCharacterCardV3, defaultBlueprintId } from "./blueprint.js";
 
@@ -16,7 +16,7 @@ export interface SerializeCharacterCardOptions {
 
 const nativeBlueprint = AgentBlueprintV1Schema.passthrough();
 const markdownBoundary = /^---[\t ]*\r?\n([\s\S]*?)\r?\n---[\t ]*(?:\r?\n([\s\S]*))?$/u;
-const studioExtension = "ai0.studio.v1";
+const studioExtension = "kernelbrand.studio.v1";
 const legacyStudioFields = [
   "exported_at", "avatar_emoji", "tagline", "primary_role", "public_role", "work_venue_role",
   "auto_switch_by_venue", "ontological_mode", "signature_phrases", "banned_cliches", "style_exemplars",
@@ -39,13 +39,13 @@ function readInput(input: BlueprintOrCardInput): Record<string, unknown> {
   const match = markdownBoundary.exec(source);
   if (!match) throw new SyntaxError("Unclosed character card Markdown frontmatter");
   const fields = readRecord(parseYaml(match[1]!));
-  if (fields.data || fields.spec === "agent_blueprint_v1" || fields.schema === "ai0.agent_blueprint.v1") return fields;
+  if (fields.data || fields.spec === "agent_blueprint_v1" || fields.schema === "kernelbrand.agent_blueprint.v1") return fields;
   return { ...fields, description: fields.description ?? match[2]?.trim() ?? "" };
 }
 
 function parseBlueprintRecord(record: Record<string, unknown>): AgentBlueprintV1 | undefined {
   if (record.spec === "agent_blueprint_v1") return nativeBlueprint.parse(record);
-  if (record.spec !== undefined || record.schema !== "ai0.agent_blueprint.v1") return;
+  if (record.spec !== undefined || record.schema !== "kernelbrand.agent_blueprint.v1") return;
 
   const displayName = record.display_name ?? record.name;
   const instructions = record.system_instructions ?? record.core_system_prompt;
@@ -106,14 +106,14 @@ function parseCardRecord(card: Record<string, unknown>): CharacterCardV3 {
   });
 }
 
-/** Parses a CCv3, legacy card or ai0 blueprint from text, UTF-8 bytes or an object. */
+/** Parses a CCv3, legacy card or kernelbrand blueprint from text, UTF-8 bytes or an object. */
 export function parseCharacterCardV3(input: CharacterCardInput): CharacterCardV3 {
   const record = readInput(input);
   const blueprint = parseBlueprintRecord(record);
   return blueprint ? blueprintToCharacterCardV3(blueprint) : parseCardRecord(record);
 }
 
-/** Parses an ai0 blueprint directly or projects a character card into one. */
+/** Parses an kernelbrand blueprint directly or projects a character card into one. */
 export function parseAgentBlueprint(input: BlueprintOrCardInput): AgentBlueprintV1 {
   const record = readInput(input);
   return parseBlueprintRecord(record) ?? blueprintFromCharacterCardV3(parseCardRecord(record));

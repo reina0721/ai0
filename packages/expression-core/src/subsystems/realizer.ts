@@ -1,10 +1,10 @@
-import { sortFacetsByPriority, type ExtensionHostView } from "@ai0/extension-core";
+import { sortFacetsByPriority, type ExtensionHostView } from "@kernelbrand/extension-core";
 import { expressionIntentDecoratorFacet, expressionMediaTranscoderFacet, expressionRealizerFacet } from "./facets.js";
 import { CommunicativeIntentEnvelopeSchema, DeliveryReceiptSchema, InteractionChannelSchema, type CommunicativeIntentEnvelope, type ExpressionEnvelope,
-  type ExpressionVocabulary, type InteractionChannel, type NegotiatedIntentDispatch } from "@ai0/protocol";
+  type ExpressionVocabulary, type InteractionChannel, type NegotiatedIntentDispatch } from "@kernelbrand/protocol";
 
-import type { EmbodiedPresentationStyle } from "@ai0/protocol";
-export type { EmbodiedPresentationStyle } from "@ai0/protocol";
+import type { EmbodiedPresentationStyle } from "@kernelbrand/protocol";
+export type { EmbodiedPresentationStyle } from "@kernelbrand/protocol";
 
 
 /** The caller owns the undelivered intent and may negotiate again when an endpoint changes. */

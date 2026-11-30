@@ -1,4 +1,4 @@
-import type { ConsoleNavigationItem } from "@ai0/sdk";
+import type { ConsoleNavigationItem } from "@kernelbrand/sdk";
 import ButtonBase from "@mui/material/ButtonBase";
 import Tooltip from "@mui/material/Tooltip";
 import type { ReactElement } from "react";
@@ -73,14 +73,14 @@ export function PolymorphicNavRail(props: PolymorphicNavRailProps): ReactElement
   });
 
   return (
-    <aside data-mode={props.mode} className={"ai0-polymorphic-nav-rail " + (props.className ?? "")}>
-      <div className="ai0-nav-rail__primary">
+    <aside data-mode={props.mode} className={"kernelbrand-polymorphic-nav-rail " + (props.className ?? "")}>
+      <div className="kernelbrand-nav-rail__primary">
         {props.onModeChange ? (
-          <div className="ai0-nav-toggle">
+          <div className="kernelbrand-nav-toggle">
             <RippleButton
               variant="ghost"
               size="sm"
-              className="ai0-icon-button"
+              className="kernelbrand-icon-button"
               ariaLabel={mini ? "展开导航" : "折叠导航"}
               disabled={props.preferencesDisabled}
               onClick={() => props.onModeChange?.(mini ? "expanded" : "mini")}
@@ -89,10 +89,10 @@ export function PolymorphicNavRail(props: PolymorphicNavRailProps): ReactElement
             </RippleButton>
           </div>
         ) : null}
-        <nav aria-label="控制台主导航" className="ai0-grouped-navigation">
+        <nav aria-label="控制台主导航" className="kernelbrand-grouped-navigation">
           {groups.map((group) => (
-            <div key={group.id} className="ai0-nav-group" data-nav-group={group.id}>
-              {!mini ? <div className="ai0-nav-group__label">{group.title}</div> : null}
+            <div key={group.id} className="kernelbrand-nav-group" data-nav-group={group.id}>
+              {!mini ? <div className="kernelbrand-nav-group__label">{group.title}</div> : null}
               {group.items.map((item) => {
                 const isDynamic =
                   chatPluginLinks.some((entry) => entry.id === item.id) ||
@@ -111,16 +111,16 @@ export function PolymorphicNavRail(props: PolymorphicNavRailProps): ReactElement
                     aria-current={active ? "page" : undefined}
                     data-domain-id={item.domainId}
                     data-nav-path={item.path}
-                    className={"ai0-nav-rail__item" + (active ? " is-active" : "")}
+                    className={"kernelbrand-nav-rail__item" + (active ? " is-active" : "")}
                     onClick={(event) => {
                       if (!props.onNavigate || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                       event.preventDefault();
                       props.onNavigate(item.path, item.domainId);
                     }}
                   >
-                    <span className="ai0-nav-rail__indicator" aria-hidden="true" />
+                    <span className="kernelbrand-nav-rail__indicator" aria-hidden="true" />
                     {renderConsoleIcon(item.icon, 16)}
-                    {!mini ? <span className="ai0-client-nav-label">{item.label}</span> : null}
+                    {!mini ? <span className="kernelbrand-client-nav-label">{item.label}</span> : null}
                   </ButtonBase>
                 );
                 return mini ? (

@@ -1,4 +1,4 @@
-import type { AgentReplayTurn, AgentRequestMessage } from "@ai0/protocol";
+import type { AgentReplayTurn, AgentRequestMessage } from "@kernelbrand/protocol";
 import { describe, expect, it } from "vitest";
 import { createUniversalAgent } from "./index.js";
 

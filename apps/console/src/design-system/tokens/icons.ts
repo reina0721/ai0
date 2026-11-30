@@ -26,7 +26,7 @@ const icons = {
 export type ConsoleIconName = "logo" | keyof typeof icons;
 
 export function renderConsoleIcon(name: ConsoleIconName, size = 16, className?: string): ReactElement {
-  const classes = "ai0-icon " + (className ?? "");
+  const classes = "kernelbrand-icon " + (className ?? "");
   if (name === "logo") {
     return createElement("svg", {
       className: classes, width: size, height: size, viewBox: "0 0 24 24", fill: "currentColor", "aria-hidden": true

@@ -4,15 +4,15 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { InMemoryCognitiveMemoryProvider } from "@ai0/cognition-core";
-import type { AgentModelAdapter, CognitionMemoryRecord, CognitionMemoryRevisionOutcome } from "@ai0/protocol";
-import { cognitionMemoryProviderFacet } from "@ai0/sdk";
+import { InMemoryCognitiveMemoryProvider } from "@kernelbrand/cognition-core";
+import type { AgentModelAdapter, CognitionMemoryRecord, CognitionMemoryRevisionOutcome } from "@kernelbrand/protocol";
+import { cognitionMemoryProviderFacet } from "@kernelbrand/sdk";
 import { describe, expect, it, vi } from "vitest";
 import { createStandaloneCliAgent, parseAgentCliArgs, runAgentCli } from "./agent-cli.js";
 
 describe("standalone pnpm agent CLI (apps/daemon/src/agent-cli.ts)", () => {
   it("persists native history and searches it from another CLI session only when an external database is supplied", async () => {
-    const directory = mkdtempSync(join(tmpdir(), "ai0-cli-history-"));
+    const directory = mkdtempSync(join(tmpdir(), "kernelbrand-cli-history-"));
     const workspace = join(directory, "workspace");
     const otherWorkspace = join(directory, "other-workspace");
     const db = join(directory, "private", "history.sqlite");
@@ -76,7 +76,7 @@ describe("standalone pnpm agent CLI (apps/daemon/src/agent-cli.ts)", () => {
   });
 
   it("binds external LSP configuration and trusts a root instruction only at the Owner-pinned version", async () => {
-    const directory = mkdtempSync(join(tmpdir(), "ai0-cli-owner-config-"));
+    const directory = mkdtempSync(join(tmpdir(), "kernelbrand-cli-owner-config-"));
     const workspace = join(directory, "workspace");
     const config = join(directory, "lsp.json");
     mkdirSync(workspace);
@@ -109,7 +109,7 @@ describe("standalone pnpm agent CLI (apps/daemon/src/agent-cli.ts)", () => {
   });
 
   it("cancels an in-flight local model request and removes its SIGINT handler", async () => {
-    const directory = mkdtempSync(join(tmpdir(), "ai0-agent-cli-interrupt-"));
+    const directory = mkdtempSync(join(tmpdir(), "kernelbrand-agent-cli-interrupt-"));
     const originalListeners = process.listenerCount("SIGINT");
     let requests = 0;
     const server = createServer(() => {
@@ -120,7 +120,7 @@ describe("standalone pnpm agent CLI (apps/daemon/src/agent-cli.ts)", () => {
     const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
     const errors: string[] = [];
     const output: string[] = [];
-    for (const key of ["AI0_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"]) vi.stubEnv(key, "");
+    for (const key of ["KERNELBRAND_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"]) vi.stubEnv(key, "");
     try {
       const status = await runAgentCli(["--workspace", directory, "--provider", "ollama", "--model", "fixture", "--base-url", baseUrl,
         "--prompt", "Wait for the local fixture."], { writeOut: text => output.push(text), writeErr: text => errors.push(text) });
@@ -138,7 +138,7 @@ describe("standalone pnpm agent CLI (apps/daemon/src/agent-cli.ts)", () => {
   });
 
   it("passes local Docker options to the workspace tool provider", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "ai0-agent-cli-workspace-"));
+    const dir = mkdtempSync(join(tmpdir(), "kernelbrand-agent-cli-workspace-"));
     const args = parseAgentCliArgs([
       "--workspace", dir, "--allow-command", "--docker-image=fixture:dev", "--docker-wsl-distribution", "Ubuntu-24.04", "--sandbox"
     ]);
@@ -157,7 +157,7 @@ describe("standalone pnpm agent CLI (apps/daemon/src/agent-cli.ts)", () => {
   });
 
   it("auto-discovers builtin toolpacks & SKILL.md manuals headlessly and binds --skill into developer_frame", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "ai0-agent-cli-"));
+    const dir = mkdtempSync(join(tmpdir(), "kernelbrand-agent-cli-"));
     try {
       writeFileSync(join(dir, "README.md"), "# Sample Workspace\n", "utf8");
       const outChunks: string[] = [];
@@ -199,7 +199,7 @@ describe("standalone pnpm agent CLI (apps/daemon/src/agent-cli.ts)", () => {
     { memorySource: "failing extension", error: "MEMORY_REVISION_TARGET_UNCONFIRMED" },
     { memorySource: "hanging extension", error: "MEMORY_REVISION_TARGET_UNCONFIRMED" }
   ])("reports the actual memory revision result for $memorySource", async ({ memorySource, error }) => {
-    const dir = mkdtempSync(join(tmpdir(), "ai0-agent-cli-memory-"));
+    const dir = mkdtempSync(join(tmpdir(), "kernelbrand-agent-cli-memory-"));
     const targetMemoryId = "mem_target";
     const dependentMemoryId = "mem_dependent";
     const unrelatedMemoryId = "mem_unrelated";

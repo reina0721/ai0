@@ -1,4 +1,4 @@
-import type { ProviderSource } from "@ai0/protocol";
+import type { ProviderSource } from "@kernelbrand/protocol";
 import { useRef, useState } from "react";
 import { useConsole } from "../context/ConsoleContext.js";
 

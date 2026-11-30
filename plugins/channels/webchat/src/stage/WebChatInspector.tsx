@@ -43,7 +43,7 @@ export function WebChatInspector(props: WebChatInspectorProps) {
     <aside
       id={id}
       ref={panel}
-      className="ai0-chat-inspector"
+      className="kernelbrand-chat-inspector"
       aria-labelledby={labelId}
       tabIndex={-1}
       onKeyDown={(event) => {
@@ -53,29 +53,29 @@ export function WebChatInspector(props: WebChatInspectorProps) {
         }
       }}
     >
-      <header className="ai0-chat-inspector__header">
+      <header className="kernelbrand-chat-inspector__header">
         <h2 id={labelId}>会话详情</h2>
-        <IconButton className="ai0-chat-icon-action" size="small" aria-label="关闭会话详情" onClick={onClose}>
+        <IconButton className="kernelbrand-chat-icon-action" size="small" aria-label="关闭会话详情" onClick={onClose}>
           <X size={15} aria-hidden="true" />
         </IconButton>
       </header>
-      <div className="ai0-chat-inspector__body">
+      <div className="kernelbrand-chat-inspector__body">
         {turn ? (
           <>
-            <section className="ai0-chat-inspector__summary">
+            <section className="kernelbrand-chat-inspector__summary">
               <div><b>{status}</b>{provider ? <code>{provider.name} · {provider.model}</code> : null}</div>
               <p>{turn.userText}</p>
               {turn.traceId ? <code>{turn.traceId}</code> : null}
             </section>
             <ProcessDetails turn={turn} />
             {typeof rendered === "number" ? (
-              <section className="ai0-chat-inspector__section">
+              <section className="kernelbrand-chat-inspector__section">
                 <h3>送达回执</h3>
                 <p>{turn.status === "interrupted" ? "已打断 · " : ""}已显示 {rendered} 字</p>
               </section>
             ) : null}
           </>
-        ) : <p className="ai0-chat-inspector__state">开始对话后，这里会显示本轮处理阶段与送达记录。</p>}
+        ) : <p className="kernelbrand-chat-inspector__state">开始对话后，这里会显示本轮处理阶段与送达记录。</p>}
       </div>
     </aside>
   );
@@ -86,7 +86,7 @@ export function WebChatInspector(props: WebChatInspectorProps) {
       anchor="right"
       onClose={onClose}
       transitionDuration={reduceMotion ? 0 : 190}
-      slotProps={{ paper: { className: "ai0-chat-inspector-drawer", "aria-labelledby": labelId } }}
+      slotProps={{ paper: { className: "kernelbrand-chat-inspector-drawer", "aria-labelledby": labelId } }}
     >{content}</Drawer>
   ) : content;
 }

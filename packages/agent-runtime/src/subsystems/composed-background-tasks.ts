@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { AgencyTaskRecord, AgencyTaskWorker, ToolLoopTaskExecutionOptions, ToolLoopTaskExecutionResult } from "@ai0/cognition-core";
-import type { AgentModelAdapter, AgentToolScope, AudienceScope, CapabilityRisk, PrincipalTrust, SubagentDelegationParams, TaintLevel } from "@ai0/protocol";
+import type { AgencyTaskRecord, AgencyTaskWorker, ToolLoopTaskExecutionOptions, ToolLoopTaskExecutionResult } from "@kernelbrand/cognition-core";
+import type { AgentModelAdapter, AgentToolScope, AudienceScope, CapabilityRisk, PrincipalTrust, SubagentDelegationParams, TaintLevel } from "@kernelbrand/protocol";
 import type { ObservedMemorySourceEvent } from "./composed-memory.js";
 import { ContinuableSubagents, type ContinuableSubagentOptions, type SubagentParent } from "./continuable-subagents.js";
 

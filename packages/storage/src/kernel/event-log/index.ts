@@ -3,7 +3,7 @@ import type {
   PrincipalTrust,
   SensorModality,
   VenueType
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
 export const EVENT_CATEGORIES = [
   "perception_committed",

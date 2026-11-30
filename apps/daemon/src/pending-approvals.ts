@@ -1,8 +1,8 @@
-import type { PendingApprovalsPage } from "@ai0/protocol";
-import { readInstanceArchiveConfig } from "@ai0/storage";
+import type { PendingApprovalsPage } from "@kernelbrand/protocol";
+import { readInstanceArchiveConfig } from "@kernelbrand/storage";
 import { z } from "zod";
 import { targetMode, type DaemonAdminHandler } from "./admin-handler-context.js";
-import type { Ai0DaemonRuntime } from "./daemon-runtime.js";
+import type { KernelBrandDaemonRuntime } from "./daemon-runtime.js";
 
 const ApprovalCursorSchema = z.object({
   version: z.literal(1),
@@ -23,7 +23,7 @@ function readCursor(encoded: string): z.infer<typeof ApprovalCursorSchema> | und
   }
 }
 
-export function activeApprovalInstanceId(runtime: Ai0DaemonRuntime): string {
+export function activeApprovalInstanceId(runtime: KernelBrandDaemonRuntime): string {
   return readInstanceArchiveConfig(runtime.instanceDir).manifest.instance_id;
 }
 

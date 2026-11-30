@@ -16,7 +16,7 @@ import {
   OrchestrationRulesSchema,
   ReferenceBookYamlSchema,
   SkillMarkdownFrontmatterSchema
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import { z } from "zod";
 
 import { CoordinatorStorageMutator } from "../../kernel/sqlite/database-driver.js";

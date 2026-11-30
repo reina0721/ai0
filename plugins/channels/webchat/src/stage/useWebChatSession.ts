@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Ai0StageMode } from "@ai0/sdk";
-import type { ChannelGreetingOptions } from "@ai0/protocol";
+import type { KernelBrandStageMode } from "@kernelbrand/sdk";
+import type { ChannelGreetingOptions } from "@kernelbrand/protocol";
 import {
   createWebChatProtocolApi, isFinishedChatRun, spokenCharOffset, WebChatHttpError,
   type WebChatHistoryTurn, type WebChatReceipt, type WebChatRun, type WebChatStatus, type WebChatStreamChunk
@@ -86,7 +86,7 @@ export function useWebChatSession(
   protocolBasePath: string,
   channelId: string,
   authToken: string,
-  mode: Ai0StageMode,
+  mode: KernelBrandStageMode,
   instanceId: string,
   visible: boolean
 ) {
@@ -95,8 +95,8 @@ export function useWebChatSession(
     [protocolBasePath, channelId, authToken, mode]
   );
   const targetInstance = mode === "sandbox" ? "sandbox:console" : "live";
-  const storageKey = `ai0:webchat:hidden:${instanceId}:${targetInstance}`;
-  const greetingKey = JSON.stringify(["ai0.webchat.greeting", instanceId, channelId, targetInstance]);
+  const storageKey = `kernelbrand:webchat:hidden:${instanceId}:${targetInstance}`;
+  const greetingKey = JSON.stringify(["kernelbrand.webchat.greeting", instanceId, channelId, targetInstance]);
   const active = useRef<ActiveRun | null>(null);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const currentTurns = useRef(turns);

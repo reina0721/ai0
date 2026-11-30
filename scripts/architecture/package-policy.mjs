@@ -16,7 +16,7 @@ export const SHARED_LIBRARY_DEPENDENCIES = {
   "model-providers": []
 };
 export const INTERNAL_ALLOWLIST = { ...CORE_PACKAGE_DEPENDENCIES, ...SHARED_LIBRARY_DEPENDENCIES };
-export const PLUGIN_ALLOWED_INTERNAL_DEPENDENCIES = new Set(["@ai0/protocol", "@ai0/sdk"]);
+export const PLUGIN_ALLOWED_INTERNAL_DEPENDENCIES = new Set(["@kernelbrand/protocol", "@kernelbrand/sdk"]);
 export const AGENT_DOMAIN_TERMS = /D2_HOMEOSTASIS_AFFECT|SoulArchive|Lorebook|blush_level|user_eyes|local-persona-synthesizer/u;
 export const HOST_CONSOLE_FORBIDDEN_PLUGIN_DEPS = [
   "@assistant-ui/react",

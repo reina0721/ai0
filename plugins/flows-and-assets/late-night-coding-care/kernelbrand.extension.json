@@ -3,7 +3,7 @@
   "extension_id": "builtin.late-night-coding-care",
   "display_name": "深夜编程关怀",
   "version": "1.0.0",
-  "author": "ai0-official",
+  "author": "kernelbrand-official",
   "carrier_kind": "visual_cognitive_flow",
   "facets": [
     "extension.asset_codec"

@@ -1,4 +1,4 @@
-import type { AudienceScope, StateDomain } from "@ai0/protocol";
+import type { AudienceScope, StateDomain } from "@kernelbrand/protocol";
 import {
   formatDynamicContractId,
   type DynamicContractCoordinates,

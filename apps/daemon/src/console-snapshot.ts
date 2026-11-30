@@ -1,7 +1,7 @@
 import { profileMounts } from "./knowledge-service.js";
-import { listKnowledgeCollections } from "@ai0/storage";
+import { listKnowledgeCollections } from "@kernelbrand/storage";
 import { join } from "node:path";
-import type { ConsoleLiveSnapshot } from "@ai0/console-webui";
+import type { ConsoleLiveSnapshot } from "@kernelbrand/console-webui";
 import {
   ensureOrthogonalStores,
   isTaskExecutionApproved,
@@ -10,16 +10,16 @@ import {
   listHostCharacterCards,
   readConsoleStudioConfig,
   readInstanceArchiveConfig
-} from "@ai0/storage";
+} from "@kernelbrand/storage";
 import { readRedactionLedgerCount } from "./admin-handler-context.js";
 import { buildConversationsList } from "./studio-conversations.js";
 import { readStudioSearchReceipt, reconcileStudioTasks } from "./studio-tasks.js";
 import { projectContinuousState } from "./state-observation.js";
 import { projectModelUsages } from "./provider-model-usage.js";
 import { hostProviderTemplates } from "./host-provider-presets.js";
-import type { Ai0DaemonRuntime } from "./daemon-runtime.js";
+import type { KernelBrandDaemonRuntime } from "./daemon-runtime.js";
 
-export async function buildConsoleLiveSnapshot(runtime: Ai0DaemonRuntime, mode: "live" | "sandbox" = "live"): Promise<ConsoleLiveSnapshot> {
+export async function buildConsoleLiveSnapshot(runtime: KernelBrandDaemonRuntime, mode: "live" | "sandbox" = "live"): Promise<ConsoleLiveSnapshot> {
   const lifetime = runtime.targetSignal(mode);
   lifetime.throwIfAborted();
   if (mode === "live" && runtime.hasActiveInstance) reconcileStudioTasks(runtime);

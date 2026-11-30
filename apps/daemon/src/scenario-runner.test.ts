@@ -1,4 +1,4 @@
-import { ExtensionCoreHost, cognitionSleepOrganFacet } from "@ai0/sdk";
+import { ExtensionCoreHost, cognitionSleepOrganFacet } from "@kernelbrand/sdk";
 import { describe, expect, it, vi } from "vitest";
 import { bundlePrivacyScrubbedCreatorAsset } from "./asset-bundler.js";
 import {
@@ -19,7 +19,7 @@ describe("ScenarioReplayRunner & privacy asset scrubber", () => {
       redaction_ledger: ["secret hash"],
       api_key: "sk-123456"
     });
-    expect(bundle.filename).toBe("creator-asset.ai0pack");
+    expect(bundle.filename).toBe("creator-asset.kernelbrandpack");
     expect(bundle.excluded_keys).toEqual(["api_key", "event_log", "memories", "redaction_ledger"]);
   });
 

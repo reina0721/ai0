@@ -7,7 +7,7 @@ test("onboards a character with a model ID entered for an existing provider with
   const bootstrap = await request.get("/api/studio/bootstrap?mode=live");
   expect(bootstrap.ok()).toBe(true);
   const { ownerToken, snapshot } = await bootstrap.json();
-  const headers = { "x-ai0-owner-token": ownerToken };
+  const headers = { "x-kernelbrand-owner-token": ownerToken };
   const originalId = snapshot.availableInstances?.find((instance: { active: boolean }) => instance.active)?.id;
   const sourcesPath = "/api/admin/v1/integrations/sources";
   const onboardingPath = "/api/studio/onboarding";
@@ -114,7 +114,7 @@ test("authors and saves a blank card, then edits and exports one of two independ
   const bootstrap = await request.get("/api/studio/bootstrap?mode=live");
   expect(bootstrap.ok()).toBe(true);
   const { ownerToken, snapshot } = await bootstrap.json();
-  const headers = { "x-ai0-owner-token": ownerToken };
+  const headers = { "x-kernelbrand-owner-token": ownerToken };
   const originalId = snapshot.availableInstances?.find((instance: { active: boolean }) => instance.active)?.id;
   const prefix = "card-e2e-" + Date.now().toString(36);
   const first = prefix + "-a";
@@ -216,7 +216,7 @@ test("authors and saves a blank card, then edits and exports one of two independ
 
 test("switches a new WebChat greeting and sends only its matching worldbook entry", async ({ page, request }) => {
   const bootstrap = await (await request.get("/api/studio/bootstrap?mode=live")).json();
-  const headers = { "x-ai0-owner-token": bootstrap.ownerToken };
+  const headers = { "x-kernelbrand-owner-token": bootstrap.ownerToken };
   const originalId = bootstrap.snapshot.availableInstances?.find((instance: { active: boolean }) => instance.active)?.id;
   const sourceId = "browser-character-greeting";
   const slug = sourceId + "-" + Date.now().toString(36);

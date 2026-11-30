@@ -1,14 +1,16 @@
 import { isBuiltin } from "node:module";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { loadProductConfig } from "../../scripts/product-config.mjs";
+import { brandConsoleHtml } from "../../scripts/product-html.mjs";
 
-const DAEMON_TARGET = process.env.AI0_DAEMON_URL ?? "http://127.0.0.1:4174";
-const CONSOLE_PORT = Number(process.env.AI0_PORT ?? 4173);
-const workspaceModule = /\/(?:packages|node_modules\/@ai0)\/([^/]+)\/(?:src|dist)\/(.+)/u;
+const DAEMON_TARGET = process.env.KERNELBRAND_DAEMON_URL ?? "http://127.0.0.1:4174";
+const CONSOLE_PORT = Number(process.env.KERNELBRAND_PORT ?? 4173);
+const workspaceModule = /\/(?:packages|node_modules\/@kernelbrand)\/([^/]+)\/(?:src|dist)\/(.+)/u;
 
 function modelProvidersBrowserBoundary(): Plugin {
   return {
-    name: "ai0-model-providers-browser-boundary",
+    name: "kernelbrand-model-providers-browser-boundary",
     apply: "build",
     generateBundle() {
       const metadata: string[] = [];
@@ -44,7 +46,12 @@ function modelProvidersBrowserBoundary(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), modelProvidersBrowserBoundary()],
+  envPrefix: [],
+  plugins: [
+    react(),
+    { name: "public-product-title", transformIndexHtml: html => brandConsoleHtml(html, loadProductConfig().name) },
+    modelProvidersBrowserBoundary()
+  ],
   optimizeDeps: { include: ["@xterm/xterm"] },
   resolve: {
     conditions: ["development"]

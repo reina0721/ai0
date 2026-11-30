@@ -1,5 +1,5 @@
-import { ModelRequestJournal, type UpstreamStreamRequest } from "@ai0/model-providers";
-import type { AgentStepManifest, PreparedAgentRequest } from "@ai0/protocol";
+import { ModelRequestJournal, type UpstreamStreamRequest } from "@kernelbrand/model-providers";
+import type { AgentStepManifest, PreparedAgentRequest } from "@kernelbrand/protocol";
 import { expect, it, vi } from "vitest";
 import { createUpstreamAgentAdapter, recordPreparedModelStep } from "./upstream-agent-adapter.js";
 

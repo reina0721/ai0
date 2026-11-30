@@ -9,9 +9,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
-import type { DiscoveredRemoteModel, ModelInstance, ProviderCatalogSource, ProviderSource, ChannelTokenUsage, InstanceProfileAndCapabilitiesConfig } from "@ai0/protocol";
-import { ModelInstanceSchema, ProviderSourceSchema } from "@ai0/protocol";
-import { agentToolProviderFacet } from "@ai0/sdk";
+import type { DiscoveredRemoteModel, ModelInstance, ProviderCatalogSource, ProviderSource, ChannelTokenUsage, InstanceProfileAndCapabilitiesConfig } from "@kernelbrand/protocol";
+import { ModelInstanceSchema, ProviderSourceSchema } from "@kernelbrand/protocol";
+import { agentToolProviderFacet } from "@kernelbrand/sdk";
 import {
   addSourceApiKey,
   deleteHostVaultKey,
@@ -20,7 +20,7 @@ import {
   saveHostVaultKey,
   upsertProviderSource,
   writeHostInfrastructureConfig
-} from "@ai0/storage";
+} from "@kernelbrand/storage";
 import { expect, it, vi } from "vitest";
 
 import { updateStudioConfig } from "./studio-config.js";
@@ -204,7 +204,7 @@ it.for(["openai_compatible", "anthropic"] as const)("sends positioned character 
     const before = bodies.length;
     const current = "CURRENT-" + id + " meteor";
     const run = await app.request("/protocol/v0/channel/runs", {
-      method: "POST", headers: { "x-ai0-owner-token": runtime.ownerMasterToken, "content-type": "application/json" },
+      method: "POST", headers: { "x-kernelbrand-owner-token": runtime.ownerMasterToken, "content-type": "application/json" },
       body: JSON.stringify({ requestId: randomUUID(), thread: "identity-thread", channelId: "builtin.webchat", mode: "live", text: current })
     });
     expect(run.status).toBe(200);
@@ -276,7 +276,7 @@ it.for(["openai_compatible", "anthropic"] as const)("sends positioned character 
     const current = "boundary-input-" + route;
     if (route === "runs") {
       const run = await app.request("/protocol/v0/channel/runs", {
-        method: "POST", headers: { "x-ai0-owner-token": runtime.ownerMasterToken, "content-type": "application/json" },
+        method: "POST", headers: { "x-kernelbrand-owner-token": runtime.ownerMasterToken, "content-type": "application/json" },
         body: JSON.stringify({ requestId: randomUUID(), thread: "boundary-runs", channelId: "builtin.webchat", mode: "live", text: current })
       });
       expect(run.status).toBe(200);
@@ -398,14 +398,16 @@ it("checks Vault credentials before declaring a chat model ready and uses the ne
   });
 
   const countBeforeCli = requests.length;
+  const cliWorkspace = mkdtempSync(join(tmpdir(), "provider-cli-workspace-"));
+  ctx.onTestFinished(() => rmSync(cliWorkspace, { recursive: true, force: true }));
   const tsxLoader = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
   const { stdout } = await promisify(execFile)(process.execPath, [
     "--conditions=development", "--import", tsxLoader,
     fileURLToPath(new URL("./agent-cli.ts", import.meta.url)),
     "--prompt", "Use the remaining model from the CLI."
   ], {
-    cwd: dirname(instancesRoot),
-    env: { ...process.env, AI0_API_KEY: "", OPENAI_API_KEY: "", ANTHROPIC_API_KEY: "" }
+    cwd: cliWorkspace,
+    env: { ...process.env, KERNELBRAND_DATA_DIR: dirname(instancesRoot), KERNELBRAND_API_KEY: "", OPENAI_API_KEY: "", ANTHROPIC_API_KEY: "" }
   });
   expect(stdout).toContain(replyFor(backupModel));
   expect(requests.length).toBeGreaterThan(countBeforeCli);
@@ -422,7 +424,7 @@ it("checks Vault credentials before declaring a chat model ready and uses the ne
       data: {
         name: "Explicit Vault binding",
         extensions: {
-          "ai0.blueprint.v1": {
+          "kernelbrand.blueprint.v1": {
             capability_slot_overrides: { reasoning: { mode: "Override", modelInstanceId: primary.id } }
           }
         }
@@ -465,7 +467,7 @@ it("resumes an approval using the saved model instance and its current Vault cre
       .map(value => `data: ${JSON.stringify(value)}\n\n`).join("") + "data: [DONE]\n\n");
   });
   const url = await listen(server);
-  const root = mkdtempSync(join(tmpdir(), "ai0-pinned-approval-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-pinned-approval-"));
   const ownerMasterToken = "test-approval-owner";
   const sourceId = "approval-source";
   const oldKey = "test-approval-key-before-restart";
@@ -541,12 +543,12 @@ it("resumes an approval using the saved model instance and its current Vault cre
     const rotated = readHostInfrastructureConfig(runtime.hostDir);
     const app = createUnifiedDaemonHttpApp(runtime);
     const resume = () => app.request(`/api/admin/v1/runtime/approvals/${id}`, {
-      method: "POST", headers: { "x-ai0-owner-token": ownerMasterToken, "content-type": "application/json" },
+      method: "POST", headers: { "x-kernelbrand-owner-token": ownerMasterToken, "content-type": "application/json" },
       body: JSON.stringify({ action: "approve" })
     });
     writeHostInfrastructureConfig(runtime.hostDir, { ...rotated, modelInstances: [fallback, { ...original, enabled: false }] });
     const list = () => app.request("/api/admin/v1/runtime/approvals", {
-      headers: { "x-ai0-owner-token": ownerMasterToken }
+      headers: { "x-kernelbrand-owner-token": ownerMasterToken }
     });
     const pending = await list();
     expect(pending.status).toBe(200);
@@ -585,7 +587,7 @@ it("resumes an approval using the saved model instance and its current Vault cre
 });
 
 it("uses the host template adapter for unavailable local catalogs without replacing an upstream cache", async () => {
-  const tempRoot = mkdtempSync(join(tmpdir(), "ai0-local-model-catalog-"));
+  const tempRoot = mkdtempSync(join(tmpdir(), "kernelbrand-local-model-catalog-"));
   const ownerMasterToken = "local-model-catalog-token";
   const runtime = createDefaultDaemonRuntime({
     instanceDir: join(tempRoot, "test.agent"),
@@ -604,7 +606,7 @@ it("uses the host template adapter for unavailable local catalogs without replac
   vi.stubGlobal("fetch", fetchMock);
   const catalog = async () => {
     const response = await app.request(`/api/admin/v1/integrations/sources/${sourceId}/fetch-models`, {
-      method: "POST", headers: { "x-ai0-owner-token": ownerMasterToken }
+      method: "POST", headers: { "x-kernelbrand-owner-token": ownerMasterToken }
     });
     expect(response.status).toBe(200);
     return await response.json() as ModelCatalogResponse;
@@ -628,7 +630,7 @@ it("uses the host template adapter for unavailable local catalogs without replac
 });
 
 it("discovers, imports, probes and uses hosted models through real admin and WebChat requests", async () => {
-  const tempRoot = mkdtempSync(join(tmpdir(), "ai0-hosted-models-"));
+  const tempRoot = mkdtempSync(join(tmpdir(), "kernelbrand-hosted-models-"));
   const ownerToken = "hosted-model-e2e-owner-token";
   const requests: UpstreamRequest[] = [];
   let goCatalogStatus = 200;
@@ -690,7 +692,7 @@ it("discovers, imports, probes and uses hosted models through real admin and Web
   try {
     const upstream = await listen(mockUpstream);
     const daemon = await listen(server);
-    const headers = { "x-ai0-owner-token": ownerToken, "content-type": "application/json" };
+    const headers = { "x-kernelbrand-owner-token": ownerToken, "content-type": "application/json" };
 
     async function admin<T>(path: string, method: "GET" | "POST" | "PUT" | "PATCH" = "GET", body?: object, status = 200): Promise<T> {
       const response = await fetch(`${daemon}/api/admin/v1/${path}`, { headers, method, body: body && JSON.stringify(body) });
@@ -711,7 +713,7 @@ it("discovers, imports, probes and uses hosted models through real admin and Web
       const frames = raw.split("\n").filter((line) => line.startsWith("data: {")).map((line) => JSON.parse(line.slice(6)) as {
         type: string;
         delta?: string;
-        data?: { provider?: { model: string }; process?: import("@ai0/protocol").ChannelRunProcess };
+        data?: { provider?: { model: string }; process?: import("@kernelbrand/protocol").ChannelRunProcess };
       });
       expect(frames.filter((frame) => frame.type === "text-delta").map((frame) => frame.delta).join("")).toBe(replyFor(modelId));
       expect(frames.some((frame) => frame.data?.provider?.model === modelId)).toBe(true);
@@ -826,7 +828,7 @@ it("discovers, imports, probes and uses hosted models through real admin and Web
         expect(inference.map((request) => request.headers.authorization)).toEqual(
           Array.from({ length: 4 }, () => [`Bearer ${limitedKey}`, `Bearer ${apiKey}`]).flat()
         );
-        expect(inference.every(({ headers }) => /\bai0\b/iu.test(headers["user-agent"] ?? ""))).toBe(true);
+        expect(inference.every(({ headers }) => /\bkernelbrand\b/iu.test(headers["user-agent"] ?? ""))).toBe(true);
         expect(goSessions.every((session) => typeof session === "string" && session.length > 0)).toBe(true);
         expect(goSessions).toEqual([goSessions[0], goSessions[0], goSessions[2], goSessions[2], goSessions[2], goSessions[2], goSessions[6], goSessions[6]]);
         expect(new Set(goSessions).size).toBe(3);
@@ -875,7 +877,7 @@ it("discovers, imports, probes and uses hosted models through real admin and Web
     const { source: guardSource } = await admin<{ source: ProviderSource }>("integrations/sources", "POST", {
       id: guardSourceId,
       label: "本地守卫",
-      vendor: "ai0",
+      vendor: "kernelbrand",
       adapterType: "builtin_local",
       supportedCapabilities: ["guard_lora"],
       baseUrl: "local://safety-l0-guard",
@@ -914,7 +916,7 @@ it("discovers, imports, probes and uses hosted models through real admin and Web
 }, 15_000);
 
 it("applies a model context override to real conversation prompts and rejects input that cannot fit", async () => {
-  const tempRoot = mkdtempSync(join(tmpdir(), "ai0-model-context-"));
+  const tempRoot = mkdtempSync(join(tmpdir(), "kernelbrand-model-context-"));
   const ownerToken = "model-context-e2e-owner-token";
   const modelId = "fixture/context-model";
   const contextOnlyModelId = "fixture/known-context-only";
@@ -975,7 +977,7 @@ it("applies a model context override to real conversation prompts and rejects in
   try {
     const upstream = await listen(mockUpstream);
     const daemon = await listen(server);
-    const headers = { "x-ai0-owner-token": ownerToken, "content-type": "application/json" };
+    const headers = { "x-kernelbrand-owner-token": ownerToken, "content-type": "application/json" };
     const request = (path: string, method: string, body?: object) => fetch(daemon + path, {
       headers, method, body: body === undefined ? undefined : JSON.stringify(body)
     });

@@ -41,7 +41,7 @@ export function KnowledgeUnmountGistWizard({
             type="button"
             aria-pressed={pack.id === selectedId}
             sx={{ width: "100%", justifyContent: "space-between", px: 1, py: 0.75, textAlign: "left",
-              background: pack.id === selectedId ? "var(--ai0-accent-tint)" : undefined }}
+              background: pack.id === selectedId ? "var(--kernelbrand-accent-tint)" : undefined }}
             onClick={() => onSelect?.(pack.id)}
           >
             <span className="font-medium text-slate-800">{pack.name}</span>

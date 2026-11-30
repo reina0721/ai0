@@ -1,4 +1,4 @@
-import type { AudienceScope, UniversalObservationFrame } from "@ai0/protocol";
+import type { AudienceScope, UniversalObservationFrame } from "@kernelbrand/protocol";
 
 export interface PerceptionClockPort { nowMs(): number; effectiveElapsedMs?(fromMs: number, toMs?: number): number }
 

@@ -1,4 +1,4 @@
-import type { DaemonSystemSettings } from "@ai0/protocol";
+import type { DaemonSystemSettings } from "@kernelbrand/protocol";
 import { expect, test as base } from "@playwright/test";
 
 export type ConsolePreferences = Pick<
@@ -13,7 +13,7 @@ type PreferencesFixture = {
 export const test = base.extend<{ consolePreferences: PreferencesFixture }>({
   consolePreferences: async ({ request }, use) => {
     const settingsPath = "/api/admin/v1/system/settings?target_instance=live";
-    let headers: { "x-ai0-owner-token": string } | undefined;
+    let headers: { "x-kernelbrand-owner-token": string } | undefined;
     let original: ConsolePreferences | undefined;
 
     async function read() {
@@ -21,7 +21,7 @@ export const test = base.extend<{ consolePreferences: PreferencesFixture }>({
         const bootstrap = await request.get("/api/studio/bootstrap?mode=live");
         expect(bootstrap.ok(), "load the console owner token").toBe(true);
         const { ownerToken } = await bootstrap.json() as { ownerToken: string };
-        headers = { "x-ai0-owner-token": ownerToken };
+        headers = { "x-kernelbrand-owner-token": ownerToken };
       }
       const response = await request.get(settingsPath, { headers });
       expect(response.ok(), "read shared console preferences").toBe(true);

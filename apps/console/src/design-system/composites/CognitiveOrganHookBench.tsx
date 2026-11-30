@@ -18,9 +18,9 @@ export type CognitiveOrganHookBenchProps = {
 };
 
 const frame = {
-  background: "var(--ai0-surface-main-card)",
-  border: "var(--ai0-border-subtle)",
-  color: "var(--ai0-on-surface)",
+  background: "var(--kernelbrand-surface-main-card)",
+  border: "var(--kernelbrand-border-subtle)",
+  color: "var(--kernelbrand-on-surface)",
 };
 
 export function CognitiveOrganHookBench({
@@ -36,22 +36,22 @@ export function CognitiveOrganHookBench({
       <header style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
         <div>
           <strong>3-hook cognitive organ bench</strong>
-          <p style={{ margin: "4px 0 0", color: "var(--ai0-on-surface-muted)" }}>
+          <p style={{ margin: "4px 0 0", color: "var(--kernelbrand-on-surface-muted)" }}>
             Attach bounded organs before a model turn.
           </p>
         </div>
-        <span style={{ color: "var(--ai0-accent)", fontSize: "12px" }}>sandboxed</span>
+        <span style={{ color: "var(--kernelbrand-accent)", fontSize: "12px" }}>sandboxed</span>
       </header>
       <div style={{ display: "grid", gap: "8px" }}>
         {hooks.slice(0, 3).map((hook) => (
           <div style={{ ...frame, borderRadius: "10px", padding: "10px", display: "flex", justifyContent: "space-between", gap: "12px" }}>
-            <div><strong>{hook.label}</strong><div style={{ color: "var(--ai0-on-surface-muted)", fontSize: "12px" }}>{hook.description}</div></div>
+            <div><strong>{hook.label}</strong><div style={{ color: "var(--kernelbrand-on-surface-muted)", fontSize: "12px" }}>{hook.description}</div></div>
             <JellySwitch checked={hook.enabled} onChange={(enabled) => onHookChange(hook.id, enabled)} />
           </div>
         ))}
       </div>
       <TonalSlider label="Slot token quota" value={slotQuota} min={128} max={4096} step={128} unit="tokens" onInput={onQuotaChange} />
-      <div style={{ borderTop: "var(--ai0-border-subtle)", paddingTop: "12px" }}>
+      <div style={{ borderTop: "var(--kernelbrand-border-subtle)", paddingTop: "12px" }}>
         <JellySwitch checked={ablationEnabled} label="Ablation mode — omit enabled hooks in the sandbox" onChange={onAblationChange} />
       </div>
     </section>

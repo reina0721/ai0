@@ -3,7 +3,7 @@ import type {
   HostInfrastructureConfig,
   InstanceProfileAndCapabilitiesConfig,
   ModelSlotBinding
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
 export interface ProviderReferenceUsage {
   readonly scope: "profile_primary" | "profile_compute_override" | "capability_knowledge" | "capability_multimodal";

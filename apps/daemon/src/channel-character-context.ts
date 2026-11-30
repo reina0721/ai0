@@ -1,10 +1,10 @@
-import type { CharacterContext } from "@ai0/character-card";
-import { sameAgentToolScope, type AgentPromptInput, type AgentStepManifest, type AgentToolScope } from "@ai0/protocol";
-import type { ComposedAgentRuntime } from "@ai0/agent-runtime";
-import type { InstanceConsoleStudioConfig } from "@ai0/storage";
-import type { Ai0DaemonRuntime } from "./daemon-runtime.js";
+import type { CharacterContext } from "@kernelbrand/character-card";
+import { sameAgentToolScope, type AgentPromptInput, type AgentStepManifest, type AgentToolScope } from "@kernelbrand/protocol";
+import type { ComposedAgentRuntime } from "@kernelbrand/agent-runtime";
+import type { InstanceConsoleStudioConfig } from "@kernelbrand/storage";
+import type { KernelBrandDaemonRuntime } from "./daemon-runtime.js";
 
-type ChannelStorage = Ai0DaemonRuntime["storage"];
+type ChannelStorage = KernelBrandDaemonRuntime["storage"];
 type LoreEntry = CharacterContext["lore"][number];
 type Placement = NonNullable<AgentPromptInput["placement"]>;
 type MatchEvidence = { revisionKey: string; sourceEventIds: string[] };

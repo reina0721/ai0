@@ -4,8 +4,8 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ResourceUpdatedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
-import type { McpServerConfig, McpToolDescriptor } from "@ai0/protocol";
-import { iterateMcpPages } from "@ai0/sdk";
+import type { McpServerConfig, McpToolDescriptor } from "@kernelbrand/protocol";
+import { iterateMcpPages } from "@kernelbrand/sdk";
 export function resolveMcpEnvironment(rawEnv: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(rawEnv)) {
@@ -23,7 +23,7 @@ export function resolveMcpEnvironment(rawEnv: Record<string, string>): Record<st
 /** Only a consumer opening a registered entry can start a connection. Installation only reads local descriptors. */
 export async function openMcpClient(server: McpServerConfig, signal: AbortSignal) {
   signal.throwIfAborted();
-  const client = new Client({ name: "ai0", version: "1" });
+  const client = new Client({ name: "kernelbrand", version: "1" });
   const http = { requestInit: { headers: server.headers, redirect: "error" as const } };
   const transport = server.transport === "stdio"
     ? new StdioClientTransport({ command: server.command, args: server.args, env: resolveMcpEnvironment(server.env), stderr: "ignore" })

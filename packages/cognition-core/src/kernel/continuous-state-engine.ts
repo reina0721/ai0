@@ -1,4 +1,4 @@
-import { ContinuousStateDescriptorSchema, type ContinuousStateDescriptor } from "@ai0/protocol";
+import { ContinuousStateDescriptorSchema, type ContinuousStateDescriptor } from "@kernelbrand/protocol";
 
 function encode(value: number, topology: ContinuousStateDescriptor["topology"]) {
   const minimum = topology === "bipolar_tanh" ? -1 : 0;

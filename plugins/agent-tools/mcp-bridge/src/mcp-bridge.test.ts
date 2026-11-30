@@ -13,7 +13,7 @@ describe("builtin.mcp-bridge persistent session pool & stdio MCP client bridge",
     expect(mcpBridgePackage.manifest.default_enabled).toBe(false);
     expect(createMcpBridgeToolDefinitions({})).toEqual([]);
 
-    const dir = mkdtempSync(join(tmpdir(), "ai0-mcp-bridge-test-"));
+    const dir = mkdtempSync(join(tmpdir(), "kernelbrand-mcp-bridge-test-"));
     const notifications: McpServerNotificationEvent[] = [];
     let pool: ReturnType<typeof createMcpSessionPool> = null;
     try {

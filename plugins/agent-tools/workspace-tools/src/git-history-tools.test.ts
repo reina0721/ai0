@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 import { createGitHistoryTools } from "./git-history.js";
 
 it("reads historical blobs, filtered log and line provenance inside the workspace with shell disabled", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-history-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-history-"));
   const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
   try {
     git("init","-b","main");

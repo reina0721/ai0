@@ -1,4 +1,4 @@
-import type { ExtensionHostView } from "@ai0/extension-core";
+import type { ExtensionHostView } from "@kernelbrand/extension-core";
 import type { ProposalReview, StateProposal } from "../kernel/state-domain-arbiter.js";
 import { cognitionProposalPolicyFacet } from "./facets.js";
 

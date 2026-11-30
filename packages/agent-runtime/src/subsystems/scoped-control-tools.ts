@@ -1,4 +1,4 @@
-import type { AgentToolDefinition, AgentToolScope } from "@ai0/protocol";
+import type { AgentToolDefinition, AgentToolScope } from "@kernelbrand/protocol";
 import type { ScopedBackgroundJobs } from "./background-jobs.js";
 
 export interface SessionSearchPort {

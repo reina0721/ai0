@@ -1,5 +1,5 @@
 import type { DatabaseSync, SQLInputValue, SQLOutputValue } from "node:sqlite";
-import { VerifiableTurnTraceSchema, type AudienceScope, type ChannelRunProcess, type VerifiableTurnTrace } from "@ai0/protocol";
+import { VerifiableTurnTraceSchema, type AudienceScope, type ChannelRunProcess, type VerifiableTurnTrace } from "@kernelbrand/protocol";
 import type { EventListQuery, EventLogEntry, StoredEventLogEntry } from "../event-log/index.js";
 import type { TurnTraceDeliveryReceipt } from "./database-driver.js";
 import { TARGET_INSTANCE_STORAGE_KEY, clampLimit, plainRow, plainRows } from "./sqlite-values.js";
@@ -245,7 +245,7 @@ export function getChannelRunProcess(db: DatabaseSync, eventId: string): Channel
   return row ? JSON.parse(String(row.snapshot_json)) as ChannelRunProcess : undefined;
 }
 
-export function holdChannelRunIntent(db: DatabaseSync, channelId: string, eventId: string, intent: import("@ai0/protocol").CommunicativeIntentEnvelope): void {
+export function holdChannelRunIntent(db: DatabaseSync, channelId: string, eventId: string, intent: import("@kernelbrand/protocol").CommunicativeIntentEnvelope): void {
   db.prepare(
     `UPDATE event_log SET payload_json = json_set(payload_json, '$.channel_run_status', 'held_pending_compliant_channel',
        '$.pending_intent', json(?))

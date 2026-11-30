@@ -17,14 +17,14 @@ export {
   type WebChatStageViewModel,
   type WebChatStageViewProps,
   type WebChatTranscriptBubble
-} from "./ui/WebChatStageView.js";
+} from "./client/WebChatStageView.js";
 
-import { channelBridgeFacet, consoleSurfaceFacet, defineChannelPlugin, expressionRealizerFacet, perceptionIngressFacet } from "@ai0/sdk";
-import manifestJson from "../ai0.extension.json" with { type: "json" };
-import { Ai0ExtensionManifestSchema } from "@ai0/protocol";
+import { channelBridgeFacet, consoleSurfaceFacet, defineChannelPlugin, expressionRealizerFacet, perceptionIngressFacet } from "@kernelbrand/sdk";
+import manifestJson from "../kernelbrand.extension.json" with { type: "json" };
+import { KernelBrandExtensionManifestSchema } from "@kernelbrand/protocol";
 import { WebChatProtocolClient } from "./client/webchat-protocol-client.js";
 
-const manifest = Ai0ExtensionManifestSchema.parse(manifestJson);
+const manifest = KernelBrandExtensionManifestSchema.parse(manifestJson);
 export const webChatChannelExtension = defineChannelPlugin({
   manifest,
   activate(scope) {

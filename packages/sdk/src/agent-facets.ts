@@ -1,4 +1,4 @@
-import { defineFacetPoint, defineServiceContract } from "@ai0/extension-core";
+import { defineFacetPoint, defineServiceContract } from "@kernelbrand/extension-core";
 import {
   agentContextCompactorContract,
   agentContextContributorContract,
@@ -14,7 +14,7 @@ import {
   TaskExecutorInputSchema,
   TaskExecutorReceiptSchema,
   type ExtensionServiceRef
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
 export const agentModelAdapterFacet = defineFacetPoint(agentModelAdapterContract);
 export const agentEmbeddingAdapterFacet = defineFacetPoint(agentEmbeddingAdapterContract);
@@ -54,4 +54,4 @@ export type {
   AgentToolDefinition,
   AgentTranscriptionAdapter,
   PreparedAgentRequest
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";

@@ -1,22 +1,22 @@
 import { mountedCollectionIds } from "./knowledge-service.js";
-import { listKnowledgeCollections } from "@ai0/storage";
-import { ExtensionComposition, ExtensionCoreHost } from "@ai0/sdk";
+import { listKnowledgeCollections } from "@kernelbrand/storage";
+import { ExtensionComposition, ExtensionCoreHost } from "@kernelbrand/sdk";
 import { harnessStorage } from "./harness-storage-ports.js";
 import { migrateLegacySessionReplay } from "./legacy-session-replay.js";
 import { workspaceInstructionGrant } from "./workspace-instruction-grant.js";
-import { createUniversalAgent, HostScheduler } from "@ai0/agent-runtime";
+import { createUniversalAgent, HostScheduler } from "@kernelbrand/agent-runtime";
 import { wakeScheduledTurn } from "./scheduled-turn.js";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { DataDirectorySettings, validateRuntimePaths } from "./data-directory-settings.js";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   ChannelProtocolGateway,
   DuplexPeerBus,
   PrivilegedAdminServer
-} from "@ai0/gateway";
-import { InteractionOpportunityPool } from "@ai0/expression-core";
+} from "@kernelbrand/gateway";
+import { InteractionOpportunityPool } from "@kernelbrand/expression-core";
 import {
   buildRegionBindingsFromProfile,
   ComputeQoSRouter,
@@ -25,9 +25,9 @@ import {
   VirtualClock,
   type CoordinatorDecisionTrace as KernelTurnTrace,
   type TargetInstance
-} from "@ai0/cognition-core";
-import { ModelRequestJournal, type LlmProviderConfig } from "@ai0/model-providers";
-import type { AgentStepManifest } from "@ai0/protocol";
+} from "@kernelbrand/cognition-core";
+import { ModelRequestJournal, type LlmProviderConfig } from "@kernelbrand/model-providers";
+import type { AgentStepManifest } from "@kernelbrand/protocol";
 import {
   CoordinatorStorageMutator,
   ensureOrthogonalStores,
@@ -37,9 +37,8 @@ import {
   InstanceArchiveManager,
   readConsoleStudioConfig,
   readInstanceArchiveConfig,
-  resolveHostInfrastructureDir,
   writeInstanceProfileConfig
-} from "@ai0/storage";
+} from "@kernelbrand/storage";
 import { renderEmbodiedPresentation } from "./embodied-presentation.js";
 import { createRealAdminHandlers, type DaemonMutableState } from "./admin-handlers.js";
 import { discoverInstanceDirectories } from "./studio-instance.js";
@@ -47,11 +46,13 @@ import { reconcileStudioTasks } from "./studio-tasks.js";
 import { mountInstanceMemoryProvider } from "./instance-memory-provider.js";
 import { mountKnowledgeTaskExecutor } from "./knowledge-task-executor.js";
 import { RuntimePluginLoader } from "./plugin-loader.js";
-import { Ai0DaemonRuntime, type StudioTaskModelAdapterFactory } from "./daemon-runtime.js";
+import { KernelBrandDaemonRuntime, type StudioTaskModelAdapterFactory } from "./daemon-runtime.js";
 import { loadSandboxClock, sandboxDatabasePath } from "./sandbox-state.js";
 import { createArtifactStore, createCoordinatorStorage, createReadOnlyView, createContractArchiveLedger, createSessionGraphStorage, createStepJournalStorage, createIdempotencyStore } from "./runtime-storage-ports.js";
 
 export interface DefaultDaemonOptions {
+  dataDir?: string;
+  projectRoot?: string;
   instanceDir?: string;
   instancesRoot?: string;
   ownerMasterToken?: string;
@@ -71,11 +72,16 @@ function targetInstanceOf(value = "live"): TargetInstance {
   throw new TypeError("targetInstance must be 'live' or start with 'sandbox:'.");
 }
 
-export function createDefaultDaemonRuntime(options: DefaultDaemonOptions = {}): Ai0DaemonRuntime {
-  const sandboxDir = mkdtempSync(join(tmpdir(), "ai0-sandbox-console-"));
+export function createDefaultDaemonRuntime(options: DefaultDaemonOptions = {}): KernelBrandDaemonRuntime {
+  const injectedRoot = options.dataDir ?? (options.instancesRoot ? resolve(options.instancesRoot) : options.instanceDir ? dirname(resolve(options.instanceDir)) : undefined);
+  const directories = new DataDirectorySettings({ root: options.projectRoot }, injectedRoot);
+  const paths = validateRuntimePaths(directories.activePath, directories.projectRoot, options);
+  const { tempRoot } = paths;
+  mkdirSync(tempRoot, { recursive: true, mode: 0o700 });
+  const sandboxDir = mkdtempSync(join(tempRoot, "console-"));
   const openedStores: CoordinatorStorageMutator[] = [];
   try {
-    return composeDaemonRuntime(options, sandboxDir, (path) => {
+    return composeDaemonRuntime(options, directories, paths, sandboxDir, (path) => {
       const storage = new CoordinatorStorageMutator(path);
       openedStores.push(storage);
       return storage;
@@ -89,14 +95,12 @@ export function createDefaultDaemonRuntime(options: DefaultDaemonOptions = {}): 
 
 function composeDaemonRuntime(
   options: DefaultDaemonOptions,
+  directories: DataDirectorySettings,
+  paths: ReturnType<typeof validateRuntimePaths>,
   sandboxDir: string,
   openStorage: (path: string) => CoordinatorStorageMutator
-): Ai0DaemonRuntime {
-  const explicitInstance = options.instanceDir === undefined ? undefined : resolve(options.instanceDir);
-  const instancesRoot = resolve(
-    options.instancesRoot ?? (explicitInstance ? dirname(explicitInstance) : "agents")
-  );
-  const hostDir = explicitInstance ? resolveHostInfrastructureDir(explicitInstance) : join(instancesRoot, "host");
+): KernelBrandDaemonRuntime {
+  const { explicitInstance, instancesRoot, hostDir, userPluginsDir } = paths;
   const discovered = explicitInstance ? undefined : discoverInstanceDirectories(instancesRoot)[0];
   const instanceDir =
     explicitInstance ?? (discovered ? join(instancesRoot, discovered) : join(sandboxDir, "unawakened-placeholder.agent"));
@@ -148,7 +152,7 @@ function composeDaemonRuntime(
   });
   sandboxClock.restoreSandboxTimeline(loadSandboxClock(sandboxStorage, virtualClock.nowMs()));
 
-  let runtimeRef: Ai0DaemonRuntime | undefined;
+  let runtimeRef: KernelBrandDaemonRuntime | undefined;
   const getLiveStorage = () => runtimeRef?.storage ?? liveStorage;
   const getSandboxStorage = () => runtimeRef?.sandboxStorage ?? sandboxStorage;
   const schedulers = {
@@ -217,7 +221,7 @@ function composeDaemonRuntime(
   const pluginLoader = new RuntimePluginLoader({
     instanceDir,
     ...(options.builtinPluginsDir ? { builtinPluginsDir: options.builtinPluginsDir } : {}),
-    ...(options.userPluginsDir ? { userPluginsDir: options.userPluginsDir } : {}),
+    userPluginsDir,
     ...(options.extraPluginDirs ? { extraPluginDirs: options.extraPluginDirs } : {})
   });
   const compositions = [new ExtensionComposition(), new ExtensionComposition()];
@@ -228,6 +232,7 @@ function composeDaemonRuntime(
   const opportunityPool = new InteractionOpportunityPool(virtualClock);
   const sandboxOpportunityPool = new InteractionOpportunityPool(sandboxClock);
   const ownerMasterToken = options.ownerMasterToken ?? randomBytes(32).toString("base64url");
+  const consoleSessionToken = randomBytes(32).toString("base64url");
   if (!ownerMasterToken) throw new TypeError("ownerMasterToken must not be empty.");
 
   const mutableState: DaemonMutableState = {
@@ -308,6 +313,7 @@ function composeDaemonRuntime(
 
   const adminServer = new PrivilegedAdminServer({
     ownerToken: ownerMasterToken,
+    consoleSessionToken,
     handlers: createRealAdminHandlers(() => {
       if (!runtimeRef) throw new Error("Daemon admin handlers are not initialized.");
       return runtimeRef;
@@ -320,14 +326,16 @@ function composeDaemonRuntime(
     }
   });
 
-  runtimeRef = new Ai0DaemonRuntime(
+  runtimeRef = new KernelBrandDaemonRuntime(
     instanceDir,
+    directories,
     instancesRoot,
     hostDir,
     hasActiveInstance,
     Boolean(options.llmConfig),
     allowDeterministicSandbox,
     ownerMasterToken,
+    consoleSessionToken,
     liveStorage,
     sandboxStorage,
     sandboxDir,

@@ -1,10 +1,10 @@
 import { expect, test } from "./console-preferences.js";
-import type { InstanceProfileAndCapabilitiesConfig } from "@ai0/protocol";
+import type { InstanceProfileAndCapabilitiesConfig } from "@kernelbrand/protocol";
 
 const withTwoProfiles = test.extend<{ extraProfile: string }>({
   extraProfile: async ({ request }, use) => {
     const { ownerToken } = await (await request.get("/api/studio/bootstrap?mode=live")).json();
-    const headers = { "x-ai0-owner-token": ownerToken };
+    const headers = { "x-kernelbrand-owner-token": ownerToken };
     const path = "/api/admin/v1/config/profiles?target_instance=live";
     const original = await (await request.get(path, { headers })).json() as InstanceProfileAndCapabilitiesConfig;
     const extraProfile = "维修班配置";

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { agentModelAdapterFacet, agentToolProviderFacet } from "@ai0/agent-core";
-import { ExtensionCoreHost, type ExtensionPackageDefinition } from "@ai0/extension-core";
-import { perceptionFilterFacet, perceptionSourceFacet } from "@ai0/perception-core";
-import { HandshakeManifestSchema } from "@ai0/protocol";
+import { agentModelAdapterFacet, agentToolProviderFacet } from "@kernelbrand/agent-core";
+import { ExtensionCoreHost, type ExtensionPackageDefinition } from "@kernelbrand/extension-core";
+import { perceptionFilterFacet, perceptionSourceFacet } from "@kernelbrand/perception-core";
+import { HandshakeManifestSchema } from "@kernelbrand/protocol";
 import { createUniversalAgent } from "./index.js";
 
 const defineExtensionPackage = (def: ExtensionPackageDefinition): ExtensionPackageDefinition => def;
@@ -28,7 +28,7 @@ const stringSchema = {
   }
 };
 
-describe("@ai0/agent-runtime universal Agent DIP & dual-loop verification", () => {
+describe("@kernelbrand/agent-runtime universal Agent DIP & dual-loop verification", () => {
   it("runs a complete Perceive -> State -> Policy -> Act -> Feedback loop headlessly without WebUI, Gateway, or SQLite", async () => {
     const files = new Map<string, string>([["notes.txt", "alpha"]]);
     const host = new ExtensionCoreHost();

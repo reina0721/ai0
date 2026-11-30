@@ -5,17 +5,13 @@ dist/
 .vite/
 apps/console/test-results/
 
-# Local environment and runtime artifacts
+# Local settings, generated workspaces and private application data
 .env
 .env.*
 !.env.example
 tmp
-souls/**/*.sqlite
-souls/**/*.sqlite-shm
-souls/**/*.sqlite-wal
-souls/**/.snapshots/
-souls/**/vault/
-agents/**/vault/
-agents/**/sandboxes/
-souls/**/plugins/
-user-plugins/
+/.product/
+/.local-data/
+/agents/
+/souls/
+/user-plugins/

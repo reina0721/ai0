@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
-import { type ProviderSource } from "@ai0/protocol";
+import { type ProviderSource } from "@kernelbrand/protocol";
 import { atomicWriteJson } from "./atomic-file.js";
 
 export function getHostVaultFilePath(hostDirPath: string): string {

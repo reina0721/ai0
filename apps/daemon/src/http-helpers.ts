@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { type Context } from "hono";
-import { type Ai0DaemonRuntime } from "./index.js";
+import { type KernelBrandDaemonRuntime } from "./index.js";
 
 export function parseMode(raw: string | undefined): "live" | "sandbox" {
   return raw === "sandbox" ? "sandbox" : "live";
@@ -17,8 +17,14 @@ export async function readJsonObject(c: Context): Promise<Record<string, unknown
   }
 }
 
-export function isOwnerRequest(runtime: Ai0DaemonRuntime, c: Context): boolean {
-  const expected = Buffer.from(runtime.ownerMasterToken);
-  const provided = Buffer.from(c.req.header("x-ai0-owner-token") ?? "");
-  return provided.length === expected.length && timingSafeEqual(provided, expected);
+export function isOwnerRequest(runtime: KernelBrandDaemonRuntime, c: Context): boolean {
+  return isOwnerCredential(runtime, c.req.header("x-kernelbrand-owner-token") ?? "");
+}
+
+export function isOwnerCredential(runtime: KernelBrandDaemonRuntime, token: string): boolean {
+  const provided = Buffer.from(token);
+  return [runtime.consoleSessionToken, runtime.ownerMasterToken].some(value => {
+    const expected = Buffer.from(value);
+    return provided.length === expected.length && timingSafeEqual(provided, expected);
+  });
 }

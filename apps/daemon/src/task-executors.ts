@@ -1,15 +1,15 @@
-import { taskExecutorContract } from "@ai0/sdk";
+import { taskExecutorContract } from "@kernelbrand/sdk";
 import {
   TaskExecutorReceiptSchema,
   type AgentRound,
   type AgentToolDefinition,
   type TaskExecutorInput,
   type TaskExecutorReceipt
-} from "@ai0/protocol";
-import type { SubAgentEntry } from "@ai0/storage";
+} from "@kernelbrand/protocol";
+import type { SubAgentEntry } from "@kernelbrand/storage";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import type { Ai0DaemonRuntime } from "./index.js";
+import type { KernelBrandDaemonRuntime } from "./index.js";
 
 export interface StudioTaskActionPolicy {
   toolName?: string;
@@ -19,7 +19,7 @@ export interface StudioTaskActionPolicy {
 }
 
 export function bindStudioTaskAction(
-  runtime: Ai0DaemonRuntime, ref: NonNullable<SubAgentEntry["executor"]>, input: TaskExecutorInput, policy?: StudioTaskActionPolicy
+  runtime: KernelBrandDaemonRuntime, ref: NonNullable<SubAgentEntry["executor"]>, input: TaskExecutorInput, policy?: StudioTaskActionPolicy
 ) {
   const execute = runtime.extensionHost.bindService(taskExecutorContract(ref), ref.provider);
   const emptyInput = z.object({}).strict();

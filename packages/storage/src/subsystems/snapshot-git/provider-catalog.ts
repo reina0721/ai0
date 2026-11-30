@@ -3,7 +3,7 @@ import {
   type DiscoveredRemoteModel,
   type ModelInstance,
   type ProviderSource
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
 export function makeDefaultModelInstanceId(sourceId: string, modelId: string): string {
   return `mdl_${sanitizeIdFragment(sourceId)}_${sanitizeIdFragment(modelId)}`;

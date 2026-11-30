@@ -5,9 +5,9 @@ import {
   type CognitionCore,
   type InMemoryCognitiveMemoryProvider,
   type VirtualClock
-} from "@ai0/cognition-core";
-import { sortFacetsByPriority, type ExtensionHostView } from "@ai0/extension-core";
-import type { AudienceScope, CognitionMemoryQuery, CognitionMemoryRecord, CognitionMemoryTier, PrincipalTrust } from "@ai0/protocol";
+} from "@kernelbrand/cognition-core";
+import { sortFacetsByPriority, type ExtensionHostView } from "@kernelbrand/extension-core";
+import type { AudienceScope, CognitionMemoryQuery, CognitionMemoryRecord, CognitionMemoryTier, PrincipalTrust } from "@kernelbrand/protocol";
 import type { ManagedTurnContext } from "./composed-turn.js";
 import type { AgentActivePlan } from "./intrinsic-tools.js";
 

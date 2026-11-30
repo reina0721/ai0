@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { AgentToolScope, ArtifactOffloadEntry } from "@ai0/protocol";
+import type { AgentToolScope, ArtifactOffloadEntry } from "@kernelbrand/protocol";
 
 const scopeKey = (scope: AgentToolScope) => JSON.stringify([
   scope.instanceId, scope.target, scope.sessionId, scope.principalId, scope.principalTrust, scope.audience

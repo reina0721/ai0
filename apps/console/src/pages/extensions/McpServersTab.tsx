@@ -1,4 +1,4 @@
-import type { McpServerConfig, McpTransport } from "@ai0/protocol";
+import type { McpServerConfig, McpTransport } from "@kernelbrand/protocol";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
@@ -260,23 +260,23 @@ export function McpServersTab(props: { snapshot?: ConsoleLiveSnapshot }): ReactE
         </RippleButton>
       </WorkspaceHeader>
 
-      <div className="ai0-stat-strip">
-        <div className="ai0-stat-tile">
+      <div className="kernelbrand-stat-strip">
+        <div className="kernelbrand-stat-tile">
           <small>已配置 MCP 服务器</small>
           <strong>{servers.length}</strong>
         </div>
-        <div className="ai0-stat-tile">
+        <div className="kernelbrand-stat-tile">
           <small>运行 / 启用中</small>
           <strong>{enabledCount}</strong>
         </div>
-        <div className="ai0-stat-tile">
+        <div className="kernelbrand-stat-tile">
           <small>已发现可用工具总数</small>
           <strong>{totalTools}</strong>
         </div>
       </div>
 
-      <div className="ai0-filter-bar">
-        <div className="ai0-filter-bar__search">
+      <div className="kernelbrand-filter-bar">
+        <div className="kernelbrand-filter-bar__search">
           <CompactInput
             type="search"
             ariaLabel="过滤 MCP 服务器或工具"
@@ -290,7 +290,7 @@ export function McpServersTab(props: { snapshot?: ConsoleLiveSnapshot }): ReactE
       {!filtered.length ? (
         <small>暂无 MCP 服务器配置，可点击「JSON 粘贴导入」直接粘贴 Claude Desktop / AstrBot 格式配置。</small>
       ) : (
-        <div className="ai0-card-grid">
+        <div className="kernelbrand-card-grid">
           {filtered.map((srv) => {
             const statusTone = srv.status === "connected" ? "live" : srv.status === "error" ? "danger" : "warn";
             const statusLabel =
@@ -307,13 +307,13 @@ export function McpServersTab(props: { snapshot?: ConsoleLiveSnapshot }): ReactE
             return (
               <article
                 key={srv.id}
-                className="ai0-entity-card"
+                className="kernelbrand-entity-card"
                 data-mcp-card={srv.id}
                 data-disabled={!srv.enabled}
               >
-                <div className="ai0-entity-card__header">
-                  <div className="ai0-entity-card__title">
-                    <div className="ai0-entity-card__title-row">
+                <div className="kernelbrand-entity-card__header">
+                  <div className="kernelbrand-entity-card__title">
+                    <div className="kernelbrand-entity-card__title-row">
                       <strong>{srv.name}</strong>
                       <WorkspaceTag>{srv.transport}</WorkspaceTag>
                       <WorkspaceStatus data-tone={statusTone}>{statusLabel}</WorkspaceStatus>
@@ -328,11 +328,11 @@ export function McpServersTab(props: { snapshot?: ConsoleLiveSnapshot }): ReactE
                   />
                 </div>
 
-                <div className="ai0-entity-card__body">
+                <div className="kernelbrand-entity-card__body">
                   {srv.description ? <p>{srv.description}</p> : null}
-                  {srv.lastError ? <small style={{ color: "var(--ai0-danger)" }}>{srv.lastError}</small> : null}
+                  {srv.lastError ? <small style={{ color: "var(--kernelbrand-danger)" }}>{srv.lastError}</small> : null}
 
-                  <div className="ai0-workspace-stack" style={{ gap: 5 }}>
+                  <div className="kernelbrand-workspace-stack" style={{ gap: 5 }}>
                     <small>已发现工具 ({srv.discoveredTools.length})：</small>
                     {srv.discoveredTools.length > 0 ? (
                       srv.discoveredTools.slice(0, 6).map((tool) => {
@@ -353,8 +353,8 @@ export function McpServersTab(props: { snapshot?: ConsoleLiveSnapshot }): ReactE
                   </div>
                 </div>
 
-                <div className="ai0-entity-card__footer">
-                  <div className="ai0-entity-card__actions">
+                <div className="kernelbrand-entity-card__footer">
+                  <div className="kernelbrand-entity-card__actions">
                     <RippleButton
                       size="sm"
                       variant="secondary"
@@ -397,7 +397,7 @@ export function McpServersTab(props: { snapshot?: ConsoleLiveSnapshot }): ReactE
       <Dialog open={editorOpen} onClose={() => !saving && setEditorOpen(false)} fullWidth maxWidth="sm">
         <DialogTitle>{editingId ? "编辑 MCP 服务器" : "新增 MCP 服务器"}</DialogTitle>
         <DialogContent>
-          <div className="ai0-workspace-stack" style={{ paddingTop: 6 }}>
+          <div className="kernelbrand-workspace-stack" style={{ paddingTop: 6 }}>
             <WorkspaceGrid columns={2}>
               <WorkspaceField>
                 <label>服务器名称</label>
@@ -469,7 +469,7 @@ export function McpServersTab(props: { snapshot?: ConsoleLiveSnapshot }): ReactE
       <Dialog open={importOpen} onClose={() => !importing && setImportOpen(false)} fullWidth maxWidth="sm">
         <DialogTitle>从 JSON 批量导入 MCP 服务器（兼容 AstrBot / Claude Desktop）</DialogTitle>
         <DialogContent>
-          <div className="ai0-workspace-stack" style={{ paddingTop: 6 }}>
+          <div className="kernelbrand-workspace-stack" style={{ paddingTop: 6 }}>
             <small>直接粘贴包含 <code>mcpServers</code> 对象的 JSON，自动识别 stdio / sse / streamable_http 协议。</small>
             <CompactInput
               multiline

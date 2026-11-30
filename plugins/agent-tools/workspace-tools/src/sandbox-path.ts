@@ -1,9 +1,10 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { resolveProductDataDirectory } from "../../../../scripts/data-directory.mjs";
 
 const SENSITIVE_REL_PATTERNS: readonly RegExp[] = [
-  /(?:^|\/)(?:\.git|\.ai0)(?:\/|$)/iu,
-  /(?:^|\/)\.ai0-stage-[a-f0-9-]+\.tmp$/iu,
+  /(?:^|\/)(?:\.git|\.kernelbrand|\.local-data|\.product)(?:\/|$)/iu,
+  /(?:^|\/)\.kernelbrand-stage-[a-f0-9-]+\.tmp$/iu,
   /(?:^|\/)(?:souls|agents)\/(?:[^/]+\/)*vault(?:\/|$)/iu,
   /(?:^|\/)(?:souls|agents)\/host\/infrastructure\.json$/iu,
   /(?:^|\/)\.env(?:\.[^/]+)?(?:\/|$)/iu,
@@ -11,8 +12,9 @@ const SENSITIVE_REL_PATTERNS: readonly RegExp[] = [
   /\.(?:pem|key|p12|pfx|keystore)$/iu
 ];
 
-export function isSensitiveWorkspacePath(relativePosixPath: string): boolean {
-  return SENSITIVE_REL_PATTERNS.some((pattern) => pattern.test(relativePosixPath));
+export function isSensitiveWorkspacePath(relativePosixPath: string, workspaceRoot: string): boolean {
+  return SENSITIVE_REL_PATTERNS.some((pattern) => pattern.test(relativePosixPath)) ||
+    isStrictlyInsideRoot(resolveProductDataDirectory(), resolve(workspaceRoot, relativePosixPath));
 }
 
 export class WorkspaceSandboxError extends Error {
@@ -72,7 +74,7 @@ export function resolveSandboxedWorkspacePath(
     throw new WorkspaceSandboxError("PATH_OUTSIDE_WORKSPACE", `Path escapes workspace root: ${requestedPath}`);
   }
   const lexicalRelative = relative(realRoot, lexicalCandidate).split("\\").join("/");
-  if (isSensitiveWorkspacePath(lexicalRelative)) {
+  if (isSensitiveWorkspacePath(lexicalRelative, realRoot)) {
     throw new WorkspaceSandboxError("SENSITIVE_PATH_DENIED", `Access to sensitive path is denied: ${lexicalRelative}`);
   }
   const realCandidate = resolveRealTargetOrAncestor(lexicalCandidate);
@@ -83,7 +85,7 @@ export function resolveSandboxedWorkspacePath(
   if (!allowRootDirectory && relativePosixPath === ".") {
     throw new WorkspaceSandboxError("INVALID_PATH", "File path must not point to workspace root directory");
   }
-  if (isSensitiveWorkspacePath(relativePosixPath)) {
+  if (isSensitiveWorkspacePath(relativePosixPath, realRoot)) {
     throw new WorkspaceSandboxError("SENSITIVE_PATH_DENIED", `Access to sensitive path is denied: ${relativePosixPath}`);
   }
   return { absolutePath: realCandidate, relativePosixPath };

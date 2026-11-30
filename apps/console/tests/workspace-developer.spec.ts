@@ -9,11 +9,11 @@ test("diagnoses a TS project and applies an inspected container edit from the de
   request
 }) => {
   test.setTimeout(180_000);
-  const root = mkdtempSync(join(tmpdir(), "ai0-browser-workspace-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-browser-workspace-"));
   const before = 'export const answer = "wrong";\n';
   const after = "export const answer = 42;\n";
   const bootstrap = await (await request.get("/api/studio/bootstrap")).json();
-  const headers = { "x-ai0-owner-token": bootstrap.ownerToken };
+  const headers = { "x-kernelbrand-owner-token": bootstrap.ownerToken };
   const plugins: { id: string; enabled: boolean }[] = bootstrap.snapshot.studioConfig.ecosystem.plugins;
   const configPath = "/api/admin/v1/extensions/builtin.workspace-tools/config?target_instance=live";
   const original = await (await request.get(configPath, { headers })).json();
@@ -45,9 +45,9 @@ test("diagnoses a TS project and applies an inspected container edit from the de
         enable_write_edit: true,
         enable_command_execution: true,
         ...(process.platform === "win32"
-          ? { docker_wsl_distribution: process.env.AI0_TEST_DOCKER_WSL ?? "Ubuntu-24.04" }
+          ? { docker_wsl_distribution: process.env.KERNELBRAND_TEST_DOCKER_WSL ?? "Ubuntu-24.04" }
           : {}),
-        docker_image: process.env.AI0_TEST_DOCKER_IMAGE ?? "ai0-terminal-fixture:local"
+        docker_image: process.env.KERNELBRAND_TEST_DOCKER_IMAGE ?? "kernelbrand-terminal-fixture:local"
       }
     });
     await page.goto("/system/workspace");

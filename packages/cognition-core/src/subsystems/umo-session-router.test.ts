@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { InstanceProfileAndCapabilitiesConfigSchema } from "@ai0/protocol";
+import { InstanceProfileAndCapabilitiesConfigSchema } from "@kernelbrand/protocol";
 import { matchesUmoPattern, resolveSessionProfile, toComputeRouterConfig } from "./umo-session-router.js";
 
 const SAMPLE_CONFIG = InstanceProfileAndCapabilitiesConfigSchema.parse({

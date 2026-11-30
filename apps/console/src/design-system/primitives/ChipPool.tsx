@@ -38,7 +38,7 @@ export function ChipPool(props: ChipPoolProps): ReactElement {
       role="group"
       aria-label={props.ariaLabel ?? "Chip choices"}
       data-multi={props.multi ?? true}
-      className={`ai0-chip-pool${props.className ? ` ${props.className}` : ""}`}
+      className={`kernelbrand-chip-pool${props.className ? ` ${props.className}` : ""}`}
     >
       {props.chips.map((rawChip) => {
         const chip = chipFields(rawChip);
@@ -52,7 +52,7 @@ export function ChipPool(props: ChipPoolProps): ReactElement {
             disabled={chip.disabled}
             data-chip-id={chip.id}
             data-tone={chip.tone}
-            className={`ai0-chip-pool__chip${active ? " is-selected" : ""}`}
+            className={`kernelbrand-chip-pool__chip${active ? " is-selected" : ""}`}
             onClick={props.onToggle ? () => props.onToggle?.(chip.id) : undefined}
           />
         );

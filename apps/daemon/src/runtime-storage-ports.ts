@@ -7,16 +7,16 @@ import {
   type SessionBranchRecord,
   type SessionCheckpointNode,
   type SessionGraphStoragePort
-} from "@ai0/cognition-core";
-import { type AgentRunResult, type ArtifactOffloadStorePort, type ExecutionIdempotencyStorePort, type StepJournalEntry, type StepJournalPort } from "@ai0/agent-core";
-import { AgentReplayTurnSchema, AgentToolScopeSchema, type AgentToolResult, type SuspendedTurnCheckpoint } from "@ai0/protocol";
-import { CoordinatorStorageMutator } from "@ai0/storage";
+} from "@kernelbrand/cognition-core";
+import { type AgentRunResult, type ArtifactOffloadStorePort, type ExecutionIdempotencyStorePort, type StepJournalEntry, type StepJournalPort } from "@kernelbrand/agent-core";
+import { AgentReplayTurnSchema, AgentToolScopeSchema, type AgentToolResult, type SuspendedTurnCheckpoint } from "@kernelbrand/protocol";
+import { CoordinatorStorageMutator } from "@kernelbrand/storage";
 import {
   computeDynamicSchemaFingerprint,
   DynamicContractConflictError,
   type ArchivedDynamicContractRecord,
   type ContractArchiveLedgerPort
-} from "@ai0/extension-core";
+} from "@kernelbrand/extension-core";
 
 export function createCoordinatorStorage(
   getStorage: () => CoordinatorStorageMutator,
@@ -43,7 +43,7 @@ export function createCoordinatorStorage(
       const cp = getStorage().getLatestCheckpoint();
       if (!cp) return undefined;
       const data = JSON.parse(cp.working_memory_json);
-      if (data.format !== "ai0.coordinator.v1" && data.format !== "ai0.coordinator.v2") return undefined;
+      if (data.format !== "kernelbrand.coordinator.v1" && data.format !== "kernelbrand.coordinator.v2") return undefined;
       return data.snapshot as ReadOnlyCognitiveSnapshot;
     },
     checkpointCoordinatorState(snapshot) {
@@ -56,7 +56,7 @@ export function createCoordinatorStorage(
         state_attributions_json: JSON.stringify(snapshot.D2_CONTINUOUS_STATES.attributions),
         relationship_json: "{}",
         user_model_json: "{}",
-        working_memory_json: JSON.stringify({ format: "ai0.coordinator.v2", snapshot }),
+        working_memory_json: JSON.stringify({ format: "kernelbrand.coordinator.v2", snapshot }),
         hibernation_intervals_json: "[]"
       });
     },

@@ -1,10 +1,10 @@
-import { resolveCapabilitySlots } from "@ai0/protocol";
+import { resolveCapabilitySlots } from "@kernelbrand/protocol";
 import type {
   HostInfrastructureConfig,
   InstanceProfileAndCapabilitiesConfig,
   ModelSlotBinding,
   ProviderCapabilityKind
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import type { InstanceArchiveManifest } from "./instance-directory.js";
 import { resolveEffectiveSourceApiKeys } from "./host-vault.js";
 import { resolveBoundProviderModel } from "./model-references.js";

@@ -3,7 +3,7 @@ import {
   cognitionContextContributorFacet,
   ExtensionCoreHost,
   perceptionFilterFacet
-} from "@ai0/sdk";
+} from "@kernelbrand/sdk";
 import crisisSafetyGuardPackage, { evaluateCrisisSafetySignals } from "./index.js";
 
 describe("builtin.crisis-safety-guard zero-backdoor companion safety plugin", () => {

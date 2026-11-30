@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
-import type { AgentContextFragment, AuthorityRole } from "@ai0/protocol";
-import type { ExtensionHostView } from "@ai0/extension-core";
+import type { AgentContextFragment, AuthorityRole } from "@kernelbrand/protocol";
+import type { ExtensionHostView } from "@kernelbrand/extension-core";
 
 export function workspaceInstructionGrant(host: ExtensionHostView) {
   return (packageId: string, fragment?: AgentContextFragment): AuthorityRole => {

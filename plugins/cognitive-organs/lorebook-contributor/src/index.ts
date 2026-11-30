@@ -1,21 +1,21 @@
-import { Ai0ExtensionManifestSchema, ReferenceBookYamlSchema } from "@ai0/protocol";
-import manifestJson from "../ai0.extension.json" with { type: "json" };
+import { KernelBrandExtensionManifestSchema, ReferenceBookYamlSchema } from "@kernelbrand/protocol";
+import manifestJson from "../kernelbrand.extension.json" with { type: "json" };
 import {
   cognitionContextContributorFacet,
   consoleConfigSchemaFacet,
   defineExtensionPackage,
   extensionAssetCodecFacet
-} from "@ai0/sdk";
+} from "@kernelbrand/sdk";
 import {
   distillSillyTavernCard,
   simulateLorebookActivation,
   type LorebookSimEntry
 } from "./card-codec.js";
-import { simulateLorebookEntries } from "@ai0/sdk/character-card";
+import { simulateLorebookEntries } from "@kernelbrand/sdk/character-card";
 
 export * from "./card-codec.js";
 
-const manifest = Ai0ExtensionManifestSchema.parse(manifestJson);
+const manifest = KernelBrandExtensionManifestSchema.parse(manifestJson);
 
 export default defineExtensionPackage({
   manifest,
@@ -23,7 +23,7 @@ export default defineExtensionPackage({
     scope.contributeFacet(consoleConfigSchemaFacet, { fields: manifest.console_contributions?.config_fields ?? [] });
     scope.contributeFacet(extensionAssetCodecFacet, {
       format: "sillytavern.card",
-      target: "ai0.distilled-card.v1",
+      target: "kernelbrand.distilled-card.v1",
       decode(input) {
         if (typeof input === "string" || input instanceof Uint8Array) return distillSillyTavernCard(input);
         if (!input || typeof input !== "object" || Array.isArray(input)) throw new TypeError("Expected character card");
@@ -31,8 +31,8 @@ export default defineExtensionPackage({
       }
     });
     scope.contributeFacet(extensionAssetCodecFacet, {
-      format: "ai0.lorebook.simulation",
-      target: "ai0.lorebook.activated.v1",
+      format: "kernelbrand.lorebook.simulation",
+      target: "kernelbrand.lorebook.activated.v1",
       decode(input) {
         const body = input && typeof input === "object" && !Array.isArray(input) ? input as Record<string, unknown> : {};
         const entries = Array.isArray(body.entries) ? body.entries as LorebookSimEntry[] : [];

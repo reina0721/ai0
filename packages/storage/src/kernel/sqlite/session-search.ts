@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { AgentToolScope } from "@ai0/protocol";
+import type { AgentToolScope } from "@kernelbrand/protocol";
 
 /** Only dialogue visible to its source audience is indexed. Tool JSON and media bodies never enter FTS. */
 export const SESSION_SEARCH_DDL = `

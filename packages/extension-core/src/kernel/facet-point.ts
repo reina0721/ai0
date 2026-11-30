@@ -1,4 +1,4 @@
-import { ExtensionFacetIdSchema } from "@ai0/protocol";
+import { ExtensionFacetIdSchema } from "@kernelbrand/protocol";
 
 export type FacetOwner =
   | "channel"

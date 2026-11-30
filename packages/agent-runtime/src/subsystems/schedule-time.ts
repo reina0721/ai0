@@ -1,4 +1,4 @@
-import type { AgentScheduleRule } from "@ai0/protocol";
+import type { AgentScheduleRule } from "@kernelbrand/protocol";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;

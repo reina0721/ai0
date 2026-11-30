@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
-import { ExtensionCoreHost } from "@ai0/extension-core";
-import type { AgentToolDefinition } from "@ai0/protocol";
+import { ExtensionCoreHost } from "@kernelbrand/extension-core";
+import type { AgentToolDefinition } from "@kernelbrand/protocol";
 import { VirtualClock } from "../kernel/virtual-clock.js";
 import { CapabilityPolicyGate } from "./capability-gate.js";
 import { AuthoritativeStateCoordinator } from "./cognitive-coordinator.js";

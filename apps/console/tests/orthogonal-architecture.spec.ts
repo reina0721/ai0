@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("verifies five-plane navigation and orthogonal Providers, Platforms, and Profiles UI", async ({ page }) => {
-  const screenshotDir = process.env.AI0_WALKTHROUGH_SCREENSHOT_DIR;
+  const screenshotDir = process.env.KERNELBRAND_WALKTHROUGH_SCREENSHOT_DIR;
   const pageErrors: string[] = [];
   page.on("pageerror", (err) => pageErrors.push(err.message));
 
@@ -64,9 +64,9 @@ test("verifies five-plane navigation and orthogonal Providers, Platforms, and Pr
   await expect(page).toHaveURL(/\/integrations\/platforms$/);
   await expect(page.getByRole("heading", { name: "消息平台与交互通道", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "打开 WebChat" })).toHaveCount(0);
-  await expect(page.locator(".ai0-workspace-tab", { hasText: "注意力焦点仲裁" })).toHaveCount(0);
-  await expect(page.locator(".ai0-workspace-tab", { hasText: "话轮防抖与感官门控" })).toHaveCount(0);
-  await expect(page.locator(".ai0-workspace-tab", { hasText: "语音与表现管线" })).toHaveCount(0);
+  await expect(page.locator(".kernelbrand-workspace-tab", { hasText: "注意力焦点仲裁" })).toHaveCount(0);
+  await expect(page.locator(".kernelbrand-workspace-tab", { hasText: "话轮防抖与感官门控" })).toHaveCount(0);
+  await expect(page.locator(".kernelbrand-workspace-tab", { hasText: "语音与表现管线" })).toHaveCount(0);
   if (screenshotDir) {
     await page.screenshot({ path: `${screenshotDir}/platforms-reborn.png`, animations: "disabled" });
   }
@@ -82,7 +82,7 @@ test("verifies five-plane navigation and orthogonal Providers, Platforms, and Pr
     await page.screenshot({ path: `${screenshotDir}/profiles-reborn.png`, animations: "disabled" });
   }
 
-  await page.locator(".ai0-workspace-tab", { hasText: "会话路由规则 (UMO)" }).click();
+  await page.locator(".kernelbrand-workspace-tab", { hasText: "会话路由规则 (UMO)" }).click();
   await expect(page).toHaveURL(/\/config\/routing$/);
   await expect(page.getByText("group:default", { exact: true })).toHaveCount(0);
   await expect(page.locator('[data-test-umo-route="true"]')).toBeDisabled();

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import {
   distillSillyTavernCard, fromDistilledSillyTavernCardV1, toDistilledSillyTavernCardV1
-} from "@ai0/character-card";
+} from "@kernelbrand/character-card";
 
 it("uses the shared identity and sanitation and preserves the complete card through the v1 facet", () => {
   const raw = {

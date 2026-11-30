@@ -7,7 +7,7 @@ import type {
   UpstreamStreamMessage,
   UpstreamStreamObserver,
   UpstreamStreamRequest
-} from "@ai0/model-providers";
+} from "@kernelbrand/model-providers";
 import {
   upstreamTokenUsage,
   extractMessageText,
@@ -18,7 +18,7 @@ import {
   type AgentStepManifest,
   type AgentTokenUsage,
   type PreparedAgentRequest
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
 export type AgentModelTraceLease = ModelTraceLease<AgentStepManifest>;
 

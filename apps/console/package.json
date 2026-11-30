@@ -1,5 +1,5 @@
 {
-  "name": "@ai0/console-webui",
+  "name": "@kernelbrand/console-webui",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -18,9 +18,9 @@
     "test:browser": "playwright test"
   },
   "dependencies": {
-    "@ai0/model-providers": "workspace:*",
-    "@ai0/protocol": "workspace:*",
-    "@ai0/sdk": "workspace:*",
+    "@kernelbrand/model-providers": "workspace:*",
+    "@kernelbrand/protocol": "workspace:*",
+    "@kernelbrand/sdk": "workspace:*",
     "@emotion/react": "11.14.0",
     "@emotion/styled": "11.14.1",
     "@mui/material": "9.5.0",

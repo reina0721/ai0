@@ -1,7 +1,7 @@
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentBackgroundJobSpec, AgentToolExecutionContext } from "@ai0/protocol";
+import type { AgentBackgroundJobSpec, AgentToolExecutionContext } from "@kernelbrand/protocol";
 import { expect, it } from "vitest";
 import { createWorkspaceToolDefinitions } from "./index.js";
 import { searchWorkspaceFiles } from "./workspace-search.js";
@@ -9,7 +9,7 @@ import { searchWorkspaceFiles } from "./workspace-search.js";
 const signal = new AbortController().signal;
 
 function fixture() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "ai0-execution-")));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "kernelbrand-execution-")));
   return { root, close: () => rmSync(root, { recursive: true, force: true }) };
 }
 

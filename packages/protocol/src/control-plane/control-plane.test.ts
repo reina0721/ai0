@@ -9,7 +9,7 @@ import {
   exportProtocolSchemaCatalog
 } from "../index.js";
 import {
-  Ai0ExtensionManifestSchema,
+  KernelBrandExtensionManifestSchema,
   AgentBlueprintV1Schema,
   BlackboardPolicySchema,
   CharacterCardV3Schema,
@@ -170,9 +170,9 @@ describe("Channel B control-plane contracts", () => {
 });
 
 describe("five polymorphic extension carriers", () => {
-  it("validates Carrier V ai0.extension.json", () => {
+  it("validates Carrier V kernelbrand.extension.json", () => {
     expect(
-      Ai0ExtensionManifestSchema.safeParse({
+      KernelBrandExtensionManifestSchema.safeParse({
         manifest_version: "2.0.0",
         extension_id: "community.organ.dream-journal",
         display_name: "睡眠期梦境与悄悄话日记器官",
@@ -501,7 +501,7 @@ describe("code-first protocol schema catalog", () => {
     expect(catalog.primitives.PerceptionEnvelopeSchema.schema).toBeDefined();
     expect(catalog.extensions.ExtAffectV1Schema.schema).toBeDefined();
     expect(
-      catalog.plugin_manifests.Ai0ExtensionManifestSchema.schema
+      catalog.plugin_manifests.KernelBrandExtensionManifestSchema.schema
     ).toBeDefined();
     expect(catalog.control_plane.VerifiableTurnTraceSchema.schema).toBe(
       VerifiableTurnTraceSchema

@@ -1,4 +1,4 @@
-import { buildRegionBindingsFromProfile, resolveSessionProfile, toComputeRouterConfig } from "@ai0/cognition-core";
+import { buildRegionBindingsFromProfile, resolveSessionProfile, toComputeRouterConfig } from "@kernelbrand/cognition-core";
 import {
   AgentConfigProfileSchema,
   AudienceScopeSchema,
@@ -9,7 +9,7 @@ import {
   VenueTypeSchema,
   type AudienceScope,
   type VenueType
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import {
   findUnknownModelBindingChanges,
   readHostInfrastructureConfig,
@@ -17,7 +17,7 @@ import {
   writeHostInfrastructureConfig,
   writeInstanceProfileConfig,
   type ModelBindingDomains
-} from "@ai0/storage";
+} from "@kernelbrand/storage";
 import { type DaemonAdminHandlers, bodyOf } from "./admin-handler-context.js";
 
 const profilesSchema = AgentConfigProfileSchema.array().min(1);
@@ -159,6 +159,17 @@ export function createConfigurationAdminHandlers(): DaemonAdminHandlers {
       });
       runtime.emitTelemetry("[SYS]", { action: "multimodal_capability_saved" }, "live");
       return saved.capabilities.multimodal;
+    },
+    "system.dataDirectory": (runtime, request, context) => {
+      if (context.target_instance !== "live") return { status: 403, body: { error: "LIVE_HOST_SETTINGS_ONLY" } };
+      if (request.method === "GET") return runtime.dataDirectories.describe();
+      const { path } = bodyOf(request.body);
+      if (path !== null && typeof path !== "string") return { status: 400, body: { error: "INVALID_DATA_DIRECTORY", message: "请输入目录路径。" } };
+      try {
+        return runtime.dataDirectories.setPath(path);
+      } catch (error) {
+        return { status: 400, body: { error: "INVALID_DATA_DIRECTORY", message: error instanceof Error ? error.message : "无法保存数据目录。" } };
+      }
     },
     "system.settings": (runtime, request, context) => {
       const infra = readHostInfrastructureConfig(runtime.hostDir);

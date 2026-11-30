@@ -4,7 +4,7 @@ import type {
   ModelSlotBinding,
   ProviderCapabilityKind,
   ProviderSource
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import { CompactInput, CompactSelect } from "../design-system/primitives/index.js";
 import { WorkspaceField, WorkspaceGrid } from "./workspace-layout.js";
 

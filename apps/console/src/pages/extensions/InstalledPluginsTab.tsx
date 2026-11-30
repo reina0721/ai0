@@ -157,7 +157,7 @@ export function InstalledPluginsTab(props: { snapshot?: ConsoleLiveSnapshot }): 
     setInstalling(true);
     try {
       if (installMode === "local_path") {
-        if (!localPathInput.trim()) throw new Error("请输入包含 ai0.extension.json 的本地文件夹路径");
+        if (!localPathInput.trim()) throw new Error("请输入包含 kernelbrand.extension.json 的本地文件夹路径");
         await ctx.postAdmin("extensions/install", { source: "local_path", localPath: localPathInput.trim() }, "live");
       } else {
         const parsed = JSON.parse(manifestJsonInput) as Record<string, unknown>;
@@ -225,8 +225,8 @@ export function InstalledPluginsTab(props: { snapshot?: ConsoleLiveSnapshot }): 
         </RippleButton>
       </WorkspaceHeader>
 
-      <div className="ai0-filter-bar">
-        <div className="ai0-filter-bar__search">
+      <div className="kernelbrand-filter-bar">
+        <div className="kernelbrand-filter-bar__search">
           <CompactInput
             type="search"
             ariaLabel="过滤已安装插件"
@@ -235,7 +235,7 @@ export function InstalledPluginsTab(props: { snapshot?: ConsoleLiveSnapshot }): 
             onInput={setQuery}
           />
         </div>
-        <div className="ai0-workspace-actions">
+        <div className="kernelbrand-workspace-actions">
           {(
             [
               ["all", `全部 (${normalizedList.length})`],
@@ -270,7 +270,7 @@ export function InstalledPluginsTab(props: { snapshot?: ConsoleLiveSnapshot }): 
       {!filtered.length ? (
         <small>{query ? "没有匹配的已安装插件。" : "当前未发现插件。"}</small>
       ) : (
-        <div className="ai0-card-grid">
+        <div className="kernelbrand-card-grid">
           {filtered.map((ext) => {
             const extPages = pages.filter((p) => p.pluginId === ext.id);
             const isBuiltin = ext.origin === "builtin";
@@ -281,19 +281,19 @@ export function InstalledPluginsTab(props: { snapshot?: ConsoleLiveSnapshot }): 
             return (
               <article
                 key={ext.id}
-                className="ai0-entity-card"
+                className="kernelbrand-entity-card"
                 data-plugin-card={ext.id}
                 data-disabled={!ext.enabled}
               >
-                <div className="ai0-entity-card__header">
-                  <div className="ai0-entity-card__title">
-                    <div className="ai0-entity-card__title-row">
+                <div className="kernelbrand-entity-card__header">
+                  <div className="kernelbrand-entity-card__title">
+                    <div className="kernelbrand-entity-card__title-row">
                       <strong>{ext.displayName}</strong>
                       <WorkspaceStatus data-tone={statusTone}>{statusText}</WorkspaceStatus>
                       <WorkspaceTag>{isBuiltin ? "官方内置" : ext.origin === "instance" ? "实例目录" : "外部扩展"}</WorkspaceTag>
                     </div>
                     <small>
-                      <code>{ext.id}</code> · v{ext.version ?? "1.0.0"} · by {ext.author ?? "ai0"}
+                      <code>{ext.id}</code> · v{ext.version ?? "1.0.0"}{ext.author && ` · by ${ext.author}`}
                     </small>
                   </div>
                   <JellySwitch
@@ -304,8 +304,8 @@ export function InstalledPluginsTab(props: { snapshot?: ConsoleLiveSnapshot }): 
                   />
                 </div>
 
-                <div className="ai0-entity-card__body">
-                  <div className="ai0-entity-card__badges">
+                <div className="kernelbrand-entity-card__body">
+                  <div className="kernelbrand-entity-card__badges">
                     {ext.facets.map((facet) => (
                       <WorkspaceStatus key={facet} data-tone="info">
                         {FACET_LABELS[facet] ?? facet}
@@ -313,13 +313,13 @@ export function InstalledPluginsTab(props: { snapshot?: ConsoleLiveSnapshot }): 
                     ))}
                     {ext.networkAccess ? <WorkspaceStatus data-tone="warn">需联网</WorkspaceStatus> : null}
                   </div>
-                  <p>{ext.description || "标准 ai0 Cordis 隔离扩展模块。"}</p>
-                  {ext.activationError ? <small role="alert" style={{ color: "var(--ai0-danger)" }}>{ext.activationError}</small> : null}
+                  {ext.description && <p>{ext.description}</p>}
+                  {ext.activationError ? <small role="alert" style={{ color: "var(--kernelbrand-danger)" }}>{ext.activationError}</small> : null}
                   {ext.missingAssets?.length ? <small>缺少构建资源：{ext.missingAssets.join("、")}</small> : null}
                 </div>
 
-                <div className="ai0-entity-card__footer">
-                  <div className="ai0-entity-card__actions">
+                <div className="kernelbrand-entity-card__footer">
+                  <div className="kernelbrand-entity-card__actions">
                     <RippleButton
                       size="sm"
                       variant="secondary"
@@ -391,8 +391,8 @@ export function InstalledPluginsTab(props: { snapshot?: ConsoleLiveSnapshot }): 
       <Dialog open={installOpen} onClose={() => !installing && setInstallOpen(false)} fullWidth maxWidth="sm">
         <DialogTitle>安装外部扩展（落盘至宿主机 user-plugins/）</DialogTitle>
         <DialogContent>
-          <div className="ai0-workspace-stack" style={{ paddingTop: 6 }}>
-            <div className="ai0-workspace-actions">
+          <div className="kernelbrand-workspace-stack" style={{ paddingTop: 6 }}>
+            <div className="kernelbrand-workspace-actions">
               <RippleButton
                 size="sm"
                 variant={installMode === "local_path" ? "primary" : "secondary"}
@@ -406,13 +406,13 @@ export function InstalledPluginsTab(props: { snapshot?: ConsoleLiveSnapshot }): 
                 data-install-mode-manifest="true"
                 onClick={() => setInstallMode("manifest_bundle")}
               >
-                粘贴 ai0.extension.json 清单
+                粘贴 kernelbrand.extension.json 清单
               </RippleButton>
             </div>
 
             {installMode === "local_path" ? (
               <WorkspaceField>
-                <label>本地扩展目录绝对路径（须包含 ai0.extension.json）</label>
+                <label>本地扩展目录绝对路径（须包含 kernelbrand.extension.json）</label>
                 <CompactInput
                   ariaLabel="本地扩展目录路径"
                   value={localPathInput}
@@ -423,7 +423,7 @@ export function InstalledPluginsTab(props: { snapshot?: ConsoleLiveSnapshot }): 
               </WorkspaceField>
             ) : (
               <WorkspaceField>
-                <label>标准声明式清单 JSON (ai0.extension.json)</label>
+                <label>标准声明式清单 JSON (kernelbrand.extension.json)</label>
                 <CompactInput
                   multiline
                   rows={12}
@@ -453,7 +453,7 @@ export function InstalledPluginsTab(props: { snapshot?: ConsoleLiveSnapshot }): 
       <Dialog open={Boolean(uninstallTarget)} onClose={() => !uninstalling && setUninstallTarget(null)} fullWidth maxWidth="xs">
         <DialogTitle>卸载外部扩展「{uninstallTarget?.displayName}」</DialogTitle>
         <DialogContent>
-          <div className="ai0-workspace-stack" style={{ paddingTop: 4 }}>
+          <div className="kernelbrand-workspace-stack" style={{ paddingTop: 4 }}>
             <small>卸载将立即注销该扩展的 Cordis 运行作用域并删除 <code>user-plugins/</code> 对应目录。</small>
             <JellySwitch
               label="保留已保存的插件配置（下次重装可直接复用）"

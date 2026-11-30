@@ -30,7 +30,7 @@ import {
   type SuspendedTurnCheckpoint,
   type TaintLevel,
   validateAgentUserQuestionAnswers
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import { effectiveRunTokenBudget, RunTokenLedger } from "./token-usage.js";
 import { abortable } from "./abortable.js";
 import { assembleKernelStep } from "./authority-lanes.js";

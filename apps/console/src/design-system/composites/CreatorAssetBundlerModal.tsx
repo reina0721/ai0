@@ -22,20 +22,20 @@ export function CreatorAssetBundlerModal({ open, items, onItemChange, onClose, o
     <Dialog open={open} onClose={onClose} aria-labelledby={titleId} fullWidth maxWidth="sm">
       <DialogTitle id={titleId}>Bundle creator assets</DialogTitle>
       <DialogContent sx={{ display: "grid", gap: 1 }}>
-        <small>Export a portable <code>.ai0pack</code>.</small>
+        <small>Export a portable <code>.kernelbrandpack</code>.</small>
         {items.slice(0, 5).map((item) => (
-          <div key={item.id} style={{ padding: "10px", border: "var(--ai0-border-subtle)", borderRadius: "9px" }}>
+          <div key={item.id} style={{ padding: "10px", border: "var(--kernelbrand-border-subtle)", borderRadius: "9px" }}>
             <JellySwitch checked={item.checked} label={item.label} onChange={(checked) => onItemChange(item.id, checked)} />
-            <div style={{ paddingLeft: "2px", color: "var(--ai0-on-surface-muted)", fontSize: "12px" }}>{item.detail}</div>
+            <div style={{ paddingLeft: "2px", color: "var(--kernelbrand-on-surface-muted)", fontSize: "12px" }}>{item.detail}</div>
           </div>
         ))}
-        <small style={{ color: complete ? "var(--ai0-accent-ink)" : "var(--ai0-on-surface-muted)" }}>
+        <small style={{ color: complete ? "var(--kernelbrand-accent-ink)" : "var(--kernelbrand-on-surface-muted)" }}>
           {complete ? "5 privacy checks complete" : "Complete all 5 privacy checks"}
         </small>
       </DialogContent>
       <DialogActions>
         <RippleButton variant="ghost" onClick={onClose}>Close</RippleButton>
-        <RippleButton variant="primary" disabled={!complete} onClick={onExport}>Export .ai0pack</RippleButton>
+        <RippleButton variant="primary" disabled={!complete} onClick={onExport}>Export .kernelbrandpack</RippleButton>
       </DialogActions>
     </Dialog>
   );

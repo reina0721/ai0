@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { VirtualClock, type IVirtualClock } from "@ai0/cognition-core";
-import type { ExtensionCoreHost } from "@ai0/extension-core";
+import { VirtualClock, type IVirtualClock } from "@kernelbrand/cognition-core";
+import type { ExtensionCoreHost } from "@kernelbrand/extension-core";
 import {
   GroundingReceiptTracker,
   RealizerVocabularyNegotiator,
   type EmbodiedPresentationStyle,
   type PresentationRenderer
-} from "@ai0/expression-core";
+} from "@kernelbrand/expression-core";
 import {
   EmbodimentAffordanceRegistry,
   ObservationNormalizer,
@@ -16,7 +16,7 @@ import {
   type DebounceBatch,
   type DebounceInputEvent,
   type ObservationSourceDefaults
-} from "@ai0/perception-core";
+} from "@kernelbrand/perception-core";
 import {
   AudienceScopeSchema,
   DeliveryReceiptSchema,
@@ -32,7 +32,7 @@ import {
   type HandshakeManifest,
   type PerceptionEnvelope,
   type PrincipalTrust
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import { enforceAudienceScope } from "../kernel/audience-ceiling.js";
 import {
   issueScopedCapabilityToken,

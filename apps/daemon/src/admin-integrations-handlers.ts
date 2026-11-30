@@ -1,7 +1,7 @@
-import { getSupportedReasoningEfforts, inferModelCapabilities } from "@ai0/model-providers/metadata";
-import type { Ai0DaemonRuntime } from "./daemon-runtime.js";
+import { getSupportedReasoningEfforts, inferModelCapabilities } from "@kernelbrand/model-providers/metadata";
+import type { KernelBrandDaemonRuntime } from "./daemon-runtime.js";
 import { randomUUID } from "node:crypto";
-import { fetchUpstreamProviderModels, probeUpstreamModelInstance, type FetchProviderModelsResult, type ProbeModelInstanceResult } from "@ai0/model-providers";
+import { fetchUpstreamProviderModels, probeUpstreamModelInstance, type FetchProviderModelsResult, type ProbeModelInstanceResult } from "@kernelbrand/model-providers";
 import {
   ModelInstanceSchema,
   PlatformChannelInstanceSchema,
@@ -11,7 +11,7 @@ import {
   type ProviderCapabilityKind,
   type ProviderCatalogSource,
   type ProviderSource
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import {
   addSourceApiKey,
   deleteModelInstance,
@@ -29,13 +29,13 @@ import {
   upsertPlatformChannelInstance,
   upsertProviderSource,
   writeHostInfrastructureConfig
-} from "@ai0/storage";
+} from "@kernelbrand/storage";
 import { type DaemonAdminHandlers, isRecord, bodyOf, strings } from "./admin-handler-context.js";
 import { projectModelUsages, readModelUsage, sourceModelIds } from "./provider-model-usage.js";
-import { AI0_EMBEDDING_PROBE_TEXT, AI0_OPENCODE_USER_AGENT, builtinGuardModel, hostProviderTemplates } from "./host-provider-presets.js";
+import { KERNELBRAND_EMBEDDING_PROBE_TEXT, KERNELBRAND_OPENCODE_USER_AGENT, builtinGuardModel, hostProviderTemplates } from "./host-provider-presets.js";
 import { channelDirectory, channelEndpoints, isBuiltinChannelRecord, isExternalClient } from "./channel-directory.js";
 
-function modelDeletionConflict(runtime: Ai0DaemonRuntime, modelIds: readonly string[], error: string) {
+function modelDeletionConflict(runtime: KernelBrandDaemonRuntime, modelIds: readonly string[], error: string) {
   const { references, failures } = readModelUsage(runtime);
   if (failures.length) {
     return { status: 409, body: { error: "MODEL_REFERENCES_UNAVAILABLE", archives: failures } };
@@ -131,7 +131,7 @@ async function discoverSourceCatalog(
     customHeaders: source.customHeaders,
     timeoutMs: Math.min(source.timeoutMs, 20000),
     fallbackCapability: upstreamCapability(source.supportedCapabilities[0] ?? "chat"),
-    userAgent: AI0_OPENCODE_USER_AGENT,
+    userAgent: KERNELBRAND_OPENCODE_USER_AGENT,
     signal
   });
   const fallback = !catalog.ok && source.adapterType === "custom_http" && localTemplateCatalog(source, catalog.httpStatus);
@@ -549,8 +549,8 @@ export function createIntegrationsAdminHandlers(): DaemonAdminHandlers {
         customHeaders: source.customHeaders,
         timeoutMs: Math.min(source.timeoutMs, 20000),
         signal: request.signal,
-        userAgent: AI0_OPENCODE_USER_AGENT,
-        embeddingProbeText: AI0_EMBEDDING_PROBE_TEXT
+        userAgent: KERNELBRAND_OPENCODE_USER_AGENT,
+        embeddingProbeText: KERNELBRAND_EMBEDDING_PROBE_TEXT
       });
       request.signal?.throwIfAborted();
 

@@ -5,7 +5,7 @@ test("Console shows ordered mailbox delivery from the daemon only for the select
   const fixture = randomUUID();
   const sessionId = `session:${fixture}`;
   const bootstrap = await (await request.get("/api/studio/bootstrap?mode=live")).json();
-  const headers = { "x-ai0-owner-token": bootstrap.ownerToken };
+  const headers = { "x-kernelbrand-owner-token": bootstrap.ownerToken };
   let subagentId: string | undefined;
   const run = async (operation: "start" | "send" | "release") => {
     const response = await request.post("/api/admin/v1/runtime/agent?target_instance=live", {

@@ -1,4 +1,4 @@
-import { PendingExpressionDelivery } from "@ai0/expression-core";
+import { PendingExpressionDelivery } from "@kernelbrand/expression-core";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
@@ -11,7 +11,7 @@ import { createDefaultDaemonRuntime, createUnifiedDaemonHttpApp, createUnifiedDa
 import { updateStudioConfig } from "./studio-config.js";
 
 it("binds the displayed greeting to the private WebChat thread and persists only its selection", async (ctx) => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-channel-greeting-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-channel-greeting-"));
   const ownerToken = randomUUID();
   const runtime = createDefaultDaemonRuntime({
     instanceDir: join(root, "test.agent"), ownerMasterToken: ownerToken, allowDeterministicSandbox: true
@@ -27,7 +27,7 @@ it("binds the displayed greeting to the private WebChat thread and persists only
   const channelId = "builtin.webchat.default";
   const app = createUnifiedDaemonHttpApp(runtime);
   const history = "/protocol/v0/channel/history?mode=sandbox&channelId=" + channelId;
-  const owner = { "x-ai0-owner-token": ownerToken };
+  const owner = { "x-kernelbrand-owner-token": ownerToken };
   const groupToken = runtime.channelGateway.issueScopedCapabilityToken({
     channel_id: channelId, principal_id: "group-visitor", target: "sandbox",
     max_audience_privacy_ceiling: "group:one", allowed_modalities: ["text"],
@@ -66,7 +66,7 @@ it("binds the displayed greeting to the private WebChat thread and persists only
 });
 
 it("streams persisted generic channel turns via /protocol/v0/channel/* and enforces ScopedCapabilityToken privacy fences", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-channel-runs-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-channel-runs-"));
   const ownerToken = "channel-runs-test-owner";
   const runtime = createDefaultDaemonRuntime({
     instanceDir: join(root, "test.agent"),
@@ -78,7 +78,7 @@ it("streams persisted generic channel turns via /protocol/v0/channel/* and enfor
   const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const url = `${baseUrl}/protocol/v0/channel`;
   const channelId = "community.stage.example";
-  const ownerHeaders = { "x-ai0-owner-token": ownerToken, "content-type": "application/json" };
+  const ownerHeaders = { "x-kernelbrand-owner-token": ownerToken, "content-type": "application/json" };
   const scopedToken = runtime.channelGateway.issueScopedCapabilityToken(
     {
       channel_id: channelId,
@@ -121,7 +121,7 @@ it("streams persisted generic channel turns via /protocol/v0/channel/* and enfor
     });
     const response = await post("/runs", { requestId, mode: "live", text });
     expect(response.status).toBe(200);
-    expect(response.headers.get("x-ai0-protocol-stream")).toBe("v0");
+    expect(response.headers.get("x-kernelbrand-protocol-stream")).toBe("v0");
     expect(response.headers.get("content-type")).toContain("text/event-stream");
     const raw = await response.text();
     const events = raw
@@ -341,13 +341,13 @@ it("streams persisted generic channel turns via /protocol/v0/channel/* and enfor
 }, 10_000);
 
 it("discovers out-of-tree community plugins and serves only compiled dist assets safely", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-ext-plugins-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-ext-plugins-"));
   const externalPluginsRoot = join(root, "community-plugins");
   const pluginDir = join(externalPluginsRoot, "my-live2d-stage");
   mkdirSync(join(pluginDir, "dist", "ui"), { recursive: true });
   writeFileSync(join(pluginDir, "package.json"), JSON.stringify({ name: "community-live2d-stage", version: "1.0.0" }));
   writeFileSync(
-    join(pluginDir, "ai0.extension.json"),
+    join(pluginDir, "kernelbrand.extension.json"),
     JSON.stringify({
       manifest_version: "2.0.0",
       extension_id: "community.live2d.stage",
@@ -420,7 +420,7 @@ it("discovers out-of-tree community plugins and serves only compiled dist assets
     const config = (await runtime.buildConsoleLiveSnapshot()).studioConfig!;
     await fetch(baseUrl + "/api/studio/config", {
       method: "POST",
-      headers: { "x-ai0-owner-token": ownerToken, "content-type": "application/json" },
+      headers: { "x-kernelbrand-owner-token": ownerToken, "content-type": "application/json" },
       body: JSON.stringify({
         ecosystem: {
           plugins: config.ecosystem.plugins.map((plugin) =>
@@ -432,7 +432,7 @@ it("discovers out-of-tree community plugins and serves only compiled dist assets
     // Stage token endpoint issues a channel-scoped capability token bound to community.live2d.default
     const tokenRes = await fetch(`${baseUrl}/api/plugins/community.live2d.stage/stage-token`, {
       method: "POST",
-      headers: { "x-ai0-owner-token": ownerToken }
+      headers: { "x-kernelbrand-owner-token": ownerToken }
     });
     expect(tokenRes.status).toBe(200);
     const tokenData = (await tokenRes.json()) as { channelId: string; token: string };

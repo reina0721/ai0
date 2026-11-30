@@ -1,4 +1,4 @@
-import type { TaintLevel } from "@ai0/protocol";
+import type { TaintLevel } from "@kernelbrand/protocol";
 
 export type EpistemicTier =
   | "observed_firsthand"

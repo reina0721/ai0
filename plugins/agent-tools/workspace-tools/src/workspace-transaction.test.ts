@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { AgentToolScope } from "@ai0/protocol";
+import type { AgentToolScope } from "@kernelbrand/protocol";
 import { WorkspaceChangeSets } from "./change-set-tools.js";
 import { buildWorkspaceChangePlan } from "./workspace-change-plan.js";
 import { WorkspaceTransaction } from "./workspace-transaction.js";
@@ -15,7 +15,7 @@ const scope: AgentToolScope = {
 const signal = new AbortController().signal;
 
 async function fixture(run: (root: string, state: string) => void | Promise<void>) {
-  const directory = realpathSync(mkdtempSync(join(tmpdir(), "ai0-workspace-tx-")));
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), "kernelbrand-workspace-tx-")));
   const root = join(directory, "root");
   const state = join(directory, "state");
   mkdirSync(root);
@@ -29,14 +29,14 @@ async function fixture(run: (root: string, state: string) => void | Promise<void
 async function withWindowsSharingLock(path: string, marker: string, modify: boolean, run: () => void) {
   const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `
     $ErrorActionPreference = 'Stop'
-    $locked = [IO.File]::Open($env:AI0_TX_LOCKED_FILE, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::ReadWrite)
+    $locked = [IO.File]::Open($env:KERNELBRAND_TX_LOCKED_FILE, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::ReadWrite)
     try {
       [Console]::WriteLine('ready')
-      for ($i = 0; $i -lt 500 -and ![IO.File]::Exists($env:AI0_TX_RELEASE_MARKER); $i++) { Start-Sleep -Milliseconds 10 }
+      for ($i = 0; $i -lt 500 -and ![IO.File]::Exists($env:KERNELBRAND_TX_RELEASE_MARKER); $i++) { Start-Sleep -Milliseconds 10 }
       Start-Sleep -Milliseconds 190
       ${modify ? "$bytes = [Text.Encoding]::UTF8.GetBytes('external'); $locked.SetLength(0); $locked.Write($bytes, 0, $bytes.Length); $locked.Flush()" : ""}
     } finally { $locked.Dispose() }
-  `], { windowsHide: true, env: { ...process.env, AI0_TX_LOCKED_FILE: path, AI0_TX_RELEASE_MARKER: marker } });
+  `], { windowsHide: true, env: { ...process.env, KERNELBRAND_TX_LOCKED_FILE: path, KERNELBRAND_TX_RELEASE_MARKER: marker } });
   const exited = new Promise<number | null>(resolve => child.once("close", resolve));
   try {
     await new Promise<void>((resolve, reject) => {

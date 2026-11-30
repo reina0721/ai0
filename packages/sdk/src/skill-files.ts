@@ -1,4 +1,4 @@
-import { type AgentSkillManual, type AgentSkillRecord } from "@ai0/protocol";
+import { type AgentSkillManual, type AgentSkillRecord } from "@kernelbrand/protocol";
 import { parseSkillMarkdownDocument } from "./skill-markdown.js";
 
 const maxDocumentBytes = 128 * 1024;
@@ -30,7 +30,7 @@ export function parseWorkspaceSkillGrants(source: string): WorkspaceSkillGrant[]
   const value: unknown = JSON.parse(source);
   if (!Array.isArray(value) || value.length > maxSkillDirectories || value.some(entry =>
     !entry || typeof entry !== "object" ||
-    typeof entry.path !== "string" || !/^\.(?:ai0|agents)\/skills\/[a-z0-9][a-z0-9_-]{0,63}\/SKILL\.md$/u.test(entry.path) ||
+    typeof entry.path !== "string" || !/^\.(?:kernelbrand|agents)\/skills\/[a-z0-9][a-z0-9_-]{0,63}\/SKILL\.md$/u.test(entry.path) ||
     typeof entry.sha256 !== "string" || !/^[a-f0-9]{64}$/iu.test(entry.sha256))) {
     throw new TypeError("Expected skill grants with workspace-relative SKILL.md paths and SHA-256 hashes");
   }
@@ -123,7 +123,7 @@ export function discoverDirectorySkills(options: DirectorySkillOptions, errors: 
   };
   const workspace = options.workspaceRoot && canonicalRoot(options.workspaceRoot);
   if (workspace) {
-    roots.push({ root: workspace, parts: [".ai0", "skills"], kind: "workspace" },
+    roots.push({ root: workspace, parts: [".kernelbrand", "skills"], kind: "workspace" },
       { root: workspace, parts: [".agents", "skills"], kind: "workspace" });
   }
   if (options.includeUserSkills !== false) {

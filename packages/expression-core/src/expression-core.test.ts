@@ -1,4 +1,4 @@
-import { HandshakeManifestSchema } from "@ai0/protocol";
+import { HandshakeManifestSchema } from "@kernelbrand/protocol";
 import { describe, expect, it } from "vitest";
 import {
   ExpressionCore,

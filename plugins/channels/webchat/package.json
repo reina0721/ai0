@@ -1,5 +1,5 @@
 {
-  "name": "@ai0/plugin-channel-webchat",
+  "name": "@kernelbrand/plugin-channel-webchat",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -21,8 +21,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@ai0/protocol": "workspace:*",
-    "@ai0/sdk": "workspace:*",
+    "@kernelbrand/protocol": "workspace:*",
+    "@kernelbrand/sdk": "workspace:*",
     "@assistant-ui/react": "0.15.38",
     "@emotion/react": "11.14.0",
     "@emotion/styled": "11.14.1",

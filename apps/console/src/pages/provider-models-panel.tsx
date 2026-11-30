@@ -1,4 +1,4 @@
-import type { ModelInstance, ProviderSource } from "@ai0/protocol";
+import type { ModelInstance, ProviderSource } from "@kernelbrand/protocol";
 import { useMemo, useRef, useState } from "react";
 import { useConsole } from "../context/ConsoleContext.js";
 import { JellySwitch, RippleButton } from "../design-system/primitives/index.js";
@@ -67,7 +67,7 @@ export function ProviderModelsPanel({ activeSource, activeSourceModels, modelUsa
           <h2>该来源下的模型实例 ({activeSourceModels.length})</h2>
           <small>每个模型可独立启停、标注视觉/工具/深度思考能力并单独发起真实连通性测试。</small>
         </div>
-        <div className="ai0-workspace-actions">
+        <div className="kernelbrand-workspace-actions">
           <RippleButton
             size="sm"
             variant="primary"
@@ -83,7 +83,7 @@ export function ProviderModelsPanel({ activeSource, activeSourceModels, modelUsa
       {!activeSourceModels.length ? (
         <small>该来源下暂无模型实例。打开模型目录，选择要添加的模型。</small>
       ) : (
-        <div className="ai0-card-grid">
+        <div className="kernelbrand-card-grid">
           {activeSourceModels.map((mdl) => {
             const usages = modelUsages[mdl.id] ?? [];
             const catalogModel = activeCatalogByModelId.get(mdl.modelId);
@@ -108,13 +108,13 @@ export function ProviderModelsPanel({ activeSource, activeSourceModels, modelUsa
             return (
               <article
                 key={mdl.id}
-                className="ai0-entity-card"
+                className="kernelbrand-entity-card"
                 data-model-card={mdl.id}
                 data-disabled={!mdl.enabled}
               >
-                <div className="ai0-entity-card__header">
-                  <div className="ai0-entity-card__title">
-                    <div className="ai0-entity-card__title-row">
+                <div className="kernelbrand-entity-card__header">
+                  <div className="kernelbrand-entity-card__title">
+                    <div className="kernelbrand-entity-card__title-row">
                       <strong>{mdl.displayName}</strong>
                       <WorkspaceStatus data-tone="info">{CAPABILITY_LABELS[mdl.capabilityKind]}</WorkspaceStatus>
                     </div>
@@ -128,8 +128,8 @@ export function ProviderModelsPanel({ activeSource, activeSourceModels, modelUsa
                   />
                 </div>
 
-                <div className="ai0-entity-card__body">
-                  <div className="ai0-entity-card__badges">
+                <div className="kernelbrand-entity-card__body">
+                  <div className="kernelbrand-entity-card__badges">
                     <WorkspaceStatus data-tone={tone} data-model-status={mdl.id}>
                       {status === "ready" && mdl.health.latencyMs > 0
                         ? `就绪 ${mdl.health.latencyMs}ms`
@@ -157,21 +157,21 @@ export function ProviderModelsPanel({ activeSource, activeSourceModels, modelUsa
                   ) : null}
 
                   {usages.length > 0 ? (
-                    <div className="ai0-entity-card__badges">
+                    <div className="kernelbrand-entity-card__badges">
                       {usages.slice(0, 2).map((u) => (
-                        <span key={`${u.scope}:${u.targetId}`} className="ai0-usage-pill">
+                        <span key={`${u.scope}:${u.targetId}`} className="kernelbrand-usage-pill">
                           {u.targetLabel}
                         </span>
                       ))}
                       {usages.length > 2 ? (
-                        <span className="ai0-usage-pill">+{usages.length - 2} 处引用</span>
+                        <span className="kernelbrand-usage-pill">+{usages.length - 2} 处引用</span>
                       ) : null}
                     </div>
                   ) : null}
                 </div>
 
-                <div className="ai0-entity-card__footer">
-                  <div className="ai0-entity-card__actions">
+                <div className="kernelbrand-entity-card__footer">
+                  <div className="kernelbrand-entity-card__actions">
                     <RippleButton
                       size="sm"
                       variant="secondary"

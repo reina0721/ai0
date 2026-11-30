@@ -1,10 +1,10 @@
 import { join } from "node:path";
 import { Hono } from "hono";
-import { readConsoleStudioConfig, readInstanceArchiveConfig } from "@ai0/storage";
-import { type Ai0DaemonRuntime } from "./index.js";
+import { readConsoleStudioConfig, readInstanceArchiveConfig } from "@kernelbrand/storage";
+import { type KernelBrandDaemonRuntime } from "./index.js";
 import { parseMode, isOwnerRequest } from "./http-helpers.js";
 
-export function registerPluginHttpRoutes(app: Hono, runtime: Ai0DaemonRuntime): void {
+export function registerPluginHttpRoutes(app: Hono, runtime: KernelBrandDaemonRuntime): void {
   const enabledOverrideMap = (): Map<string, boolean> => {
     const studio = readConsoleStudioConfig(runtime.instanceDir);
     return new Map(studio.ecosystem.plugins.map((entry) => [entry.id, entry.enabled]));

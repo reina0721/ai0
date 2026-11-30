@@ -1,9 +1,9 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { Hono } from "hono";
-import { UpstreamModelClient } from "@ai0/model-providers";
-import type { HostWebhookSource } from "@ai0/protocol";
-import { readConsoleStudioConfig, readHostInfrastructureConfig, readHostVaultKey, readInstanceArchiveConfig } from "@ai0/storage";
-import type { Ai0DaemonRuntime } from "./daemon-runtime.js";
+import { UpstreamModelClient } from "@kernelbrand/model-providers";
+import type { HostWebhookSource } from "@kernelbrand/protocol";
+import { readConsoleStudioConfig, readHostInfrastructureConfig, readHostVaultKey, readInstanceArchiveConfig } from "@kernelbrand/storage";
+import type { KernelBrandDaemonRuntime } from "./daemon-runtime.js";
 import { resolveHostChatProvider } from "./runtime-provider.js";
 import { createUpstreamAgentAdapter } from "./upstream-agent-adapter.js";
 
@@ -39,7 +39,7 @@ function matches(payload: unknown, source: HostWebhookSource): boolean {
   });
 }
 
-export function registerWebhookIngress(app: Hono, runtime: Ai0DaemonRuntime): void {
+export function registerWebhookIngress(app: Hono, runtime: KernelBrandDaemonRuntime): void {
   app.post("/protocol/v0/webhooks/:sourceId", async c => {
     const sourceId = c.req.param("sourceId");
     const infrastructure = readHostInfrastructureConfig(runtime.hostDir);
@@ -48,7 +48,7 @@ export function registerWebhookIngress(app: Hono, runtime: Ai0DaemonRuntime): vo
       return c.json({ error: "WEBHOOK_UNAVAILABLE" }, 404);
     }
     const secret = readHostVaultKey(runtime.hostDir, webhookVaultBucket(sourceId), source.keyId);
-    const signature = c.req.header("x-ai0-signature-256") ?? c.req.header("x-hub-signature-256");
+    const signature = c.req.header("x-kernelbrand-signature-256") ?? c.req.header("x-hub-signature-256");
     if (!secret || !signature || !/^sha256=[0-9a-f]{64}$/iu.test(signature)) return c.json({ error: "WEBHOOK_SIGNATURE_INVALID" }, 401);
     const raw = await readPayload(c.req.raw);
     if (!raw) return c.json({ error: "WEBHOOK_BODY_TOO_LARGE" }, 413);

@@ -1,4 +1,4 @@
-import { defineFacetPoint, type ExtensionHostView } from "@ai0/extension-core";
+import { defineFacetPoint, type ExtensionHostView } from "@kernelbrand/extension-core";
 import {
   cognitionCapabilityPolicyContract,
   cognitionConsolidationStrategyContract,
@@ -10,7 +10,7 @@ import {
   type CognitionContextContribution,
   type ContinuousStateDescriptor,
   type StateDomain
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import type { ReadOnlyCognitiveSnapshot, StateMutationProposal } from "./cognitive-coordinator.js";
 
 export type ReadableCognitiveSnapshot = Partial<Omit<ReadOnlyCognitiveSnapshot, "domain_revs">> & {

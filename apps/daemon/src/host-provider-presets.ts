@@ -1,8 +1,8 @@
-import { PROVIDER_VENDOR_TEMPLATES } from "@ai0/model-providers/metadata";
-import type { DiscoveredRemoteModel, ProviderVendorTemplate } from "@ai0/protocol";
+import { PROVIDER_VENDOR_TEMPLATES } from "@kernelbrand/model-providers/metadata";
+import type { DiscoveredRemoteModel, ProviderVendorTemplate } from "@kernelbrand/protocol";
 
-export const AI0_OPENCODE_USER_AGENT = "ai0-runtime/0.1.0";
-export const AI0_EMBEDDING_PROBE_TEXT = "ai0 health check";
+export const KERNELBRAND_OPENCODE_USER_AGENT = "kernelbrand-runtime/0.1.0";
+export const KERNELBRAND_EMBEDDING_PROBE_TEXT = "kernelbrand health check";
 const builtinGuardModelId = "safety-l0-guard-v1";
 
 export const hostProviderTemplates: readonly ProviderVendorTemplate[] = Object.freeze([
@@ -48,6 +48,6 @@ export const hostProviderTemplates: readonly ProviderVendorTemplate[] = Object.f
 export const builtinGuardModel: DiscoveredRemoteModel = {
   modelId: builtinGuardModelId,
   inferredCapability: "guard_lora",
-  ownedBy: "ai0-builtin",
+  ownedBy: "kernelbrand-builtin",
   capabilities: { vision: false, tools: false, reasoning: false, streaming: false }
 };

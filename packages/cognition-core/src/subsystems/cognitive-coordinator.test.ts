@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { ExtensionCoreHost } from "@ai0/extension-core";
-import type { CognitionMemoryRevisionOutcome } from "@ai0/protocol";
+import { ExtensionCoreHost } from "@kernelbrand/extension-core";
+import type { CognitionMemoryRevisionOutcome } from "@kernelbrand/protocol";
 import {
   accumulateAffectValenceAbelian,
   accumulateDriveSigmoidAbelian,
@@ -25,7 +25,7 @@ import {
   type ReadOnlyCognitiveSnapshot
 } from "../index.js";
 
-describe("@ai0/cognition-core universal cognitive sub-core", () => {
+describe("@kernelbrand/cognition-core universal cognitive sub-core", () => {
   it("keeps a dangling memory premise unchanged when no store confirms the revision target", () => {
     const core = new CognitionCore();
     const targetId = "mem_missing_premise";

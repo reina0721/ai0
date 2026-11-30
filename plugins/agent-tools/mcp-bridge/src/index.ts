@@ -4,15 +4,15 @@ import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { z } from "zod";
-import type { AgentToolDefinition, Ai0ExtensionManifest } from "@ai0/protocol";
+import type { AgentToolDefinition, KernelBrandExtensionManifest } from "@kernelbrand/protocol";
 import {
   zodValueSchema, agentToolProviderFacet,
   consoleConfigSchemaFacet,
   defineExtensionPackage,
   iterateMcpPages,
   perceptionSourceFacet
-} from "@ai0/sdk";
-import rawManifest from "../ai0.extension.json" with { type: "json" };
+} from "@kernelbrand/sdk";
+import rawManifest from "../kernelbrand.extension.json" with { type: "json" };
 
 export type McpBridgeServerEntry =
   | {
@@ -251,7 +251,7 @@ export class McpSessionPool {
     }
 
     const connectPromise = (async (): Promise<PooledMcpSession> => {
-      const client = new Client({ name: "ai0-mcp-bridge", version: "1.0.0" });
+      const client = new Client({ name: "kernelbrand-mcp-bridge", version: "1.0.0" });
       const transport =
         entry.transport === "stdio"
           ? new StdioClientTransport({
@@ -632,7 +632,7 @@ export function createMcpBridgeToolDefinitions(
   ];
 }
 
-const typedManifest = rawManifest as unknown as Omit<Ai0ExtensionManifest, "manifest_version">;
+const typedManifest = rawManifest as unknown as Omit<KernelBrandExtensionManifest, "manifest_version">;
 
 export const mcpBridgePackage = defineExtensionPackage({
   manifest: typedManifest,

@@ -1,5 +1,5 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import type { GroundingStatus } from "@ai0/protocol";
+import type { GroundingStatus } from "@kernelbrand/protocol";
 import type { MemoryInput, StoredMemory, MemoryLineageEdgeInput, MemoryLineageEdge, MemoryAudienceQuery, MemorySearchResult, StorageBeliefRevisionInput, StorageBeliefRevisionResult } from "./database-driver.js";
 import { EMBEDDING_DIMENSIONS, normalizeStorageMemoryTier, normalizeStorageEpistemicType, clampLimit, plainRow, plainRows, embeddingJson, assertFiniteTimestamp } from "./sqlite-values.js";
 

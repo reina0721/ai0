@@ -3,7 +3,7 @@
   "extension_id": "builtin.companion-homeostasis",
   "display_name": "情绪与节律稳态",
   "version": "1.0.0",
-  "author": "ai0-official",
+  "author": "kernelbrand-official",
   "carrier_kind": "native_code_plugin",
   "default_enabled": false,
   "facets": [

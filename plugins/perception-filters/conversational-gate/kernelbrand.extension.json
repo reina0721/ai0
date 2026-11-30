@@ -3,7 +3,7 @@
   "extension_id": "builtin.conversational-gate",
   "display_name": "对话感知门控",
   "version": "1.0.0",
-  "author": "ai0-official",
+  "author": "kernelbrand-official",
   "carrier_kind": "native_code_plugin",
   "facets": [
     "perception.filter",

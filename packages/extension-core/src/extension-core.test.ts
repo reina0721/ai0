@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Ai0ExtensionManifest } from "@ai0/protocol";
+import type { KernelBrandExtensionManifest } from "@kernelbrand/protocol";
 import { defineFacetPoint, ExtensionComposition, ExtensionCoreHost, sortFacetsByPriority, type ExtensionPackageDefinition } from "./index.js";
 
 const point = defineFacetPoint<{ priority?: number; run(): string }>({
@@ -12,7 +12,7 @@ const point = defineFacetPoint<{ priority?: number; run(): string }>({
 });
 const other = defineFacetPoint({ owner: "console", name: "surface", version: 1, parse: String });
 
-function manifest(id: string, facets = [point.id, other.id]): Ai0ExtensionManifest {
+function manifest(id: string, facets = [point.id, other.id]): KernelBrandExtensionManifest {
   return {
     manifest_version: "2.0.0", extension_id: id, display_name: id, version: "1", author: "test",
     carrier_kind: "native_code_plugin", facets,
@@ -165,7 +165,7 @@ describe("ExtensionCoreHost", () => {
     };
     const host = new ExtensionCoreHost({ contractArchiveLedger: ledger });
 
-    const reqManifest: Ai0ExtensionManifest = {
+    const reqManifest: KernelBrandExtensionManifest = {
       ...manifest("needs.key", [other.id]),
       console_contributions: {
         config_fields: [{ key: "api_token", label: "API Token", type: "secret", required: true }]

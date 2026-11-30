@@ -1,10 +1,10 @@
 const style = { syncAnchor: "on_utterance_start", attentionBehavior: "glancing" } as const;
 import { describe, expect, it } from "vitest";
-import { EXT_EMBODIED_V1_KEY, ExtEmbodiedV1Schema, HandshakeManifestSchema } from "@ai0/protocol";
-import { RealizerVocabularyNegotiator } from "@ai0/expression-core";
+import { EXT_EMBODIED_V1_KEY, ExtEmbodiedV1Schema, HandshakeManifestSchema } from "@kernelbrand/protocol";
+import { RealizerVocabularyNegotiator } from "@kernelbrand/expression-core";
 import { renderEmbodiedPresentation } from "./embodied-presentation.js";
 
-describe("@ai0/expression-core intent negotiation & four-state grounding", () => {
+describe("@kernelbrand/expression-core intent negotiation & four-state grounding", () => {
   it.each([
     { surface: null, publicExtensions: [EXT_EMBODIED_V1_KEY], lampExtensions: [EXT_EMBODIED_V1_KEY] },
     { surface: null, publicExtensions: [], lampExtensions: [] },

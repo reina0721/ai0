@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
-import type { BackgroundJobJournal, SessionSearchPort } from "@ai0/agent-runtime";
-import { readSessionDialogue, searchSessionDialogue, type CoordinatorStorageMutator } from "@ai0/storage";
-import { TaintLevelSchema, type AgentToolScope } from "@ai0/protocol";
+import type { BackgroundJobJournal, SessionSearchPort } from "@kernelbrand/agent-runtime";
+import { readSessionDialogue, searchSessionDialogue, type CoordinatorStorageMutator } from "@kernelbrand/storage";
+import { TaintLevelSchema, type AgentToolScope } from "@kernelbrand/protocol";
 
 const scopeKey = (s: AgentToolScope) => JSON.stringify([s.instanceId,s.target,s.sessionId,s.principalId,s.principalTrust,s.audience]);
 type JobRecord = ReturnType<BackgroundJobJournal["list"]>[number];

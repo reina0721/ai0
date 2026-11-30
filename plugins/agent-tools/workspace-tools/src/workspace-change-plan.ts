@@ -1,4 +1,4 @@
-import type { WorkspaceFileDiff } from "@ai0/protocol";
+import type { WorkspaceFileDiff } from "@kernelbrand/protocol";
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { createTwoFilesPatch } from "diff";

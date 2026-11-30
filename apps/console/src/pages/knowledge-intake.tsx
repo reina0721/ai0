@@ -2,7 +2,7 @@ import { RippleButton, CompactInput, SegmentedPill } from "../design-system/prim
 import { WorkspaceChoice, WorkspaceField, WorkspaceSection } from "./workspace-layout.js";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { CheckCircle2, FileText, Upload } from "lucide-react";
-import type { KnowledgeDocument } from "@ai0/protocol";
+import type { KnowledgeDocument } from "@kernelbrand/protocol";
 
 export interface ImportReceipt {
   document: KnowledgeDocument;

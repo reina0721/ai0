@@ -12,7 +12,7 @@ import {
   type TargetInstance,
   type VenueType,
   type VerifiableTurnTrace
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
 export interface TurnTraceRecalledMemory {
   readonly memory_id: string;

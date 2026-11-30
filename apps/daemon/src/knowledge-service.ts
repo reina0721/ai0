@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { fetchEmbeddings, rerankDocuments, type RetrievalModelConnection } from "@ai0/model-providers";
-import { PROVIDER_VENDOR_TEMPLATES } from "@ai0/model-providers/metadata";
-import type { AudienceScope, KnowledgeSearch, ModelSlotBinding } from "@ai0/protocol";
+import { fetchEmbeddings, rerankDocuments, type RetrievalModelConnection } from "@kernelbrand/model-providers";
+import { PROVIDER_VENDOR_TEMPLATES } from "@kernelbrand/model-providers/metadata";
+import type { AudienceScope, KnowledgeSearch, ModelSlotBinding } from "@kernelbrand/protocol";
 import {
   knowledgeCandidates,
   knowledgeDigest,
@@ -14,7 +14,7 @@ import {
   saveIndexedDocument,
   type CoordinatorStorageMutator,
   type LocatedText
-} from "@ai0/storage";
+} from "@kernelbrand/storage";
 
 export interface KnowledgeRuntime {
   instanceDir: string;
@@ -22,7 +22,7 @@ export interface KnowledgeRuntime {
 }
 export const presetCollections: Record<string, string> = {
   kb_harbor_astronomy: "kb.practical_astronomy",
-  kb_project_architecture: "kb.ai0_architecture_handbook"
+  kb_project_architecture: "kb.kernelbrand_architecture_handbook"
 };
 export function mountedCollectionIds(ids: string[], available: string[]) {
   return [...new Set(ids.map((id) => (available.includes(id) ? id : (presetCollections[id] ?? id))))];

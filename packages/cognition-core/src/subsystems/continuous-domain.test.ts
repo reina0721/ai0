@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { ExtensionCoreHost } from "@ai0/extension-core";
+import { ExtensionCoreHost } from "@kernelbrand/extension-core";
 import { MountedContinuousStates } from "./continuous-domain.js";
 import { cognitionStateDynamicsFacet } from "./facets.js";
 

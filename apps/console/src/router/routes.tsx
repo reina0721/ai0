@@ -1,7 +1,7 @@
 import type { ConsoleIconName } from "../design-system/tokens/index.js";
 
 /**
- * Five Orthogonal Architectural Planes (AstrBot-inspired × ai0 Cognitive Kernel)
+ * Five Orthogonal Architectural Planes (AstrBot-inspired × kernelbrand Cognitive Kernel)
  */
 export const PRIMARY_DOMAIN_IDS = [
   "overview",
@@ -199,7 +199,7 @@ export const CONSOLE_SIDEBAR_GROUPS: readonly ConsoleSidebarNavGroup[] = Object.
         icon: "system",
         path: "/system/settings",
         domainId: "system",
-        matchPaths: ["/system/settings", "/system/security", "/system/compliance"]
+        matchPaths: ["/system/settings", "/system/storage", "/system/security", "/system/compliance"]
       }
     ]
   }
@@ -254,6 +254,7 @@ export const CONSOLE_ROUTES: readonly ConsoleRoute[] = Object.freeze([
   { id: "system.sandbox", domainId: "system", label: "沙盒实验与回放", path: "/system/sandbox", keywords: ["沙盒", "时间拨快", "评测"] },
   { id: "system.simulator", domainId: "system", label: "协议模拟器", path: "/system/simulator", keywords: ["模拟", "测试", "Protocol"] },
   { id: "system.settings", domainId: "system", label: "灵魂实例与导出", path: "/system/settings", keywords: ["多实例", "快照", "回档", "导出"] },
+  { id: "system.storage", domainId: "system", label: "数据与存储", path: "/system/storage", keywords: ["数据目录", "本机路径", "存档"] },
   { id: "system.security", domainId: "system", label: "安全认证与外观", path: "/system/security", keywords: ["代理", "2FA", "主题", "深色模式"] },
   { id: "system.compliance", domainId: "system", label: "权限矩阵与合规护栏", path: "/system/compliance", keywords: ["权限", "安全", "合规"] }
 ]);

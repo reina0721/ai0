@@ -1,7 +1,7 @@
-import { agentContextContributorFacet, agentToolProviderFacet, consoleConfigSchemaFacet, defineExtensionPackage, perceptionSourceFacet } from "@ai0/sdk";
+import { agentContextContributorFacet, agentToolProviderFacet, consoleConfigSchemaFacet, defineExtensionPackage, perceptionSourceFacet } from "@kernelbrand/sdk";
 import { resolveConfiguredWorkspaceRoot } from "./sandbox-path.js";
-import { sameAgentToolScope, type AgentToolDefinition, type AgentToolScope, type Ai0ExtensionManifest } from "@ai0/protocol";
-import rawManifest from "../ai0.extension.json" with { type: "json" };
+import { sameAgentToolScope, type AgentToolDefinition, type AgentToolScope, type KernelBrandExtensionManifest } from "@kernelbrand/protocol";
+import rawManifest from "../kernelbrand.extension.json" with { type: "json" };
 import { WorkspaceInstructions } from "./workspace-instructions.js";
 import { createMediaTool } from "./read-media.js";
 import { createReadTools } from "./read-tools.js";
@@ -69,7 +69,7 @@ export function createWorkspaceToolDefinitions(config: WorkspaceToolsConfig, onD
   ].map(tool => instructions?.wrap(tool, changeSets) ?? tool);
 }
 
-const typedManifest = rawManifest as unknown as Omit<Ai0ExtensionManifest, "manifest_version">;
+const typedManifest = rawManifest as unknown as Omit<KernelBrandExtensionManifest, "manifest_version">;
 
 export const workspaceToolsPackage = defineExtensionPackage({
   manifest: typedManifest,

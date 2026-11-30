@@ -1,4 +1,4 @@
-import type { UniversalObservationFrame } from "@ai0/protocol";
+import type { UniversalObservationFrame } from "@kernelbrand/protocol";
 
 export class TurnLifecycleGate<Draft, Warmup> {
   private startedAtMs?: number;

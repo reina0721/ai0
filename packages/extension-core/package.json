@@ -1,5 +1,5 @@
 {
-  "name": "@ai0/extension-core",
+  "name": "@kernelbrand/extension-core",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -26,7 +26,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@ai0/protocol": "workspace:*",
+    "@kernelbrand/protocol": "workspace:*",
     "@deepseek-ai/cordis": "4.1.0"
   }
 }

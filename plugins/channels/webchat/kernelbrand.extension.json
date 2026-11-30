@@ -1,11 +1,10 @@
 {
-  "$schema": "https://ai0.dev/schemas/ai0.extension.schema.json",
   "manifest_version": "2.0.0",
   "extension_id": "builtin.webchat",
   "display_name": "内置 WebChat 交互通道",
   "description": "严格遵循 Protocol v0 标准的官方内置网页对话与流式具身舞台，支持流式打断与字数回执。",
   "version": "1.0.0",
-  "author": "ai0-official",
+  "author": "kernelbrand-official",
   "tags": [
     "channel",
     "webchat",

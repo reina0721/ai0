@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
-import { ExtensionCoreHost, type FacetPoint } from "@ai0/extension-core";
-import type { AgentModelAdapter, AgentToolDefinition, PreparedAgentRequest } from "@ai0/protocol";
+import { ExtensionCoreHost, type FacetPoint } from "@kernelbrand/extension-core";
+import type { AgentModelAdapter, AgentToolDefinition, PreparedAgentRequest } from "@kernelbrand/protocol";
 import {
   AgentCoreRuntime, agentContextContributorFacet, agentExecutionGuardFacet, agentModelAdapterFacet,
   agentSkillManualFacet, agentToolProviderFacet, createLoopHygieneGuard, ExecutionIdempotencyLedger, type ExecutionIdempotencyEntry,

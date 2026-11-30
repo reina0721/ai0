@@ -1,8 +1,8 @@
-import { agentContextContributorFacet, agentToolProviderFacet } from "@ai0/agent-core";
-import { VirtualClock } from "@ai0/cognition-core";
-import { ExtensionCoreHost } from "@ai0/extension-core";
-import { perceptionFilterFacet, type DebounceInputEvent } from "@ai0/perception-core";
-import type { AgentToolScope, PreparedAgentRequest } from "@ai0/protocol";
+import { agentContextContributorFacet, agentToolProviderFacet } from "@kernelbrand/agent-core";
+import { VirtualClock } from "@kernelbrand/cognition-core";
+import { ExtensionCoreHost } from "@kernelbrand/extension-core";
+import { perceptionFilterFacet, type DebounceInputEvent } from "@kernelbrand/perception-core";
+import type { AgentToolScope, PreparedAgentRequest } from "@kernelbrand/protocol";
 import { expect, it } from "vitest";
 import { createUniversalAgent } from "./index.js";
 

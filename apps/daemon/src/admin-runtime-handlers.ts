@@ -1,7 +1,7 @@
-import { SuspendedTurnCheckpointFormatError, SuspendedTurnDependencyError } from "@ai0/agent-runtime";
-import { SuspendedTurnDecisionError } from "@ai0/agent-core";
-import { AgentUserQuestionAnswersSchema, HostWebhookSourceSchema, type ApprovalResumeDecision, type AudienceScope, type SensorModality, type SubagentMailboxResponse, type VenueType } from "@ai0/protocol";
-import { readHostInfrastructureConfig, readHostVaultKey, saveHostVaultKey, writeHostInfrastructureConfig } from "@ai0/storage";
+import { SuspendedTurnCheckpointFormatError, SuspendedTurnDependencyError } from "@kernelbrand/agent-runtime";
+import { SuspendedTurnDecisionError } from "@kernelbrand/agent-core";
+import { AgentUserQuestionAnswersSchema, HostWebhookSourceSchema, type ApprovalResumeDecision, type AudienceScope, type SensorModality, type SubagentMailboxResponse, type VenueType } from "@kernelbrand/protocol";
+import { readHostInfrastructureConfig, readHostVaultKey, saveHostVaultKey, writeHostInfrastructureConfig } from "@kernelbrand/storage";
 import { webhookVaultBucket } from "./webhook-ingress.js";
 import { GOLDEN_REGRESSION_SCENARIO_V1, runScenarioPlaybook } from "./scenario-runner.js";
 import { type DaemonAdminHandlers, bodyOf, finite, selected, targetMode, listRollbackSnapshots } from "./admin-handler-context.js";

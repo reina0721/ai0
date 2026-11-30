@@ -1,14 +1,14 @@
 import { createHash } from "node:crypto";
-import { decodeExtensionAsset, extensionAssetCodecFacet, type ExtensionCoreHost } from "@ai0/sdk";
+import { decodeExtensionAsset, extensionAssetCodecFacet, type ExtensionCoreHost } from "@kernelbrand/sdk";
 import {
   distillSillyTavernCard,
   fromDistilledSillyTavernCardV1,
   toDistilledSillyTavernCardV1,
   type CharacterCardInput
-} from "@ai0/sdk/character-card";
+} from "@kernelbrand/sdk/character-card";
 
 const DEFAULT_CARD_FORMAT = "sillytavern.card";
-const DISTILLED_CARD_TARGET = "ai0.distilled-card.v1";
+const DISTILLED_CARD_TARGET = "kernelbrand.distilled-card.v1";
 
 export async function decodeProfileCard(
   host: ExtensionCoreHost,
@@ -56,7 +56,7 @@ export function bundlePrivacyScrubbedCreatorAsset(input: unknown): {
   const excluded: string[] = [];
   const payload = scrub(input, "", excluded);
   return {
-    filename: "creator-asset.ai0pack",
+    filename: "creator-asset.kernelbrandpack",
     sha256: createHash("sha256").update(stableJson(payload), "utf8").digest("hex"),
     excluded_keys: excluded.sort(),
     payload

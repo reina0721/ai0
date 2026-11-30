@@ -1,7 +1,7 @@
-import { inferModelCapabilities, PROVIDER_VENDOR_TEMPLATES } from "@ai0/model-providers/metadata";
+import { inferModelCapabilities, PROVIDER_VENDOR_TEMPLATES } from "@kernelbrand/model-providers/metadata";
 import type { DaemonAdminHandler, DaemonAdminHandlers } from "./admin-handler-context.js";
 import { createHash } from "node:crypto";
-import { CapabilitySlotOverridesSchema, ModelInstanceSchema, ProviderSourceSchema } from "@ai0/protocol";
+import { CapabilitySlotOverridesSchema, ModelInstanceSchema, ProviderSourceSchema } from "@kernelbrand/protocol";
 import {
   addSourceApiKey,
   deleteHostBlueprint,
@@ -28,8 +28,8 @@ import {
   upsertProviderSource,
   writeHostOwnerClaim,
   writeInstanceProfileConfig
-} from "@ai0/storage";
-import type { Ai0DaemonRuntime } from "./index.js";
+} from "@kernelbrand/storage";
+import type { KernelBrandDaemonRuntime } from "./index.js";
 import { updateStudioConfig } from "./studio-config.js";
 
 type Body = Record<string, unknown>;
@@ -60,7 +60,7 @@ export function lifecycleErrorResponse(error: unknown) {
   throw error;
 }
 
-function claimHost(runtime: Ai0DaemonRuntime, mode?: unknown) {
+function claimHost(runtime: KernelBrandDaemonRuntime, mode?: unknown) {
   const previous = readHostOwnerClaim(runtime.hostDir);
   const deploymentMode = mode ?? previous.deploymentMode;
   if (deploymentMode !== "local_sovereign" && deploymentMode !== "public_hosted_strict") {
@@ -75,7 +75,7 @@ function claimHost(runtime: Ai0DaemonRuntime, mode?: unknown) {
   return { claimed, claimedAt, deploymentMode };
 }
 
-function instantiateInstance(runtime: Ai0DaemonRuntime, body: Body) {
+function instantiateInstance(runtime: KernelBrandDaemonRuntime, body: Body) {
   if (runtime.mutableState.rollbackInProgress) throw new LifecycleRequestError(409, "SNAPSHOT_ROLLBACK_IN_PROGRESS");
   const blueprintId = trimmed(body.blueprintId);
   const cardId = trimmed(body.cardId);
@@ -111,7 +111,7 @@ function instantiateInstance(runtime: Ai0DaemonRuntime, body: Body) {
   return activeInstance(runtime);
 }
 
-function activeInstance(runtime: Ai0DaemonRuntime) {
+function activeInstance(runtime: KernelBrandDaemonRuntime) {
   return {
     ok: true,
     instanceId: readInstanceArchiveConfig(runtime.instanceDir).manifest.instance_id,
@@ -120,7 +120,7 @@ function activeInstance(runtime: Ai0DaemonRuntime) {
   };
 }
 
-function findInstance(runtime: Ai0DaemonRuntime, id: unknown): string {
+function findInstance(runtime: KernelBrandDaemonRuntime, id: unknown): string {
   if (runtime.hasActiveInstance && id === readInstanceArchiveConfig(runtime.instanceDir).manifest.instance_id) {
     return runtime.instanceDir;
   }
@@ -136,7 +136,7 @@ export function createLifecycleAdminHandlers(): DaemonAdminHandlers {
   const handle =
     (
       operation: (
-        runtime: Ai0DaemonRuntime,
+        runtime: KernelBrandDaemonRuntime,
         body: Body,
         method: string,
         params: Record<string, string>,
@@ -271,7 +271,7 @@ function configureOnboardingModel(hostDir: string, body: Body, apiKey: string) {
   return { modelInstanceId: model.id };
 }
 
-export function completeOnboarding(runtime: Ai0DaemonRuntime, body: Body) {
+export function completeOnboarding(runtime: KernelBrandDaemonRuntime, body: Body) {
   if (runtime.mutableState.rollbackInProgress) throw new LifecycleRequestError(409, "SNAPSHOT_ROLLBACK_IN_PROGRESS");
   const shouldInstantiate = !runtime.hasActiveInstance || body.instantiateNew === true;
   const displayName = trimmed(body.displayName);

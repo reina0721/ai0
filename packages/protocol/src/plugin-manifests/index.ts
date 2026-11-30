@@ -245,8 +245,8 @@ export const ConsoleContributionsSchema = z.object({
 });
 export type ConsoleContributions = z.infer<typeof ConsoleContributionsSchema>;
 
-/** Carrier V: ai0.extension.json for a native code plugin. */
-export const Ai0ExtensionManifestSchema = z.object({
+/** Carrier V: kernelbrand.extension.json for a native code plugin. */
+export const KernelBrandExtensionManifestSchema = z.object({
   manifest_version: z.literal("2.0.0"),
   extension_id: z.string(),
   display_name: z.string(),
@@ -289,7 +289,7 @@ export const Ai0ExtensionManifestSchema = z.object({
     }
   }
 });
-export type Ai0ExtensionManifest = z.infer<typeof Ai0ExtensionManifestSchema>;
+export type KernelBrandExtensionManifest = z.infer<typeof KernelBrandExtensionManifestSchema>;
 
 export const CapabilityRiskSchema = z.enum([
   "read_only_safe",
@@ -306,7 +306,7 @@ export const SkillOriginTrustSchema = z.enum(["trusted_host", "trusted_workspace
 export const OpenSkillNameSchema = z.string().max(64).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u);
 const allowedSkillTools = z.union([z.array(z.string().min(1)), z.string().transform(value => value.trim().split(/\s+/u).filter(Boolean))]);
 
-/** Carrier II accepts Agent Skills metadata and the original ai0 extensions. */
+/** Carrier II accepts Agent Skills metadata and the original kernelbrand extensions. */
 export const SkillMarkdownFrontmatterSchema = z.object({
   projections: z.array(CarrierProjectionSchema).optional(),
   name: OpenSkillNameSchema.optional(),

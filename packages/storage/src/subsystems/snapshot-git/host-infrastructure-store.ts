@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { HostInfrastructureConfigSchema, type HostInfrastructureConfig, type ProviderSource } from "@ai0/protocol";
+import { HostInfrastructureConfigSchema, type HostInfrastructureConfig, type ProviderSource } from "@kernelbrand/protocol";
 import { atomicWriteJson } from "./atomic-file.js";
 import { createDefaultHostInfrastructureConfig } from "./host-infrastructure-defaults.js";
 

@@ -59,7 +59,7 @@ describe("builtin.utility-tools zero-side-effect reasoning helpers", () => {
         id: "j1",
         name: "util.json_query",
         input: {
-          jsonText: JSON.stringify({ packages: [{ name: "@ai0/agent-runtime", ready: true }] }),
+          jsonText: JSON.stringify({ packages: [{ name: "@kernelbrand/agent-runtime", ready: true }] }),
           queryPath: "packages[0].name"
         }
       },
@@ -72,7 +72,7 @@ describe("builtin.utility-tools zero-side-effect reasoning helpers", () => {
         rootType: "object",
         topKeys: ["packages"],
         found: true,
-        result: "@ai0/agent-runtime"
+        result: "@kernelbrand/agent-runtime"
       }
     });
   });

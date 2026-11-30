@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { VirtualClock } from "@ai0/cognition-core";
-import type { ExtensionHostView } from "@ai0/extension-core";
-import { subscribePerceptionSource, type PerceptionCore } from "@ai0/perception-core";
-import type { AudienceScope, PerceptionEnvelope, PrincipalTrust, TaintLevel } from "@ai0/protocol";
+import type { VirtualClock } from "@kernelbrand/cognition-core";
+import type { ExtensionHostView } from "@kernelbrand/extension-core";
+import { subscribePerceptionSource, type PerceptionCore } from "@kernelbrand/perception-core";
+import type { AudienceScope, PerceptionEnvelope, PrincipalTrust, TaintLevel } from "@kernelbrand/protocol";
 import type { AdmittedAgentObservation, PrincipalIdentityBinder, UniversalAgentEvent } from "./composed-agent.js";
 
 export class ComposedPerception {
@@ -111,7 +111,7 @@ export class ComposedPerception {
       persistence_hint: "permanent",
       extensions: {
         ...rawRecord,
-        ...(input.dynamicEventContract ? { "ai0.dynamic_event": input.dynamicEventContract } : {})
+        ...(input.dynamicEventContract ? { "kernelbrand.dynamic_event": input.dynamicEventContract } : {})
       }
     };
 

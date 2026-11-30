@@ -1,21 +1,21 @@
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentModelAdapterFacet } from "@ai0/sdk";
+import { agentModelAdapterFacet } from "@kernelbrand/sdk";
 import { expect, it } from "vitest";
 import { createDefaultDaemonRuntime, createUnifiedDaemonHttpApp } from "./index.js";
 import { activeApprovalInstanceId } from "./pending-approvals.js";
 
 it("reviews the saved agent change set after restart and applies it once in its original scope", async () => {
-  expect(process.env.AI0_WORKSPACE_STATE_DIR).toBeTruthy();
-  const root = mkdtempSync(join(tmpdir(), "ai0-approval-diff-")),
+  expect(process.env.KERNELBRAND_WORKSPACE_STATE_DIR).toBeTruthy();
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-approval-diff-")),
     workspace = join(root, "workspace");
   mkdirSync(workspace);
-  const headers = { "x-ai0-owner-token": "workspace-review-owner", "content-type": "application/json" };
+  const headers = { "x-kernelbrand-owner-token": "workspace-review-owner", "content-type": "application/json" };
   function start() {
     const runtime = createDefaultDaemonRuntime({
       instanceDir: join(root, "test.agent"),
-      ownerMasterToken: headers["x-ai0-owner-token"]
+      ownerMasterToken: headers["x-kernelbrand-owner-token"]
     });
     runtime.extensionHost.mountPackage({
       manifest: {

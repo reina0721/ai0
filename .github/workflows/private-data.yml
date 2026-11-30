@@ -1,0 +1,48 @@
+name: Check private data
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node scripts/check-private-data.mjs
+      - run: node --test scripts/private-data.test.mjs
+      - run: node --test scripts/product-config.test.mjs
+  docker:
+    name: Docker (${{ matrix.id || 'official' }})
+    needs: check
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ''
+            id: ''
+          - name: '星舟'
+            id: starboat
+    env:
+      PRODUCT_NAME: ${{ matrix.name }}
+      PRODUCT_ID: ${{ matrix.id }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node scripts/product-compose.mjs up --build -d --wait --wait-timeout 120
+      - name: Check running image identity
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {loadProductConfig} from './scripts/product-config.mjs';
+          const {id, name} = loadProductConfig();
+          const response = await fetch('http://127.0.0.1:4173/api/public/v1/brand');
+          assert.equal(response.status, 200);
+          assert.deepEqual(await response.json(), {id, name});
+          NODE
+      - if: always()
+        run: node scripts/product-compose.mjs down

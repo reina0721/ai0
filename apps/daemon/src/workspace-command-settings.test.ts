@@ -1,8 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { writeExtensionRuntimeConfig } from "@ai0/storage";
-import { ExtensionCoreHost } from "@ai0/sdk";
+import { writeExtensionRuntimeConfig } from "@kernelbrand/storage";
+import { ExtensionCoreHost } from "@kernelbrand/sdk";
 import { expect, it } from "vitest";
 import { createDefaultDaemonRuntime } from "./index.js";
 import { RuntimePluginLoader } from "./plugin-loader.js";
@@ -38,7 +38,7 @@ it("distinguishes new command timeout defaults from previously persisted workspa
 });
 
 it("preserves both timeout fields when a workspace configuration is saved and reopened", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-workspace-command-config-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-workspace-command-config-"));
   const instanceDir = join(root, "workspace.agent");
   writeExtensionRuntimeConfig(instanceDir, id, {}, {
     enabled: false, facets: ["agent.tool_provider"]

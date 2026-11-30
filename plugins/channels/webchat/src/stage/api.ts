@@ -1,6 +1,6 @@
 import { EventSourceParserStream } from "eventsource-parser/stream";
-import { channelRunStages, type ChannelGreetingOptions, type ChannelGreetingSelection, type ChannelRunPresentation, type ChannelReasoningEvent, type ChannelStageEvent, type ChannelRunStage } from "@ai0/protocol";
-import type { Ai0StageMode } from "@ai0/sdk";
+import { channelRunStages, type ChannelGreetingOptions, type ChannelGreetingSelection, type ChannelRunPresentation, type ChannelReasoningEvent, type ChannelStageEvent, type ChannelRunStage } from "@kernelbrand/protocol";
+import type { KernelBrandStageMode } from "@kernelbrand/sdk";
 
 export type WebChatStage = ChannelRunStage;
 export type WebChatStatus = "accepted" | "generating" | "delivering" | "suspended_for_approval" | "completed" | "interrupted" | "cancelled" | "held_pending_compliant_channel" | "failed";
@@ -86,13 +86,13 @@ export function createWebChatProtocolApi(
   protocolBasePath: string,
   channelId: string,
   authToken: string,
-  mode: Ai0StageMode
+  mode: KernelBrandStageMode
 ) {
   const basePath = protocolBasePath.replace(/\/+$/, "");
   const runsBase = basePath === "/protocol/v0/channel" ? "/api/channel-runs" : basePath + "/runs";
   const headers: Record<string, string> = {
     authorization: `Bearer ${authToken}`,
-    "x-ai0-channel-id": channelId
+    "x-kernelbrand-channel-id": channelId
   };
   const query = `?mode=${mode}&channelId=${encodeURIComponent(channelId)}`;
   const runPath = (requestId: string) => `${runsBase}/${encodeURIComponent(requestId)}`;

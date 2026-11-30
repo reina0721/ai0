@@ -4,7 +4,7 @@ import { startStudioTaskModel } from "./studio-task-model.js";
 test("lists actual channel registrations and connects a configured external client", async ({ page, request }) => {
   const response = await request.get("/api/studio/bootstrap?mode=live");
   const { ownerToken } = await response.json();
-  const headers = { "x-ai0-owner-token": ownerToken };
+  const headers = { "x-kernelbrand-owner-token": ownerToken };
   const providers = ["fixture.channel-provider", "fixture.channel-declaration"];
   async function setPlugins(enabled: boolean) {
     for (const id of providers) {
@@ -69,7 +69,7 @@ test("composes external page, button and submenu through host activation and rem
     if (on) enabled.add(id);
     else enabled.delete(id);
     const response = await request.post("/api/studio/config", {
-      headers: { "x-ai0-owner-token": bootstrap.ownerToken },
+      headers: { "x-kernelbrand-owner-token": bootstrap.ownerToken },
       data: { ecosystem: { plugins: plugins.map((p: { id: string; enabled: boolean }) =>
         ["community.page", "community.button", "community.item"].includes(p.id) ? { ...p, enabled: enabled.has(p.id) } : p) } }
     });
@@ -101,7 +101,7 @@ test("composes external page, button and submenu through host activation and rem
 test("WebChat owns its navigation, page and composer extensions", async ({ page, request }) => {
   const bootstrap = await (await request.get("/api/studio/bootstrap")).json();
   const plugins = bootstrap.snapshot.studioConfig.ecosystem.plugins as { id: string; enabled: boolean }[];
-  const headers = { "x-ai0-owner-token": bootstrap.ownerToken };
+  const headers = { "x-kernelbrand-owner-token": bootstrap.ownerToken };
   async function configure(chat: boolean, tools: boolean) {
     const response = await request.post("/api/studio/config", { headers, data: { ecosystem: {
       plugins: plugins.map(p => ({ ...p, enabled: p.id === "builtin.webchat" ? chat : p.id === "community.webchat-tools" ? tools : p.enabled }))
@@ -144,7 +144,7 @@ test("WebChat owns its navigation, page and composer extensions", async ({ page,
 
 test("shows the same state forecast as the management API while its provider is mounted", async ({ page, request }) => {
   const bootstrap = await (await request.get("/api/studio/bootstrap?mode=live")).json();
-  const headers = { "x-ai0-owner-token": bootstrap.ownerToken };
+  const headers = { "x-kernelbrand-owner-token": bootstrap.ownerToken };
   const plugins = bootstrap.snapshot.studioConfig.ecosystem.plugins as { id: string; enabled: boolean }[];
   const providerId = "builtin.companion-homeostasis";
   expect(plugins.some(plugin => plugin.id === providerId)).toBe(true);
@@ -180,7 +180,7 @@ test("shows the same state forecast as the management API while its provider is 
 test("Studio P0 runs direct and multi-step tasks with their selected completion condition", async ({ page, request }) => {
   const bootstrap = await (await request.get("/api/studio/bootstrap?mode=live")).json();
   const { agency } = bootstrap.snapshot.studioConfig;
-  const headers = { "x-ai0-owner-token": bootstrap.ownerToken };
+  const headers = { "x-kernelbrand-owner-token": bootstrap.ownerToken };
   const upstream = await startStudioTaskModel();
   const sourceId = "studio-task-fixture-source";
   const sources = "/api/admin/v1/integrations/sources";

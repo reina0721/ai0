@@ -103,7 +103,7 @@ export function Domain4MemoryPage(props: Domain4MemoryPageProps): ReactElement {
                     </WorkspaceDiff>
                   </WorkspaceGrid>
                   {prop.status === "pending" ? (
-                    <div className="ai0-workspace-actions">
+                    <div className="kernelbrand-workspace-actions">
                       <RippleButton
                         variant="primary"
                         size="sm"
@@ -131,20 +131,20 @@ export function Domain4MemoryPage(props: Domain4MemoryPageProps): ReactElement {
               ))}
             </WorkspaceSection>
 
-            <div className="ai0-workspace-stack">
+            <div className="kernelbrand-workspace-stack">
               <WorkspaceSection>
                 <h2>巩固摘要与好奇心笔记</h2>
-                <div id="dream-journal-list" className="ai0-workspace-stack">
+                <div id="dream-journal-list" className="kernelbrand-workspace-stack">
                   {(evo?.consolidationJournal ?? []).map((item) => (
                     <WorkspaceItem
                       key={item.id}
                       as="article"
                     >
-                      <div className="ai0-workspace-row">
+                      <div className="kernelbrand-workspace-row">
                         <strong>{item.title}</strong>
                         <small>{item.date}</small>
                       </div>
-                      <p className="ai0-workspace-muted">{item.content}</p>
+                      <p className="kernelbrand-workspace-muted">{item.content}</p>
                     </WorkspaceItem>
                   ))}
                 </div>
@@ -152,7 +152,7 @@ export function Domain4MemoryPage(props: Domain4MemoryPageProps): ReactElement {
 
               <WorkspaceSection>
                 <h2>写入防火墙与只读订阅源</h2>
-                <div className="ai0-workspace-stack">
+                <div className="kernelbrand-workspace-stack">
                   <JellySwitch
                     checked={evo?.consolidationFirewall.level0Only ?? true}
                     label="Level-0 溯源约束（仅从原始事件提炼，禁止递归摘要）"
@@ -162,10 +162,10 @@ export function Domain4MemoryPage(props: Domain4MemoryPageProps): ReactElement {
                     label="语用过滤（拦截非字面交互帧进入事实记忆库）"
                   />
                 </div>
-                <div className="ai0-workspace-stack">
+                <div className="kernelbrand-workspace-stack">
                   <strong>授权只读信息源</strong>
                   {(evo?.curiositySources ?? []).map((src) => (
-                    <WorkspaceRow key={src.id} className="ai0-workspace-divided">
+                    <WorkspaceRow key={src.id} className="kernelbrand-workspace-divided">
                       <span>{src.name}</span>
                       <WorkspaceStatus data-tone="good">{src.type}</WorkspaceStatus>
                     </WorkspaceRow>

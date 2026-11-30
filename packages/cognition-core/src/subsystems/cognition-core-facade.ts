@@ -1,10 +1,10 @@
-import { abortable } from "@ai0/agent-core/kernel";
+import { abortable } from "@kernelbrand/agent-core/kernel";
 import {
   sortFacetsByPriority,
   type DynamicContractSnapshot,
   type ExtensionCoreHost,
   type ExtensionHostView
-} from "@ai0/extension-core";
+} from "@kernelbrand/extension-core";
 import type {
   AgentStepManifest,
   AudienceScope,
@@ -12,7 +12,7 @@ import type {
   CognitionMemoryRecord,
   CognitionMemoryRevisionInput,
   CognitionMemoryRevisionOutcome
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import { SessionGraphEngine, type SessionGraphStoragePort } from "../kernel/session-dag.js";
 import { VirtualClock, type IVirtualClock } from "../kernel/virtual-clock.js";
 import { BlackboardCompiler, type BlackboardEventStorage, type BlackboardPolicy, type CompiledBlackboard } from "./blackboard-compiler.js";

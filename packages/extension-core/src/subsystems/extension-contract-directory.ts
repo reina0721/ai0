@@ -1,4 +1,4 @@
-import type { Ai0ExtensionManifest, AudienceScope } from "@ai0/protocol";
+import type { KernelBrandExtensionManifest, AudienceScope } from "@kernelbrand/protocol";
 import {
   defineDynamicContract,
   defineDynamicContractBridge,
@@ -55,7 +55,7 @@ interface ActiveKitEntry {
 
 function resolveEffectiveContractTier(
   declaredTier: DynamicContractTier | undefined,
-  manifest: Ai0ExtensionManifest | undefined,
+  manifest: KernelBrandExtensionManifest | undefined,
   holderCount: number
 ): DynamicContractTier {
   if (declaredTier) return declaredTier;
@@ -110,7 +110,7 @@ export class ExtensionContractDirectory {
   private describeArchive(
     defined: DefinedDynamicContract<unknown>,
     holderId: string,
-    manifest?: Ai0ExtensionManifest
+    manifest?: KernelBrandExtensionManifest
   ): ArchivedDynamicContractRecord {
     const entry = this.dynamicContracts.get(defined.id);
     const originPackageId = entry?.originPackageId ?? holderId;
@@ -502,7 +502,7 @@ export class ExtensionContractDirectory {
     );
   }
 
-  prepareLocal(manifest: Ai0ExtensionManifest, isActivating: () => boolean): {
+  prepareLocal(manifest: KernelBrandExtensionManifest, isActivating: () => boolean): {
     scope: Pick<ExtensionActivationScope, "registerDynamicContract" | "registerDynamicContractMigration" | "registerDynamicContractBridge" | "provideKit">;
     publish(): void;
   } {

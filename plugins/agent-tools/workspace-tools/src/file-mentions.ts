@@ -7,7 +7,7 @@ import type {
   WorkspaceEvidencePort,
   WorkspaceTurnBaseline,
   TurnDeliverablesSummary
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import { sha256Hex } from "./file-policy.js";
 import { resolveSandboxedWorkspacePath } from "./sandbox-path.js";
 import { listVisibleFiles, readSearchFile } from "./workspace-search.js";

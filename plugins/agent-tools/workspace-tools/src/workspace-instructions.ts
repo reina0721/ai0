@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { closeSync, existsSync, fstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { WorkspaceChangeSets } from "./change-set-tools.js";
-import type { AgentContextContributor, AgentContextFragment, AgentToolDefinition, AgentToolExecutionContext, AgentToolScope } from "@ai0/protocol";
+import type { AgentContextContributor, AgentContextFragment, AgentToolDefinition, AgentToolExecutionContext, AgentToolScope } from "@kernelbrand/protocol";
 import { resolveSandboxedWorkspacePath } from "./sandbox-path.js";
 
 const fileBudget = 16 * 1024, totalBudget = 32 * 1024;

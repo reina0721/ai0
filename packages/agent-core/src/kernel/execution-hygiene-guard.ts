@@ -1,4 +1,4 @@
-import type { AgentExecutionGuard, AgentExecutionGuardDecision, AgentRound, AgentToolCall } from "@ai0/protocol";
+import type { AgentExecutionGuard, AgentExecutionGuardDecision, AgentRound, AgentToolCall } from "@kernelbrand/protocol";
 import { computeToolInputDigest } from "./idempotency-ledger.js";
 
 const DEFAULT_EXCLUSIONS = [

@@ -1,5 +1,5 @@
 import { allowedCollections, importKnowledge, searchKnowledge } from "./knowledge-service.js";
-import { prepareKnowledgeLibrary } from "@ai0/storage";
+import { prepareKnowledgeLibrary } from "@kernelbrand/storage";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -10,10 +10,10 @@ import {
   readConsoleStudioConfig,
   readInstanceProfileConfig,
   type InstanceConsoleStudioConfig
-} from "@ai0/storage";
-import { blueprintFromCharacterCardV3, projectCharacterIdentity, type CharacterCardInput } from "@ai0/sdk/character-card";
+} from "@kernelbrand/storage";
+import { blueprintFromCharacterCardV3, projectCharacterIdentity, type CharacterCardInput } from "@kernelbrand/sdk/character-card";
 import { bundlePrivacyScrubbedCreatorAsset, decodeProfileCard } from "./asset-bundler.js";
-import type { Ai0DaemonRuntime } from "./index.js";
+import type { KernelBrandDaemonRuntime } from "./index.js";
 import { LifecycleRequestError } from "./instance-lifecycle.js";
 import { updateStudioConfig } from "./studio-config.js";
 
@@ -51,7 +51,7 @@ export function listAvailableAgentInstances(
 }
 
 export async function distillAndOptionallyApplyCard(
-  runtime: Ai0DaemonRuntime,
+  runtime: KernelBrandDaemonRuntime,
   input: {
     asset: unknown;
     format?: string;
@@ -99,7 +99,7 @@ export async function distillAndOptionallyApplyCard(
 }
 
 export function reviewGrowthProposal(
-  runtime: Ai0DaemonRuntime,
+  runtime: KernelBrandDaemonRuntime,
   proposalId: string,
   decision: "approved" | "rejected"
 ) {
@@ -120,7 +120,7 @@ export function reviewGrowthProposal(
   return { ok: true, proposalId, decision, studioConfig: saved };
 }
 
-export function runManualConsolidation(runtime: Ai0DaemonRuntime) {
+export function runManualConsolidation(runtime: KernelBrandDaemonRuntime) {
   const studio = readConsoleStudioConfig(runtime.instanceDir);
   const nowMs = runtime.virtualClock.nowMs();
   const timeStr = new Date(nowMs).toISOString().slice(11, 16);
@@ -159,7 +159,7 @@ export function runManualConsolidation(runtime: Ai0DaemonRuntime) {
 }
 
 export async function ingestKnowledgeDocument(
-  runtime: Ai0DaemonRuntime,
+  runtime: KernelBrandDaemonRuntime,
   input: { collectionId: string; title: string; content: string },
   sandbox = false
 ) {
@@ -188,7 +188,7 @@ export async function ingestKnowledgeDocument(
 }
 
 export async function searchKnowledgeChunks(
-  runtime: Ai0DaemonRuntime,
+  runtime: KernelBrandDaemonRuntime,
   input: { query: string; collectionId?: string },
   sandbox = false
 ) {
@@ -218,9 +218,9 @@ export async function searchKnowledgeChunks(
 }
 
 export function createPrivacyScrubbedReleasePackage(
-  runtime: Ai0DaemonRuntime,
+  runtime: KernelBrandDaemonRuntime,
   input: {
-    packageType?: "blueprint-template" | "ai0pack";
+    packageType?: "blueprint-template" | "kernelbrandpack";
     includePromptBricks?: boolean;
     includeReferenceBooks?: boolean;
     includeSkillsAndFlows?: boolean;
@@ -230,7 +230,7 @@ export function createPrivacyScrubbedReleasePackage(
   const card = exportInstanceToCharacterCardV3(runtime.instanceDir, { view: "current" });
   const { name: displayName } = card.data;
   const { character_book: _book, ...dataWithoutBook } = card.data;
-  const { "ai0.studio.v1": previousStudio, ...authorExtensions } = card.data.extensions;
+  const { "kernelbrand.studio.v1": previousStudio, ...authorExtensions } = card.data.extensions;
   const previousFields = previousStudio && typeof previousStudio === "object" && !Array.isArray(previousStudio)
     ? previousStudio as Record<string, unknown> : {};
   // An explicit exclusion also removes that section from an older published card.
@@ -239,10 +239,10 @@ export function createPrivacyScrubbedReleasePackage(
     ...card,
     data: {
       ...(input.includeReferenceBooks === false ? dataWithoutBook : card.data),
-      extensions: { ...authorExtensions, ...(Object.keys(carriedFields).length && { "ai0.studio.v1": carriedFields }) }
+      extensions: { ...authorExtensions, ...(Object.keys(carriedFields).length && { "kernelbrand.studio.v1": carriedFields }) }
     }
   };
-  const asPack = input.packageType === "ai0pack";
+  const asPack = input.packageType === "kernelbrandpack";
   const studioAssets = {
     exported_at: new Date().toISOString(),
     avatar_emoji: studio.agentStudio.avatarEmoji,
@@ -260,9 +260,9 @@ export function createPrivacyScrubbedReleasePackage(
   };
   const blueprint = asPack ? undefined : blueprintFromCharacterCardV3(publishedCard);
   const payload = blueprint
-    ? { ...blueprint, extensions: { ...blueprint.extensions, "ai0.studio.v1": { ...carriedFields, ...studioAssets } } }
+    ? { ...blueprint, extensions: { ...blueprint.extensions, "kernelbrand.studio.v1": { ...carriedFields, ...studioAssets } } }
     : {
-        schema: "ai0.creator_pack.v1",
+        schema: "kernelbrand.creator_pack.v1",
         ...studioAssets,
         character_card: publishedCard,
         display_name: displayName,
@@ -282,7 +282,7 @@ export function createPrivacyScrubbedReleasePackage(
   return {
     ok: true,
     filename:
-      asPack ? `${slug}.ai0pack.json` : `${slug}.agent-blueprint.json`,
+      asPack ? `${slug}.kernelbrandpack.json` : `${slug}.agent-blueprint.json`,
     sha256: bundled.sha256,
     excluded_keys: bundled.excluded_keys,
     scrubbed_events_count: runtime.storage.listEvents({ limit: 500 }).length,
@@ -297,7 +297,7 @@ export function createPrivacyScrubbedReleasePackage(
 }
 
 export function createNewAgentInstance(
-  runtime: Ai0DaemonRuntime,
+  runtime: KernelBrandDaemonRuntime,
   input: {
     slug?: string;
     displayName?: string;

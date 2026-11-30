@@ -1,15 +1,15 @@
 import { createHash } from "node:crypto";
-import { sameAgentToolScope, type AgentScheduleRecord, type VenueType } from "@ai0/protocol";
-import { readInstanceArchiveConfig } from "@ai0/storage";
+import { sameAgentToolScope, type AgentScheduleRecord, type VenueType } from "@kernelbrand/protocol";
+import { readInstanceArchiveConfig } from "@kernelbrand/storage";
 import { deriveChannelSessionId } from "./channel-turn.js";
-import type { Ai0DaemonRuntime } from "./daemon-runtime.js";
+import type { KernelBrandDaemonRuntime } from "./daemon-runtime.js";
 
 function occurrenceId(record: AgentScheduleRecord): string {
   const hash = createHash("sha256").update(JSON.stringify([record.id, record.scheduledAt])).digest("hex");
   return [hash.slice(0, 8), hash.slice(8, 12), hash.slice(12, 16), hash.slice(16, 20), hash.slice(20, 32)].join("-");
 }
 
-export async function wakeScheduledTurn(runtime: Ai0DaemonRuntime, mode: "live" | "sandbox", record: AgentScheduleRecord, signal: AbortSignal) {
+export async function wakeScheduledTurn(runtime: KernelBrandDaemonRuntime, mode: "live" | "sandbox", record: AgentScheduleRecord, signal: AbortSignal) {
   const { agent, storage, target } = runtime.selectTarget(mode);
   const scope = record.scope;
   if (!runtime.hasActiveInstance || !sameAgentToolScope(scope, agent.createToolScope(scope)) ||

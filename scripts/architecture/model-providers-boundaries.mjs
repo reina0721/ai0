@@ -9,7 +9,7 @@ export function isModelSdkSpecifier(specifier) {
 }
 
 function workspaceSpecifier(specifier) {
-  return /^@ai0(?:\/|$)/u.test(specifier);
+  return /^@kernelbrand(?:\/|$)/u.test(specifier);
 }
 
 function relativeSpecifier(specifier) {
@@ -33,7 +33,7 @@ export function modelProvidersManifestViolations(manifest) {
   return DEPENDENCY_SECTIONS.flatMap(section =>
     Object.entries(manifest?.[section] ?? {}).flatMap(([name, version]) => {
       const localVersion = typeof version === "string" &&
-        (/^(?:(?:workspace|file|link|portal):|npm:@ai0\/)/u.test(version) || relativeSpecifier(version) || path.isAbsolute(version));
+        (/^(?:(?:workspace|file|link|portal):|npm:@kernelbrand\/)/u.test(version) || relativeSpecifier(version) || path.isAbsolute(version));
       return workspaceSpecifier(name) || localVersion
         ? [`${section} must resolve "${name}" outside the workspace`]
         : [];
@@ -47,7 +47,7 @@ export function modelProvidersImportViolation(directory, file, specifier, manife
       ? undefined : `imports "${specifier}" outside the published package`;
   }
   if (workspaceSpecifier(specifier) &&
-    !(specifier === "@ai0/model-providers" || specifier === "@ai0/model-providers/metadata")) {
+    !(specifier === "@kernelbrand/model-providers" || specifier === "@kernelbrand/model-providers/metadata")) {
     return `imports workspace package "${specifier}"`;
   }
   if (production && !workspaceSpecifier(specifier) && !isBuiltin(specifier) &&

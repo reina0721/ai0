@@ -1,4 +1,4 @@
-import { AgentConfigProfileSchema, type AgentConfigProfile } from "@ai0/protocol";
+import { AgentConfigProfileSchema, type AgentConfigProfile } from "@kernelbrand/protocol";
 import LinearProgress from "@mui/material/LinearProgress";
 import { useState, type ReactElement } from "react";
 import { useConsole } from "../context/ConsoleContext.js";
@@ -111,7 +111,7 @@ export function ProfilesEditor(props: { snapshot?: ConsoleLiveSnapshot }): React
 
       <WorkspaceSection>
         <WorkspaceRow>
-          <div className="ai0-workspace-actions" role="tablist" aria-label="配置文件切换">
+          <div className="kernelbrand-workspace-actions" role="tablist" aria-label="配置文件切换">
             {draft.value.profiles.map((prof) => {
               const isSelected = prof.id === activeProfile?.id;
               const isDefault = prof.id === draft.value.defaultProfileId;
@@ -129,7 +129,7 @@ export function ProfilesEditor(props: { snapshot?: ConsoleLiveSnapshot }): React
             })}
           </div>
           {activeProfile ? (
-            <div className="ai0-workspace-actions">
+            <div className="kernelbrand-workspace-actions">
               {activeProfile.id !== draft.value.defaultProfileId ? (
                 <RippleButton
                   size="sm"
@@ -185,11 +185,11 @@ export function ProfilesEditor(props: { snapshot?: ConsoleLiveSnapshot }): React
               onChange={(primaryChat) => updateActive({ primaryChat })}
             />
 
-            <details className="ai0-workspace-inset">
+            <details className="kernelbrand-workspace-inset">
               <summary style={{ cursor: "pointer", fontWeight: 620, fontSize: 12.5 }}>
                 高级：分工作区异构路由（W2 规划 / W3 整理 / W4 多模态 / L0 策略守卫）与算力 QoS 预算（可选）
               </summary>
-              <div className="ai0-workspace-stack" style={{ marginTop: 10 }}>
+              <div className="kernelbrand-workspace-stack" style={{ marginTop: 10 }}>
                 <small>未单独指定的区域将自动继承上方「主力对话」模型。</small>
                 <ModelBindingPicker
                   label="低余量降级备用"
@@ -253,7 +253,7 @@ export function ProfilesEditor(props: { snapshot?: ConsoleLiveSnapshot }): React
                     <strong>{remainPct === undefined ? "—" : `余量 ${remainPct}%`}</strong>
                   </WorkspaceRow>
                   {remainPct !== undefined ? (
-                    <LinearProgress className="ai0-workspace-meter" variant="determinate" value={remainPct} />
+                    <LinearProgress className="kernelbrand-workspace-meter" variant="determinate" value={remainPct} />
                   ) : null}
                   <WorkspaceGrid columns={3}>
                     <WorkspaceField>
@@ -355,7 +355,7 @@ export function ProfilesEditor(props: { snapshot?: ConsoleLiveSnapshot }): React
 
             <WorkspaceItem>
               <strong>已挂载知识库集合</strong>
-              <div className="ai0-workspace-actions">
+              <div className="kernelbrand-workspace-actions">
                 {knowledgePacks.length === 0 ? <small>尚未创建知识库集合，可前往「通用能力 → 知识库」导入。</small> : null}
                 {knowledgePacks.map((pack) => {
                   const mounted = activeProfile.knowledgeCollectionIds.includes(pack.id);

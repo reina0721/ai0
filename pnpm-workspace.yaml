@@ -1,4 +1,1 @@
-packages:
-  - "packages/*"
-  - "plugins/*/*"
-  - "apps/*"
+packages: []

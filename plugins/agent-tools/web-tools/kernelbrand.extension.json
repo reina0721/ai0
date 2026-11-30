@@ -4,7 +4,7 @@
   "display_name": "安全联网检索与抓取工具箱",
   "description": "只读网页检索与抓取工具包。web.fetch_url 在每一跳连接已验证的公网地址。外部响应标记为 untrusted_external。",
   "version": "1.1.0",
-  "author": "ai0-official",
+  "author": "kernelbrand-official",
   "carrier_kind": "native_code_plugin",
   "default_enabled": false,
   "facets": [

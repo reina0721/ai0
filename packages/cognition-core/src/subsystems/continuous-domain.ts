@@ -1,5 +1,5 @@
-import type { ExtensionHostView, FacetRegistration } from "@ai0/extension-core";
-import type { AudienceScope, ContinuousStateDescriptor } from "@ai0/protocol";
+import type { ExtensionHostView, FacetRegistration } from "@kernelbrand/extension-core";
+import type { AudienceScope, ContinuousStateDescriptor } from "@kernelbrand/protocol";
 import { ContinuousStateMetaEngine } from "../kernel/continuous-state-engine.js";
 import { cognitionStateDynamicsFacet } from "./facets.js";
 

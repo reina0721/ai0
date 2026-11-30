@@ -4,7 +4,7 @@ import { readLspFile, resolveLspPath } from "./lsp-files.js";
 import { sha256Hex } from "./file-policy.js";
 import type { WorkspaceChangeSets } from "./change-set-tools.js";
 import type { WorkspaceChange } from "./workspace-change-plan.js";
-import type { AgentToolScope } from "@ai0/protocol";
+import type { AgentToolScope } from "@kernelbrand/protocol";
 
 const position = z.object({ line: z.number().int().nonnegative(), character: z.number().int().nonnegative() });
 const edits = z

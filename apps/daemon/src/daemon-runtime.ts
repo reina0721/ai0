@@ -1,10 +1,10 @@
-import { countDeliveredSources, turnKnowledgeSources } from "@ai0/storage";
-import { canonicalSkillWorkspace, discoverDirectorySkills, ExtensionComposition, ExtensionCoreHost, parseWorkspaceSkillGrants, preferSkillRecords } from "@ai0/sdk";
-import { SuspendedTurnCheckpointFormatError, SuspendedTurnDependencyError, type ComposedAgentRuntime, type HostScheduler } from "@ai0/agent-runtime";
+import { countDeliveredSources, turnKnowledgeSources } from "@kernelbrand/storage";
+import { canonicalSkillWorkspace, discoverDirectorySkills, ExtensionComposition, ExtensionCoreHost, parseWorkspaceSkillGrants, preferSkillRecords } from "@kernelbrand/sdk";
+import { SuspendedTurnCheckpointFormatError, SuspendedTurnDependencyError, type ComposedAgentRuntime, type HostScheduler } from "@kernelbrand/agent-runtime";
 import { rmSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { ConsoleLiveSnapshot } from "@ai0/console-webui";
-import { ChannelProtocolGateway, DuplexPeerBus, PrivilegedAdminServer, type AdminTelemetryTrack } from "@ai0/gateway";
+import type { ConsoleLiveSnapshot } from "@kernelbrand/console-webui";
+import { ChannelProtocolGateway, DuplexPeerBus, PrivilegedAdminServer, type AdminTelemetryTrack } from "@kernelbrand/gateway";
 import {
   AuthoritativeStateCoordinator,
   buildRegionBindingsFromProfile,
@@ -13,15 +13,15 @@ import {
   toComputeRouterConfig,
   VirtualClock,
   type CoordinatorDecisionTrace as KernelTurnTrace
-} from "@ai0/cognition-core";
-import { computeToolInputDigest, SuspendedTurnDecisionError, type AgentBindings, type AgentOptions } from "@ai0/agent-core";
+} from "@kernelbrand/cognition-core";
+import { computeToolInputDigest, SuspendedTurnDecisionError, type AgentBindings, type AgentOptions } from "@kernelbrand/agent-core";
 import {
   ProviderNotConfiguredError,
   UpstreamModelClient,
   type LlmProviderConfig,
   type ModelRequestJournal
-} from "@ai0/model-providers";
-import { AgentUserQuestionsSchema, sameAgentToolScope, SuspendedTurnRecoveryContextSchema, validateAgentUserQuestionAnswers, type AgentModelAdapter, type AgentStepManifest, type ApprovalResumeDecision, type DeploymentReadinessReport } from "@ai0/protocol";
+} from "@kernelbrand/model-providers";
+import { AgentUserQuestionsSchema, sameAgentToolScope, SuspendedTurnRecoveryContextSchema, validateAgentUserQuestionAnswers, type AgentModelAdapter, type AgentStepManifest, type ApprovalResumeDecision, type DeploymentReadinessReport } from "@kernelbrand/protocol";
 import {
   CoordinatorStorageMutator,
   deleteExtensionRuntimeState,
@@ -42,12 +42,12 @@ import {
   resolveInstanceTurnModelBinding,
   writeExtensionRuntimeConfig,
   type InstanceConsoleStudioConfig
-} from "@ai0/storage";
+} from "@kernelbrand/storage";
 import { type DaemonMutableState } from "./admin-handlers.js";
 import { listAvailableAgentInstances } from "./studio-instance.js";
 import { ChannelRequestPreview } from "./channel-inference.js";
 import { resolveHostChatProvider, resolveProviderConfig } from "./runtime-provider.js";
-import { AI0_OPENCODE_USER_AGENT } from "./host-provider-presets.js";
+import { KERNELBRAND_OPENCODE_USER_AGENT } from "./host-provider-presets.js";
 import { activeApprovalInstanceId, SuspendedDecisionNotFoundError } from "./pending-approvals.js";
 import { createUpstreamAgentAdapter, recordPreparedModelStep, tracePreparedRequest } from "./upstream-agent-adapter.js";
 import { RuntimePluginLoader, type InstallExternalPluginInput } from "./plugin-loader.js";
@@ -68,7 +68,7 @@ function suspendedDecisionKey(decision: ApprovalResumeDecision): string {
     .sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0) });
 }
 
-export class Ai0DaemonRuntime {
+export class KernelBrandDaemonRuntime {
   private hostSchedulers?: Readonly<Record<"live" | "sandbox", HostScheduler>>;
   private closing?: Promise<void>;
   readonly channelUpstream: UpstreamModelClient;
@@ -82,12 +82,14 @@ export class Ai0DaemonRuntime {
 
   constructor(
     private activeInstanceDir: string,
+    readonly dataDirectories: import("./data-directory-settings.js").DataDirectorySettings,
     readonly instancesRoot: string,
     readonly hostDir: string,
     private activeInstanceReady: boolean,
     private readonly hasExplicitLlmConfig: boolean,
     private readonly allowDeterministicSandbox: boolean,
     readonly ownerMasterToken: string,
+    readonly consoleSessionToken: string,
     private liveStorage: CoordinatorStorageMutator,
     private currentSandboxStorage: CoordinatorStorageMutator,
     readonly sandboxDir: string,
@@ -116,7 +118,7 @@ export class Ai0DaemonRuntime {
     private readonly dialogueModelPackageId?: string,
     private readonly studioTaskModelAdapter?: StudioTaskModelAdapterFactory
   ) {
-    this.channelUpstream = new UpstreamModelClient({ userAgent: AI0_OPENCODE_USER_AGENT, ...hostModelConfig });
+    this.channelUpstream = new UpstreamModelClient({ userAgent: KERNELBRAND_OPENCODE_USER_AGENT, ...hostModelConfig });
     this.channelFallbackModel = hostModelConfig?.model;
     this.capabilityTimer = setInterval(() => {
       void this.refreshCapabilities().catch((error) =>
@@ -578,7 +580,7 @@ export class Ai0DaemonRuntime {
       const config = hostChat?.config ?? this.hostModelConfig;
       if (!config?.model) throw new ProviderNotConfiguredError();
       modelInstanceId = hostChat?.binding.modelInstanceId;
-      adapter = createUpstreamAgentAdapter(new UpstreamModelClient({ userAgent: AI0_OPENCODE_USER_AGENT, ...config }), config.model, { trace });
+      adapter = createUpstreamAgentAdapter(new UpstreamModelClient({ userAgent: KERNELBRAND_OPENCODE_USER_AGENT, ...config }), config.model, { trace });
     }
     const studioBudget = readConsoleStudioConfig(this.instanceDir).agentStudio.maxRunTokens;
     const maxRunTokens = studioBudget === undefined ? options.maxRunTokens : Math.min(options.maxRunTokens ?? studioBudget, studioBudget);
@@ -769,7 +771,7 @@ export class Ai0DaemonRuntime {
   }
 
   async previewChannelRequest(
-    input: Parameters<Ai0DaemonRuntime["handleChannelTurn"]>[0],
+    input: Parameters<KernelBrandDaemonRuntime["handleChannelTurn"]>[0],
     config: InstanceConsoleStudioConfig
   ) {
     try {

@@ -1,10 +1,10 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentToolProviderFacet } from "@ai0/agent-core";
-import type { AgentModelAdapter, AgentToolResult } from "@ai0/protocol";
-import { defineExtensionPackage } from "@ai0/sdk";
-import { writeExtensionRuntimeConfig } from "@ai0/storage";
+import { agentToolProviderFacet } from "@kernelbrand/agent-core";
+import type { AgentModelAdapter, AgentToolResult } from "@kernelbrand/protocol";
+import { defineExtensionPackage } from "@kernelbrand/sdk";
+import { writeExtensionRuntimeConfig } from "@kernelbrand/storage";
 import { expect, it } from "vitest";
 import { createDefaultDaemonRuntime } from "./index.js";
 
@@ -20,7 +20,7 @@ const reader = "agent.read_tool_result";
 const visible = "😺é漢!".repeat(4000);
 
 it("retains projected UTF-8 output across daemon restarts and revokes transitive access after hard forget", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "ai0-artifact-e2e-"));
+  const directory = mkdtempSync(join(tmpdir(), "kernelbrand-artifact-e2e-"));
   const instanceDir = join(directory, "artifact.agent");
   const ownerMasterToken = "artifact-e2e-owner";
   const create = () => createDefaultDaemonRuntime({ instanceDir, ownerMasterToken });
@@ -106,7 +106,7 @@ it("retains projected UTF-8 output across daemon restarts and revokes transitive
 
     const forgotten = await runtime.adminServer.handleRequest({
       method: "POST", path: "/api/admin/v1/memory/hard-forget",
-      headers: { "x-ai0-owner-token": ownerMasterToken }, body: { target_event_ids: [eventId] }
+      headers: { "x-kernelbrand-owner-token": ownerMasterToken }, body: { target_event_ids: [eventId] }
     });
     expect(forgotten.status).toBe(200);
     expect(runtime.storage.getToolResultArtifact(artifactId)).toBeUndefined();
@@ -119,7 +119,7 @@ it("retains projected UTF-8 output across daemon restarts and revokes transitive
 });
 
 it("pages both output streams from a non-zero workspace command after Owner approval", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "ai0-command-artifact-"));
+  const directory = mkdtempSync(join(tmpdir(), "kernelbrand-command-artifact-"));
   const instanceDir = join(directory, "command.agent");
   const workspace = join(directory, "workspace");
   mkdirSync(workspace);

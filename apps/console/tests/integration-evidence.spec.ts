@@ -7,8 +7,8 @@ import { watchBrowser, workspaceGeometry } from "./browser-guard.js";
 import { expect, test } from "./console-preferences.js";
 import { ROUTE_CONTRACTS, ROUTE_VIEWPORTS, routeProbe } from "./route-contracts.js";
 
-const phase = process.env.AI0_UI_EVIDENCE_PHASE;
-const evidence = process.env.AI0_UI_EVIDENCE_DIR;
+const phase = process.env.KERNELBRAND_UI_EVIDENCE_PHASE;
+const evidence = process.env.KERNELBRAND_UI_EVIDENCE_DIR;
 const captureTime = "2026-11-23T00:00:00+08:00";
 
 test.use({ timezoneId: "Asia/Shanghai" });
@@ -19,7 +19,7 @@ async function screenshot(page: Page, path: string) {
 
 async function inspectSelectors(page: Page) {
   const root = page.locator("[data-console-root]");
-  const triggers = root.locator(":is(.ai0-select__field, .MuiSelect-select):visible");
+  const triggers = root.locator(":is(.kernelbrand-select__field, .MuiSelect-select):visible");
   const controls: { label: string; kind: "native" | "listbox"; disabled: boolean; opened: boolean; options?: number; issue?: string }[] = [];
   const viewport = page.viewportSize()!;
   for (let index = 0, count = await triggers.count(); index < count; index++) {
@@ -71,8 +71,8 @@ async function inspectSelectors(page: Page) {
 test("capture production workspace comparisons and selector evidence", async ({ page, consolePreferences }, testInfo) => {
   test.skip(!phase && !evidence, "Visual evidence capture is opt-in");
   test.setTimeout(320_000);
-  if ((phase !== "before" && phase !== "after") || !evidence || !isAbsolute(evidence) || !process.env.AI0_TEST_BUILD_DIR) {
-    throw new Error("Set AI0_UI_EVIDENCE_PHASE (before or after), AI0_UI_EVIDENCE_DIR (absolute path), and AI0_TEST_BUILD_DIR.");
+  if ((phase !== "before" && phase !== "after") || !evidence || !isAbsolute(evidence) || !process.env.KERNELBRAND_TEST_BUILD_DIR) {
+    throw new Error("Set KERNELBRAND_UI_EVIDENCE_PHASE (before or after), KERNELBRAND_UI_EVIDENCE_DIR (absolute path), and KERNELBRAND_TEST_BUILD_DIR.");
   }
   await page.clock.setFixedTime(new Date(captureTime));
 
@@ -178,8 +178,8 @@ test("capture production workspace comparisons and selector evidence", async ({ 
             const surface = getComputedStyle(element.closest(".MuiMenu-paper")!);
             const probe = document.createElement("span");
             probe.hidden = true;
-            probe.style.color = "var(--ai0-on-surface)";
-            probe.style.backgroundColor = "var(--ai0-surface-main-card)";
+            probe.style.color = "var(--kernelbrand-on-surface)";
+            probe.style.backgroundColor = "var(--kernelbrand-surface-main-card)";
             element.closest("[data-console-root]")!.append(probe);
             const expected = getComputedStyle(probe);
             const matches = surface.color === expected.color && surface.backgroundColor === expected.backgroundColor;

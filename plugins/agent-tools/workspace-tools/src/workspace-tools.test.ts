@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { agentToolProviderFacet, ExtensionCoreHost, perceptionSourceFacet } from "@ai0/sdk";
+import { agentToolProviderFacet, ExtensionCoreHost, perceptionSourceFacet } from "@kernelbrand/sdk";
 import workspaceToolsPackage, { createWorkspaceToolDefinitions } from "./index.js";
 
 describe("builtin.workspace-tools polymorphic workspace plugin", () => {
@@ -12,7 +12,7 @@ describe("builtin.workspace-tools polymorphic workspace plugin", () => {
     expect(host.listFacets(agentToolProviderFacet)).toHaveLength(0);
     expect(host.listFacets(perceptionSourceFacet)).toHaveLength(0);
 
-    const dir = mkdtempSync(join(tmpdir(), "ai0-ws-sandbox-"));
+    const dir = mkdtempSync(join(tmpdir(), "kernelbrand-ws-sandbox-"));
     try {
       writeFileSync(join(dir, ".env"), "OPENAI_API_KEY=secret");
       mkdirSync(join(dir, "souls", "host", "vault"), { recursive: true });
@@ -42,9 +42,9 @@ describe("builtin.workspace-tools polymorphic workspace plugin", () => {
   });
 
   it("executes verified read, search, write, surgical edit, scrubbed run_command, and cancellation", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "ai0-ws-ops-"));
-    const prevSecret = process.env.AI0_TEST_SECRET_API_KEY;
-    process.env.AI0_TEST_SECRET_API_KEY = "super_secret_do_not_leak";
+    const dir = mkdtempSync(join(tmpdir(), "kernelbrand-ws-ops-"));
+    const prevSecret = process.env.KERNELBRAND_TEST_SECRET_API_KEY;
+    process.env.KERNELBRAND_TEST_SECRET_API_KEY = "super_secret_do_not_leak";
     try {
       const tools = createWorkspaceToolDefinitions({
         workspace_root: dir,
@@ -185,7 +185,7 @@ describe("builtin.workspace-tools polymorphic workspace plugin", () => {
           kind: "tool",
           id: "c1",
           name: "workspace.run_command",
-          input: { command: 'node -e "process.stdout.write(String(process.env.AI0_TEST_SECRET_API_KEY ?? \'SCRUBBED\'))"' }
+          input: { command: 'node -e "process.stdout.write(String(process.env.KERNELBRAND_TEST_SECRET_API_KEY ?? \'SCRUBBED\'))"' }
         },
         signal
       );
@@ -209,8 +209,8 @@ describe("builtin.workspace-tools polymorphic workspace plugin", () => {
         )
       ).rejects.toThrow();
     } finally {
-      if (prevSecret === undefined) delete process.env.AI0_TEST_SECRET_API_KEY;
-      else process.env.AI0_TEST_SECRET_API_KEY = prevSecret;
+      if (prevSecret === undefined) delete process.env.KERNELBRAND_TEST_SECRET_API_KEY;
+      else process.env.KERNELBRAND_TEST_SECRET_API_KEY = prevSecret;
       rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     }
   });

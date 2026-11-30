@@ -1,6 +1,6 @@
 import { PluginPageHost } from "./design-system/domain-visualizers/PluginPageHost.js";
 import { registeredPages, resolvePluginPage } from "./router/plugin-pages.js";
-import type { ConsoleNavigationItem } from "@ai0/sdk";
+import type { ConsoleNavigationItem } from "@kernelbrand/sdk";
 import { useCallback } from "react";
 import { ConsoleExtensions } from "./context/ExtensionContext.js";
 import Alert from "@mui/material/Alert";
@@ -15,7 +15,7 @@ import useMediaQuery from "@mui/material/useMediaQuery";
 import { StyledEngineProvider, ThemeProvider } from "@mui/material/styles";
 import { LazyMotion, MotionConfig, domAnimation, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { PROVIDER_VENDOR_TEMPLATES } from "@ai0/model-providers/metadata";
+import { PROVIDER_VENDOR_TEMPLATES } from "@kernelbrand/model-providers/metadata";
 import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
 
 import { ConsoleProvider, useConsole } from "./context/ConsoleContext.js";
@@ -46,6 +46,7 @@ import { PendingToolApprovals, usePendingToolApprovals } from "./pages/pending-t
 import { characterCardDraft, characterSourcePayload, CharacterSourcePicker, type CharacterCardSource } from "./pages/character-card-editor.js";
 
 export interface ConsoleAppOptions {
+  productName?: string;
   pathname?: string;
   accentTheme?: ConsoleAccentTheme;
   appearance?: "light" | "dark";
@@ -156,16 +157,16 @@ function OnboardingWizardOverlay(props: {
 
   return (
     <Dialog
-      id="ai0-onboarding-modal"
+      id="kernelbrand-onboarding-modal"
       open={props.open}
       onClose={() => { if (!saving) props.onClose(); }}
-      aria-labelledby="ai0-onboarding-title"
+      aria-labelledby="kernelbrand-onboarding-title"
       fullWidth
       maxWidth="md"
-      slotProps={{ paper: { className: "ai0-modal-card" } }}
+      slotProps={{ paper: { className: "kernelbrand-modal-card" } }}
     >
-        <header className="ai0-onboarding-header">
-          <h1 id="ai0-onboarding-title">初始化配置</h1>
+        <header className="kernelbrand-onboarding-header">
+          <h1 id="kernelbrand-onboarding-title">初始化配置</h1>
           <RippleButton
             variant="ghost"
             size="sm"
@@ -185,10 +186,10 @@ function OnboardingWizardOverlay(props: {
             : readiness.checks.providerReady ? "模型已配置" : "待配置对话模型"}
         </Alert>}
 
-        <div className="ai0-onboarding-grid">
-          <section className="ai0-onboarding-section">
+        <div className="kernelbrand-onboarding-grid">
+          <section className="kernelbrand-onboarding-section">
             <h3>主力模型服务</h3>
-            <div className="ai0-onboarding-field">
+            <div className="kernelbrand-onboarding-field">
               <span id="onb-provider-label">服务商预设</span>
               <CompactSelect
                 id="onb-provider-id"
@@ -205,11 +206,11 @@ function OnboardingWizardOverlay(props: {
                 options={providerOptions}
               />
             </div>
-            <div className="ai0-onboarding-field">
+            <div className="kernelbrand-onboarding-field">
               <label htmlFor="onb-base-url">API Base URL</label>
               <CompactInput id="onb-base-url" type="url" value={baseUrl ?? provider?.baseUrl ?? ""} disabled={!provider} onInput={setBaseUrl} />
             </div>
-            <div className="ai0-onboarding-field">
+            <div className="kernelbrand-onboarding-field">
               <label htmlFor="onb-api-key">API Key</label>
               <CompactInput
                 id="onb-api-key"
@@ -221,7 +222,7 @@ function OnboardingWizardOverlay(props: {
               />
               <small>密钥保存在宿主保险箱。留空可沿用宿主模型配置。</small>
             </div>
-            {configureModel && <div className="ai0-onboarding-field">
+            {configureModel && <div className="kernelbrand-onboarding-field">
               <label htmlFor="onb-model-id">对话模型 ID</label>
               <CompactInput
                 id="onb-model-id"
@@ -234,16 +235,16 @@ function OnboardingWizardOverlay(props: {
             </div>}
           </section>
 
-          <section className="ai0-onboarding-section">
+          <section className="kernelbrand-onboarding-section">
             <h3>角色档案</h3>
             <CharacterSourcePicker source={character} onChange={setCharacter} initialDraft={initialDraft}
               cards={props.snapshot?.hostCards} disabled={saving} />
           </section>
         </div>
 
-        <footer className="ai0-onboarding-footer">
+        <footer className="kernelbrand-onboarding-footer">
           <small>数据严格持久化于本地 .agent 目录，零云端强制绑定。</small>
-          <div className="ai0-onboarding-actions">
+          <div className="kernelbrand-onboarding-actions">
             <RippleButton variant="secondary" data-close-onboarding="true" onClick={props.onClose}>
               取消
             </RippleButton>
@@ -401,6 +402,7 @@ function ConsoleShell(props: ConsoleAppOptions): ReactElement {
         onNavigate={(path) => ctx?.navigateConsole(path)}
         topBar={
           <HybridTopBar
+            productName={props.productName}
             toolApprovals={pendingTools && snapshot?.instanceId && (
               <PendingToolApprovals key={JSON.stringify([targetInstance, snapshot.instanceId])} instance={snapshot.instanceId} pending={pendingTools} />
             )}
@@ -449,15 +451,15 @@ function ConsoleShell(props: ConsoleAppOptions): ReactElement {
         }
         main={
           <div data-channel-slot="main">
-            {!page && ctx?.loading ? <LinearProgress className="ai0-bootstrap-progress" aria-label="正在连接守护进程" /> : null}
+            {!page && ctx?.loading ? <LinearProgress className="kernelbrand-bootstrap-progress" aria-label="正在连接守护进程" /> : null}
             {!page && ctx?.error ? (
-              <Alert severity={snapshot ? "warning" : "error"} className="ai0-connection-notice"
+              <Alert severity={snapshot ? "warning" : "error"} className="kernelbrand-connection-notice"
                 action={<RippleButton size="sm" onClick={ctx.retryBootstrap}>重新连接</RippleButton>}>
                 {snapshot ? "未能刷新，正在显示最近一次数据。" : "暂时无法连接守护进程。"} {ctx.error}
               </Alert>
             ) : null}
             <ConsoleExtensions key={JSON.stringify([targetInstance, snapshot?.instanceId])} registerNavigation={registerNavigation} snapshot={snapshot}>
-              {page ? <main className="ai0-main-rounded-card-outlet" aria-label={page.title} data-plugin-page={page.path}>
+              {page ? <main className="kernelbrand-main-rounded-card-outlet" aria-label={page.title} data-plugin-page={page.path}>
                 <PluginPageHost key={page.pluginId + page.path} page={page} snapshot={snapshot} />
               </main> : !route && !snapshot && ctx?.loading ? <p role="status">正在加载控制台页面…</p>
                 : renderRoutePageView(pathname, snapshot, (path) => ctx?.navigateConsole(path))}
@@ -470,18 +472,18 @@ function ConsoleShell(props: ConsoleAppOptions): ReactElement {
         overlays={
           <div>
             <Drawer open={smallNav && navOpen} onClose={() => setNavOpen(false)} transitionDuration={reduced ? 0 : 220}
-              slotProps={{ paper: { className: "ai0-mobile-nav-drawer", "aria-label": "控制台导航" } }}>
-              <header className="ai0-drawer-title"><h2>工作区</h2><RippleButton size="sm" variant="ghost" ariaLabel="关闭导航" onClick={() => setNavOpen(false)}>{renderConsoleIcon("close")}</RippleButton></header>
+              slotProps={{ paper: { className: "kernelbrand-mobile-nav-drawer", "aria-label": "控制台导航" } }}>
+              <header className="kernelbrand-drawer-title"><h2>工作区</h2><RippleButton size="sm" variant="ghost" ariaLabel="关闭导航" onClick={() => setNavOpen(false)}>{renderConsoleIcon("close")}</RippleButton></header>
               <PolymorphicNavRail extensionLinks={links} mode="expanded" activeDomain={activeDomain} activePath={pathname} hrefFor={ctx?.getConsoleHref}
                 onNavigate={(path) => { setNavOpen(false); ctx?.navigateConsole(path); }} />
             </Drawer>
             <Drawer anchor="right" open={overlayInspector && inspectorMode !== "mini"}
               onClose={ctx?.closeInspector} transitionDuration={reduced ? 0 : 220}
-              slotProps={{ paper: { className: "ai0-mobile-inspector-drawer", "aria-label": "运行检视" } }}>
+              slotProps={{ paper: { className: "kernelbrand-mobile-inspector-drawer", "aria-label": "运行检视" } }}>
               {overlayInspector ? inspector : null}
             </Drawer>
-            <Dialog open={Boolean(dirty)} onClose={() => { if (!guardSaving) dirty?.stay(); }} aria-labelledby="ai0-dirty-title">
-              <DialogTitle id="ai0-dirty-title">有未保存的更改</DialogTitle>
+            <Dialog open={Boolean(dirty)} onClose={() => { if (!guardSaving) dirty?.stay(); }} aria-labelledby="kernelbrand-dirty-title">
+              <DialogTitle id="kernelbrand-dirty-title">有未保存的更改</DialogTitle>
               <DialogContent>保存当前编辑内容后继续切换，或放弃这次更改。</DialogContent>
               <DialogActions>
                 <RippleButton variant="ghost" disabled={guardSaving} onClick={dirty?.stay}>继续编辑</RippleButton>
@@ -505,7 +507,7 @@ function ConsoleShell(props: ConsoleAppOptions): ReactElement {
               onClose={() => ctx?.setOnboardingOpen(false)}
             />}
             <Snackbar open={Boolean(ctx?.toastMessage)} anchorOrigin={{ vertical: "bottom", horizontal: "right" }}>
-              <div className="ai0-console-notification" role="status" aria-live="polite">{ctx?.toastMessage}</div>
+              <div className="kernelbrand-console-notification" role="status" aria-live="polite">{ctx?.toastMessage}</div>
             </Snackbar>
           </div>
         }

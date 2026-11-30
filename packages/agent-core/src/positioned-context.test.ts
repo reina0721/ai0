@@ -1,4 +1,4 @@
-import type { AgentPromptInput, AgentReplayTurn, AgentRound } from "@ai0/protocol";
+import type { AgentPromptInput, AgentReplayTurn, AgentRound } from "@kernelbrand/protocol";
 import { describe, expect, it } from "vitest";
 import { assembleKernelStep } from "./kernel/authority-lanes.js";
 import { assembleAgentStep } from "./subsystems/request-assembly.js";

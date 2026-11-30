@@ -1,13 +1,13 @@
-import { defineFacetPoint } from "@ai0/extension-core";
+import { defineFacetPoint } from "@kernelbrand/extension-core";
 import { EmbodiedPresentationStyleSchema, type EmbodiedPresentationStyle, InteractionChannelSchema, type CommunicativeIntentEnvelope, type ExpressionEnvelope,
-  type InteractionChannel } from "@ai0/protocol";
-import type { MediaCursorResolver } from "@ai0/protocol";
+  type InteractionChannel } from "@kernelbrand/protocol";
+import type { MediaCursorResolver } from "@kernelbrand/protocol";
 
 export interface ExpressionRealizer {
   priority?: number;
   channel: InteractionChannel;
   presentationStyle?: EmbodiedPresentationStyle;
-  deliver?(envelope: ExpressionEnvelope, signal?: AbortSignal): void | import("@ai0/protocol").DeliveryReceipt | Promise<void | import("@ai0/protocol").DeliveryReceipt>;
+  deliver?(envelope: ExpressionEnvelope, signal?: AbortSignal): void | import("@kernelbrand/protocol").DeliveryReceipt | Promise<void | import("@kernelbrand/protocol").DeliveryReceipt>;
 }
 export interface ExpressionMediaTranscoder {
   priority?: number;

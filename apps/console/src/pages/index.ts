@@ -11,6 +11,7 @@ import { Domain6ExtensionsPage } from "./domain6-extensions.js";
 import { Domain7RuntimePage } from "./domain7-runtime.js";
 import { DeveloperWorkspace } from "./developer-workspace.js";
 import { Domain8SystemPage } from "./domain8-system.js";
+import { DataDirectoryPage } from "./data-directory-page.js";
 import { IntegrationsPlatformsPage } from "./integrations-platforms-page.js";
 import { IntegrationsProvidersPage } from "./integrations-providers-page.js";
 
@@ -36,7 +37,7 @@ export function renderRoutePageView(
   if (!route) {
     return createElement(
       "main",
-      { className: "ai0-main-rounded-card-outlet" },
+      { className: "kernelbrand-main-rounded-card-outlet" },
       createElement("h1", null, "页面不可用"),
       createElement("p", null, pathname)
     );
@@ -95,11 +96,13 @@ export function renderRoutePageView(
     case "system.security":
     case "system.compliance":
       return createElement(Domain8SystemPage, { pathname: route.pathname, snapshot, onNavigate });
+    case "system.storage":
+      return createElement(DataDirectoryPage, { pathname: route.pathname, onNavigate });
 
     default:
       return createElement(
         "main",
-        { className: "ai0-main-rounded-card-outlet" },
+        { className: "kernelbrand-main-rounded-card-outlet" },
         createElement("h1", null, "页面不可用"),
         createElement("p", null, pathname)
       );

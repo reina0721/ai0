@@ -1,11 +1,11 @@
 import {
-  Ai0ExtensionManifestSchema,
-  type Ai0ExtensionManifest,
+  KernelBrandExtensionManifestSchema,
+  type KernelBrandExtensionManifest,
   type AudienceScope,
   type ExtensionLifecycleStatus,
   type ExtensionServiceRef,
   type StateDomain
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import { ExtensionComposition } from "../kernel/composition.js";
 import type {
   ContractArchiveLedgerPort,
@@ -43,7 +43,7 @@ export interface ExtensionActivationScope extends ServiceActivationScope {
 }
 
 export interface ExtensionPackageDefinition {
-  manifest: Ai0ExtensionManifest;
+  manifest: KernelBrandExtensionManifest;
   activate?(scope: ExtensionActivationScope, config: PackageConfig): void | ExtensionCleanup;
 }
 
@@ -55,7 +55,7 @@ export interface FacetRegistration<T> {
 }
 
 export interface ExtensionPackageState {
-  manifest: Ai0ExtensionManifest;
+  manifest: KernelBrandExtensionManifest;
   config: PackageConfig;
   enabled: boolean;
   rev: number;
@@ -185,7 +185,7 @@ export interface ExtensionCoreHostOptions {
   readonly contractArchiveLedger?: ContractArchiveLedgerPort;
 }
 
-function findMissingRequiredConfigKeys(manifest: Ai0ExtensionManifest, config: PackageConfig): string[] {
+function findMissingRequiredConfigKeys(manifest: KernelBrandExtensionManifest, config: PackageConfig): string[] {
   const fields = manifest.console_contributions?.config_fields;
   if (!fields || fields.length === 0) return [];
   const missing: string[] = [];
@@ -228,8 +228,8 @@ export class ExtensionCoreHost implements ExtensionHostView {
    * Distilled AIRI readiness stage 1 (`announced`):
    * Registers a discovered manifest before activation so host onboarding / diagnostics can inspect config gaps.
    */
-  announcePackage(manifestInput: Ai0ExtensionManifest, initialConfig: PackageConfig = {}): ExtensionPackageState {
-    const manifest = Ai0ExtensionManifestSchema.parse(manifestInput);
+  announcePackage(manifestInput: KernelBrandExtensionManifest, initialConfig: PackageConfig = {}): ExtensionPackageState {
+    const manifest = KernelBrandExtensionManifestSchema.parse(manifestInput);
     const id = manifest.extension_id;
     if (this.packages.has(id)) throw new Error(`Package already registered: ${id}`);
     const missing = findMissingRequiredConfigKeys(manifest, initialConfig);
@@ -256,7 +256,7 @@ export class ExtensionCoreHost implements ExtensionHostView {
   }
 
   mountPackage(definition: ExtensionPackageDefinition, config: PackageConfig = {}) {
-    const manifest = Ai0ExtensionManifestSchema.parse(definition.manifest);
+    const manifest = KernelBrandExtensionManifestSchema.parse(definition.manifest);
     const id = manifest.extension_id;
     const existing = this.packages.get(id);
     if (existing && existing.status !== "announced" && existing.status !== "config_needed") {

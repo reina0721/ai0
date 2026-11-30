@@ -1,10 +1,10 @@
-import { Ai0ExtensionManifestSchema } from "@ai0/protocol";
-import manifestJson from "../ai0.extension.json" with { type: "json" };
-import { consoleConfigSchemaFacet, defineExtensionPackage, perceptionFilterFacet, type SdkDebounceInputEvent } from "@ai0/sdk";
+import { KernelBrandExtensionManifestSchema } from "@kernelbrand/protocol";
+import manifestJson from "../kernelbrand.extension.json" with { type: "json" };
+import { consoleConfigSchemaFacet, defineExtensionPackage, perceptionFilterFacet, type SdkDebounceInputEvent } from "@kernelbrand/sdk";
 
 const hesitation = "[观察：对方刚才似乎想说什么（打字良久、欲言又止），但最终删掉了]";
 
-const manifest = Ai0ExtensionManifestSchema.parse(manifestJson);
+const manifest = KernelBrandExtensionManifestSchema.parse(manifestJson);
 
 export default defineExtensionPackage({
   manifest,

@@ -18,7 +18,7 @@ import {
   type PrincipalTrust,
   type TaintLevel,
   type VerifiableTurnTrace
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
 import {
   type EventListQuery,
@@ -936,7 +936,7 @@ export class CoordinatorStorageMutator implements ReadOnlyStorageView {
     events.clearChannelSuspension(this.#database, eventId, checkpointId);
   }
 
-  holdChannelRunIntent(channelId: string, eventId: string, intent: import("@ai0/protocol").CommunicativeIntentEnvelope): void {
+  holdChannelRunIntent(channelId: string, eventId: string, intent: import("@kernelbrand/protocol").CommunicativeIntentEnvelope): void {
     events.holdChannelRunIntent(this.#database, channelId, eventId, intent);
   }
 

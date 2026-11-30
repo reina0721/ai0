@@ -3,7 +3,7 @@ import {
   type ModelInstance,
   type ProviderCapabilityKind,
   type ProviderSource
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import ButtonBase from "@mui/material/ButtonBase";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 
@@ -217,8 +217,8 @@ export function IntegrationsProvidersPage(props: IntegrationsProvidersPageProps)
           </RippleButton>
         </WorkspaceHeader>
 
-        <div className="ai0-filter-bar">
-          <div className="ai0-filter-bar__search">
+        <div className="kernelbrand-filter-bar">
+          <div className="kernelbrand-filter-bar__search">
             <CompactInput
               type="search"
               ariaLabel="搜索服务来源或模型"
@@ -227,14 +227,14 @@ export function IntegrationsProvidersPage(props: IntegrationsProvidersPageProps)
               onInput={setSearch}
             />
           </div>
-          <div className="ai0-cap-segment" role="tablist" aria-label="服务能力分类">
+          <div className="kernelbrand-cap-segment" role="tablist" aria-label="服务能力分类">
             {CAPABILITY_TABS.map((tab) => (
               <ButtonBase
                 key={tab.id}
                 type="button"
                 role="tab"
                 aria-selected={category === tab.id}
-                className="ai0-cap-segment__btn"
+                className="kernelbrand-cap-segment__btn"
                 data-provider-filter={tab.id}
                 onClick={() => setCategory(tab.id)}
               >
@@ -244,10 +244,10 @@ export function IntegrationsProvidersPage(props: IntegrationsProvidersPageProps)
           </div>
         </div>
 
-        <div className="ai0-master-detail">
+        <div className="kernelbrand-master-detail">
           {/* Left Rail: Tier-1 Provider Sources (Cherry Studio / LobeChat / AstrBot tonal list) */}
-          <aside className="ai0-source-rail" aria-label="服务提供商来源列表">
-            <div className="ai0-source-rail__header">
+          <aside className="kernelbrand-source-rail" aria-label="服务提供商来源列表">
+            <div className="kernelbrand-source-rail__header">
               <strong>服务来源 ({filteredSources.length})</strong>
               <RippleButton
                 size="sm"
@@ -281,25 +281,25 @@ export function IntegrationsProvidersPage(props: IntegrationsProvidersPageProps)
                 <ButtonBase
                   key={src.id}
                   type="button"
-                  className="ai0-source-item"
+                  className="kernelbrand-source-item"
                   data-source-item={src.id}
                   data-selected={isSelected}
                   onClick={() => setSelectedSourceId(src.id)}
                 >
-                  <span className="ai0-vendor-avatar" aria-hidden="true">
+                  <span className="kernelbrand-vendor-avatar" aria-hidden="true">
                     {getSourceMonogram(src)}
                   </span>
-                  <div className="ai0-source-item__body">
-                    <span className="ai0-source-item__name">{src.label}</span>
-                    <span className="ai0-source-item__meta">{keySummary}</span>
+                  <div className="kernelbrand-source-item__body">
+                    <span className="kernelbrand-source-item__name">{src.label}</span>
+                    <span className="kernelbrand-source-item__meta">{keySummary}</span>
                   </div>
-                  <div className="ai0-source-item__trail">
+                  <div className="kernelbrand-source-item__trail">
                     <span
-                      className="ai0-source-dot"
+                      className="kernelbrand-source-dot"
                       data-state={dotState}
                       title={!src.enabled ? "已停用" : dotState === "ready" ? "已就绪" : "待配置 API Key"}
                     />
-                    <span className="ai0-source-count" title={`已启用 ${enabledCount} / 共 ${srcModels.length} 个模型`}>
+                    <span className="kernelbrand-source-count" title={`已启用 ${enabledCount} / 共 ${srcModels.length} 个模型`}>
                       {enabledCount}
                     </span>
                   </div>
@@ -312,7 +312,7 @@ export function IntegrationsProvidersPage(props: IntegrationsProvidersPageProps)
           </aside>
 
           {/* Right Workbench: Source Credentials + Tier-2 Model Instances */}
-          <div className="ai0-workspace-stack">
+          <div className="kernelbrand-workspace-stack">
             {activeSource ? (
               <>
                 <ProviderSourceSettings

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { CoordinatorStorageMutator } from "@ai0/storage";
+import { CoordinatorStorageMutator } from "@kernelbrand/storage";
 import { createSessionSearchPort } from "./harness-storage-ports.js";
 import { createSessionGraphStorage } from "./runtime-storage-ports.js";
 
@@ -111,7 +111,7 @@ function assertCliHistoryFormat(path: string) {
     const format = probe.prepare("SELECT meta_value FROM kernel_runtime_meta WHERE meta_key=?").get(formatKey);
     if (format?.meta_value !== "1") throw new Error("Unrecognized format");
   } catch (error) {
-    throw new Error("Existing database is not an ai0 CLI history archive", { cause: error });
+    throw new Error("Existing database is not an kernelbrand CLI history archive", { cause: error });
   } finally {
     probe.close();
   }

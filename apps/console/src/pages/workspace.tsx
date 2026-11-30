@@ -113,6 +113,7 @@ export function useAdminResource<T>(path: string | undefined) {
   const current = result?.key === key ? result : undefined;
   return {
     data: current?.data,
+    setData: (data: T) => { if (key) setResult({ key, data }); },
     error: current?.error,
     loading: Boolean(key && !current),
     refresh: () => setRevision((value) => value + 1)
@@ -121,9 +122,9 @@ export function useAdminResource<T>(path: string | undefined) {
 
 export function WorkspaceHeader({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <header className="ai0-workspace-heading-block">
+    <header className="kernelbrand-workspace-heading-block">
       <h1>{title}</h1>
-      {children ? <div className="ai0-workspace-heading-actions">{children}</div> : null}
+      {children ? <div className="kernelbrand-workspace-heading-actions">{children}</div> : null}
     </header>
   );
 }
@@ -149,14 +150,14 @@ export function WorkspaceReadState({ loading, error, empty, onRetry }: {
   onRetry?: () => void;
 }) {
   if (loading) return (
-    <div className="ai0-workspace-feedback" role="status">
+    <div className="kernelbrand-workspace-feedback" role="status">
       <CircularProgress size={13} aria-hidden="true" />
       <small>正在读取运行时数据…</small>
     </div>
   );
   if (!error) return <small>{empty}</small>;
   return (
-    <Alert className="ai0-workspace-feedback" severity="error" variant="outlined"
+    <Alert className="kernelbrand-workspace-feedback" severity="error" variant="outlined"
       action={onRetry ? <RippleButton size="sm" onClick={onRetry}>重试</RippleButton> : null}>
       读取失败：{error}
     </Alert>

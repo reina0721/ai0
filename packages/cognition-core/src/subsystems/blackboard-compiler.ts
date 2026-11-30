@@ -1,4 +1,4 @@
-import type { AudienceScope } from "@ai0/protocol";
+import type { AudienceScope } from "@kernelbrand/protocol";
 import type { IVirtualClock } from "../kernel/virtual-clock.js";
 import type { ReadOnlyCognitiveSnapshot } from "./cognitive-coordinator.js";
 

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { CognitionResponseContract } from "@ai0/protocol";
+import type { CognitionResponseContract } from "@kernelbrand/protocol";
 
 const ReplySchema = z.object({
   surface_utterance: z.string().min(1),

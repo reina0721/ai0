@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { AgentUserQuestionsSchema, type PendingApprovalSummary } from "@ai0/protocol";
+import { AgentUserQuestionsSchema, type PendingApprovalSummary } from "@kernelbrand/protocol";
 import type { StoredSessionRecord, StoredSessionCheckpointRecord, StoredStepJournalRecord, StoredToolExecutionIdempotency } from "./database-driver.js";
 import { plainRow, plainRows } from "./sqlite-values.js";
 

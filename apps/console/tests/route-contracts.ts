@@ -38,7 +38,8 @@ export const ROUTE_CONTRACTS: Record<string, RouteContract> = {
   "system.observability": { heading: "链路追踪与日志", probe: { selector: 'input[aria-label="搜索轨迹"]', enabled: true } },
   "system.sandbox": { heading: "沙盒实验与回归评测", probe: { role: "button", name: "切换到沙盒", enabled: true } },
   "system.simulator": { heading: "协议模拟器", probe: { selector: 'textarea[aria-label="模拟文本"]', enabled: true } },
-  "system.settings": { heading: "灵魂实例与导出", probe: { selector: '[data-export-pack="ai0pack"]', enabled: true } },
+  "system.settings": { heading: "灵魂实例与导出", probe: { selector: '[data-export-pack="kernelbrandpack"]', enabled: true } },
+  "system.storage": { heading: "数据与存储", probe: { role: "heading", name: "数据目录" } },
   "system.security": { heading: "安全认证与外观", probe: { selector: '[data-set-appearance="dark"]', enabled: true } },
   "system.compliance": { heading: "权限矩阵与合规护栏", probe: { role: "heading", name: "三维工具与动作授权矩阵" } }
 };

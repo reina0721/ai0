@@ -1,5 +1,5 @@
-import { zodValueSchema } from "@ai0/sdk";
-import type { AgentToolDefinition, AgentToolScope } from "@ai0/protocol";
+import { zodValueSchema } from "@kernelbrand/sdk";
+import type { AgentToolDefinition, AgentToolScope } from "@kernelbrand/protocol";
 import { z } from "zod";
 
 export function scopedWorkspaceTool<Input>(options: {

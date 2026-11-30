@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { CompactDisclosure, StatusBadge, SpoilerMask } from "../primitives/index.js";
-import type { VerifiableTurnTrace } from "@ai0/protocol";
+import type { VerifiableTurnTrace } from "@kernelbrand/protocol";
 
 export interface VerifiableTraceAccordionProps {
   trace: VerifiableTurnTrace & {
@@ -36,9 +36,9 @@ export function VerifiableTraceAccordion(props: VerifiableTraceAccordionProps): 
   const theatricalSubtext = props.trace.steps.step5_subtext_and_affect?.theatrical_subtext
     ?? (stepFive.extension_metadata?.theatrical_subtext as TheatricalSubtext | undefined);
   const receiptRemainder = props.trace.steps.step8_delivery_receipt?.unsaid_remainder;
-  return <section className="ai0-verifiable-trace-accordion" aria-label="Verifiable turn trace"
-    style={{ display: "grid", gap: "1px", background: "var(--ai0-border-subtle)" }}>
-    <header style={{ display: "flex", alignItems: "center", gap: "8px", padding: "8px", background: "var(--ai0-surface-container-low)" }}>
+  return <section className="kernelbrand-verifiable-trace-accordion" aria-label="Verifiable turn trace"
+    style={{ display: "grid", gap: "1px", background: "var(--kernelbrand-border-subtle)" }}>
+    <header style={{ display: "flex", alignItems: "center", gap: "8px", padding: "8px", background: "var(--kernelbrand-surface-container-low)" }}>
       <StatusBadge tone="info">8-step trace</StatusBadge><code>{props.trace.trace_id}</code><small>{props.trace.target_instance}</small>
     </header>
     {STEP_KEYS.map((key, index) => {

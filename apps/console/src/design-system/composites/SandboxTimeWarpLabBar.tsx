@@ -22,7 +22,7 @@ export interface SandboxTimeWarpLabBarProps {
 }
 
 const defaultSecrets: VaultSecret[] = [
-  { name: "AI0_LLM_API_KEY", scope: "routing", status: "sealed" },
+  { name: "KERNELBRAND_LLM_API_KEY", scope: "routing", status: "sealed" },
   { name: "MCP_SANDBOX_TOKEN", scope: "sandbox", status: "ready" }
 ];
 
@@ -31,14 +31,14 @@ export function SecretsVaultManager({
   onRotate
 }: SecretsVaultManagerProps): ReactElement {
   return (
-    <section className="ai0-secrets-vault" aria-label="Secrets vault">
+    <section className="kernelbrand-secrets-vault" aria-label="Secrets vault">
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: "8px" }}>
         <strong>Secrets Vault</strong>
         <span>ephemeral sandbox bindings</span>
       </div>
       {secrets.map((secret) => (
-        <div key={secret.name} className="ai0-secrets-vault__row" data-vault-status={secret.status}>
-          <HoverTooltip content={secret.name} className="ai0-secrets-vault__secret"><code>{secret.name}</code></HoverTooltip>
+        <div key={secret.name} className="kernelbrand-secrets-vault__row" data-vault-status={secret.status}>
+          <HoverTooltip content={secret.name} className="kernelbrand-secrets-vault__secret"><code>{secret.name}</code></HoverTooltip>
           <small>{secret.scope}</small>
           <RippleButton size="sm"
             onClick={() => onRotate?.(secret)}
@@ -61,8 +61,8 @@ export function SandboxTimeWarpLabBar({
 }: SandboxTimeWarpLabBarProps): ReactElement {
   const step = Math.max(0, Math.min(5, replayStep));
   return (
-    <section className="ai0-time-warp-lab" data-sandbox-lab="true">
-      <div className="ai0-time-warp-lab__controls">
+    <section className="kernelbrand-time-warp-lab" data-sandbox-lab="true">
+      <div className="kernelbrand-time-warp-lab__controls">
         <div>
           <strong>VirtualClock Time-Warp &amp; Golden Regression</strong>
           <span data-time-warp-offset-label="true">
@@ -92,7 +92,7 @@ export function SandboxTimeWarpLabBar({
           </RippleButton>
         </div>
       </div>
-      <div className="ai0-time-warp-lab__progress" aria-label="Golden scenario replay progress">
+      <div className="kernelbrand-time-warp-lab__progress" aria-label="Golden scenario replay progress">
         {[1, 2, 3, 4, 5].map((index) => (
           <i key={index} data-active={index <= step} aria-hidden="true" />
         ))}
@@ -101,11 +101,11 @@ export function SandboxTimeWarpLabBar({
         data-sandbox-result-log="true"
         style={{
           fontSize: "12px",
-          color: "var(--ai0-on-surface-muted)",
+          color: "var(--kernelbrand-on-surface-muted)",
           padding: "8px 10px",
           borderRadius: "9px",
-          background: "var(--ai0-surface-container-low)",
-          border: "var(--ai0-border-subtle)"
+          background: "var(--kernelbrand-surface-container-low)",
+          border: "var(--kernelbrand-border-subtle)"
         }}
       >
         Ready — LIVE mode enforces HTTP 403 fence; switch top bar to SANDBOX to advance VirtualClock or run the 5-step regression playbook against real SQLite sandboxes.

@@ -29,15 +29,15 @@ export function SpoilerMask(props: SpoilerMaskProps): ReactElement {
     <section
       data-theatrical-subtext="true"
       data-revealed={revealed}
-      className={`ai0-spoiler-mask${revealed ? " is-revealed" : ""}${props.className ? ` ${props.className}` : ""}`}
+      className={`kernelbrand-spoiler-mask${revealed ? " is-revealed" : ""}${props.className ? ` ${props.className}` : ""}`}
     >
-      <div className="ai0-spoiler-mask__content" aria-hidden={!revealed} inert={!revealed}>
+      <div className="kernelbrand-spoiler-mask__content" aria-hidden={!revealed} inert={!revealed}>
         {props.children}
       </div>
       {revealed ? null : (
         <ButtonBase
           type="button"
-          className="ai0-spoiler-mask__veil ai0-ripple-btn"
+          className="kernelbrand-spoiler-mask__veil kernelbrand-ripple-btn"
           aria-label={props.label ?? "Reveal theatrical subtext"}
           style={{ backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)" }}
           onClick={handleReveal}

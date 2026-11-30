@@ -2,7 +2,7 @@ import {
   DistilledSillyTavernCardV1Schema,
   type CharacterCardV3,
   type DistilledSillyTavernCardV1
-} from "@ai0/protocol/character-card";
+} from "@kernelbrand/protocol/character-card";
 import { projectCharacterIdentity, sanitizeCharacterCardWithEvidence, type CharacterIdentity } from "./character.js";
 import { parseCharacterCardV3, type CharacterCardInput } from "./codec.js";
 

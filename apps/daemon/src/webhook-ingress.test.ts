@@ -2,14 +2,14 @@ import { createHmac } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentModelAdapterFacet, agentToolProviderFacet } from "@ai0/sdk";
-import { readInstanceArchiveConfig } from "@ai0/storage";
+import { agentModelAdapterFacet, agentToolProviderFacet } from "@kernelbrand/sdk";
+import { readInstanceArchiveConfig } from "@kernelbrand/storage";
 import { expect, it, vi } from "vitest";
 import { createDefaultDaemonRuntime, createUnifiedDaemonHttpApp } from "./index.js";
 import { updateStudioConfig } from "./studio-config.js";
 
 it("authenticates the exact signed bytes, matches signed fields and keeps webhook sessions read-only across replay", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-webhook-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-webhook-"));
   const owner = "webhook-test-owner";
   const packageId = "fixture.webhook";
   const runtime = createDefaultDaemonRuntime({ instanceDir: join(root, "webhook.agent"), ownerMasterToken: owner });
@@ -57,7 +57,7 @@ it("authenticates the exact signed bytes, matches signed fields and keeps webhoo
   const sign = (body: string) => `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
   try {
     const app = createUnifiedDaemonHttpApp(runtime);
-    const config = await app.request(admin, { method: "POST", headers: { "x-ai0-owner-token": owner, "content-type": "application/json" }, body: JSON.stringify({
+    const config = await app.request(admin, { method: "POST", headers: { "x-kernelbrand-owner-token": owner, "content-type": "application/json" }, body: JSON.stringify({
       source: { id: "ci", keyId: "secret-v1", instanceId: readInstanceArchiveConfig(runtime.instanceDir).manifest.instance_id,
         prompt: "Summarize successful CI runs", modelPackageId: packageId, matches: [{ path: ["build", "status"], equals: "success" }],
         allowedTools: [{ packageId, name: "fixture.read_build" }, { packageId, name: "fixture.write_build" }] }, secret

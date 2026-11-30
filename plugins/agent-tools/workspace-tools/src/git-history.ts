@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { zodValueSchema } from "@ai0/sdk";
-import type { AgentToolDefinition } from "@ai0/protocol";
+import { zodValueSchema } from "@kernelbrand/sdk";
+import type { AgentToolDefinition } from "@kernelbrand/protocol";
 import { isSensitiveWorkspacePath, resolveSandboxedWorkspacePath } from "./sandbox-path.js";
 import { runGitReadOnly } from "./git-tool.js";
 
@@ -150,7 +150,7 @@ export function createGitHistoryTools(root: string, defaultBytes: number): Agent
         const paths = names.stdout
           .split("\0")
           .slice(0, -1)
-          .filter((p) => !isSensitiveWorkspacePath(p));
+          .filter((p) => !isSensitiveWorkspacePath(p, root));
         const selected = paths.slice(0, 128);
         if (!selected.length && (await git(["rev-parse", "--show-prefix"],signal,8192)).stdout.trim()) {
           throw new Error("Commit has no visible changes in this workspace");

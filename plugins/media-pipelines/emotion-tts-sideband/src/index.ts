@@ -1,6 +1,6 @@
-import { Ai0ExtensionManifestSchema } from "@ai0/protocol";
-import manifestJson from "../ai0.extension.json" with { type: "json" };
-const manifest = Ai0ExtensionManifestSchema.parse(manifestJson);
+import { KernelBrandExtensionManifestSchema } from "@kernelbrand/protocol";
+import manifestJson from "../kernelbrand.extension.json" with { type: "json" };
+const manifest = KernelBrandExtensionManifestSchema.parse(manifestJson);
 
 import {
   ExtMediaSidebandV1Schema,
@@ -8,8 +8,8 @@ import {
   type ExpressionEnvelope,
   type ExtMediaSidebandV1,
   type VisemeFrame
-} from "@ai0/protocol";
-import { defineExtensionPackage, expressionMediaTranscoderFacet } from "@ai0/sdk";
+} from "@kernelbrand/protocol";
+import { defineExtensionPackage, expressionMediaTranscoderFacet } from "@kernelbrand/sdk";
 
 const offsetsFor = (text: string): number[] => {
   const chars = Array.from(text);

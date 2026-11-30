@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
-import { zodValueSchema } from "@ai0/sdk";
+import { zodValueSchema } from "@kernelbrand/sdk";
 import { z } from "zod";
 import { resolveSandboxedWorkspacePath } from "./sandbox-path.js";
 import { sanitizeEnvironment, terminateChildTree } from "./child-process.js";
-import type { AgentToolDefinition } from "@ai0/protocol";
+import type { AgentToolDefinition } from "@kernelbrand/protocol";
 
 const GitStatusDiffInputSchema = z.object({
   path: z.string().optional(),

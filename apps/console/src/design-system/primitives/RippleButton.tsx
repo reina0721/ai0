@@ -43,12 +43,12 @@ export function RippleButton(props: RippleButtonProps): ReactElement {
       aria-haspopup={props.ariaHasPopup}
       autoFocus={props.autoFocus}
       aria-busy={props.loading || undefined}
-      className={"ai0-ripple-btn " + (props.className ?? "")}
+      className={"kernelbrand-ripple-btn " + (props.className ?? "")}
       style={props.style}
       onClick={props.onClick}
       onPointerDown={props.onPointerDown}
     >
-      <span className="ai0-ripple-btn__content">{props.loading ? "处理中…" : props.children}</span>
+      <span className="kernelbrand-ripple-btn__content">{props.loading ? "处理中…" : props.children}</span>
     </ButtonBase>
   );
 }

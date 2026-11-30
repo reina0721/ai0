@@ -1,5 +1,5 @@
 {
-  "name": "ai0-monorepo",
+  "name": "product-workspace-launcher",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -7,48 +7,30 @@
   "engines": {
     "node": ">=24.0.0"
   },
-  "pnpm": {
-    "overrides": {
-      "@upstash/context7-mcp>@opentelemetry/api": "1.9.0"
-    }
-  },
   "scripts": {
-    "agent": "node --conditions=development --import tsx apps/daemon/src/agent-cli.ts",
-    "dev": "pnpm build:plugins && concurrently -k -n daemon,console -c cyan,magenta \"pnpm dev:daemon\" \"pnpm dev:console\"",
-    "build:plugins": "pnpm --filter \"{./plugins/**}...\" -r --if-present build",
-    "dev:daemon": "node --watch --conditions=development --import tsx apps/daemon/src/cli.ts --port 4174",
-    "dev:console": "pnpm --filter @ai0/console-webui dev",
-    "start": "node apps/daemon/dist/cli.js --serve-console",
-    "build": "pnpm -r build",
-    "typecheck": "pnpm -r typecheck",
-    "test": "vitest run",
-    "test:local": "vitest run --exclude \"**/live-opencode-go-e2e.test.ts\" --exclude \"**/live-media-e2e.test.ts\"",
-    "test:live-provider": "vitest run apps/daemon/src/live-opencode-go-e2e.test.ts",
-    "test:live-media": "vitest run apps/daemon/src/live-media-e2e.test.ts",
-    "replay:golden": "node apps/daemon/dist/cli.js --run-golden-scenario",
-    "verify:boundaries": "node scripts/verify-architecture-boundaries.mjs",
-    "verify:composition-browser": "pnpm build:plugins && pnpm --filter @ai0/console-webui test:browser composition.spec.ts webchat.spec.ts hosted-providers.spec.ts workspace-developer.spec.ts subagent-mailbox.spec.ts runtime-approvals.spec.ts background-jobs.spec.ts character-cards.spec.ts orthogonal-architecture.spec.ts",
-    "verify:all": "pnpm verify:boundaries && pnpm build && pnpm typecheck && pnpm --filter @ai0/model-providers test:entrypoints && pnpm test:local && pnpm verify:composition-browser && pnpm test:live-provider && pnpm test:live-media"
-  },
-  "devDependencies": {
-    "@ai0/agent-core": "workspace:*",
-    "@ai0/agent-runtime": "workspace:*",
-    "@ai0/character-card": "workspace:*",
-    "@ai0/cognition-core": "workspace:*",
-    "@ai0/expression-core": "workspace:*",
-    "@ai0/extension-core": "workspace:*",
-    "@ai0/gateway": "workspace:*",
-    "@ai0/perception-core": "workspace:*",
-    "@ai0/model-providers": "workspace:*",
-    "@ai0/protocol": "workspace:*",
-    "@ai0/sdk": "workspace:*",
-    "@ai0/storage": "workspace:*",
-    "@types/node": "^22.10.0",
-    "@upstash/context7-mcp": "4.7.3",
-    "concurrently": "^10.0.7",
-    "tsx": "^4.23.15",
-    "typescript": "^5.7.0",
-    "vitest": "^3.0.0",
-    "zod": "^3.24.0"
+    "agent": "node scripts/product.mjs run agent",
+    "dev": "node scripts/product.mjs run dev",
+    "build:plugins": "node scripts/product.mjs run build:plugins",
+    "dev:daemon": "node scripts/product.mjs run dev:daemon",
+    "dev:console": "node scripts/product.mjs run dev:console",
+    "start": "node scripts/product.mjs run start",
+    "build": "node scripts/product.mjs run build",
+    "typecheck": "node scripts/product.mjs run typecheck",
+    "test": "node scripts/product.mjs run test",
+    "test:local": "node scripts/product.mjs run test:local",
+    "test:live-provider": "node scripts/product.mjs run test:live-provider",
+    "test:live-media": "node scripts/product.mjs run test:live-media",
+    "replay:golden": "node scripts/product.mjs run replay:golden",
+    "verify:boundaries": "node scripts/product.mjs run verify:boundaries",
+    "verify:composition-browser": "node scripts/product.mjs run verify:composition-browser",
+    "verify:all": "node scripts/product.mjs run verify:all",
+    "product:prepare": "node scripts/product.mjs prepare",
+    "product:compose": "node scripts/product-compose.mjs",
+    "product:install": "node scripts/product.mjs install",
+    "product:info": "node scripts/product.mjs info",
+    "test:product": "node --test scripts/product-config.test.mjs",
+    "verify:data": "node scripts/check-private-data.mjs",
+    "test:data-guard": "node --test scripts/private-data.test.mjs",
+    "postinstall": "node scripts/install-data-hook.mjs && node scripts/product.mjs install"
   }
 }

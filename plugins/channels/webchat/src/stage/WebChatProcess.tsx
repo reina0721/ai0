@@ -15,24 +15,24 @@ const percent = (n: number, total: number) => decimal.format(n / total * 100) + 
 
 export function ProcessDetails({ turn }: { turn: ChatTurn }) {
   const { process, sources } = turn;
-  return <div className="ai0-chat-process__details">
-    {process?.stages.length ? <section className="ai0-chat-inspector__section">
+  return <div className="kernelbrand-chat-process__details">
+    {process?.stages.length ? <section className="kernelbrand-chat-inspector__section">
       <h3>处理阶段 <span>累计耗时</span></h3>
-      <ol className="ai0-chat-inspector__stages">
+      <ol className="kernelbrand-chat-inspector__stages">
         {process.stages.map(({ stage, elapsedMs }) => <li key={stage}>
           <span>{STAGE_LABELS[stage]}</span>{elapsedMs !== undefined && <code>{elapsedMs} ms</code>}
         </li>)}
       </ol>
     </section> : <small>{isFinishedChatRun(turn.status) ? "本轮未记录处理阶段" : "等待处理"}</small>}
-    {process?.reasoning && <section className="ai0-chat-inspector__section">
-      <h3>模型思考</h3><p className="ai0-chat-process__reasoning">{process.reasoning}</p>
+    {process?.reasoning && <section className="kernelbrand-chat-inspector__section">
+      <h3>模型思考</h3><p className="kernelbrand-chat-process__reasoning">{process.reasoning}</p>
     </section>}
-    {process?.memories && <section className="ai0-chat-inspector__section">
+    {process?.memories && <section className="kernelbrand-chat-inspector__section">
       <h3>记忆来源 <span>{process.memories.length}</span></h3>
       {process.memories.length ? <ul>{process.memories.map(memory => <li key={memory.id}>{memory.text}</li>)}</ul>
         : <p>本轮没有可显示的记忆来源。</p>}
     </section>}
-    {!!sources?.length && <section className="ai0-chat-inspector__section">
+    {!!sources?.length && <section className="kernelbrand-chat-inspector__section">
       <h3>知识来源</h3>{sources.map(source => <details key={source.chunkId}>
         <summary>[K{source.marker}] {source.title} · {source.location}</summary><p>{source.excerpt}</p>
       </details>)}
@@ -45,8 +45,8 @@ export function ProcessPanel({ turn, pending }: { turn: ChatTurn; pending: boole
   const id = useId();
   const expanded = manual ?? pending;
   const elapsed = turn.process?.elapsedMs;
-  return <div className="ai0-chat-process">
-    <button type="button" className="ai0-chat-process__toggle" aria-expanded={expanded} aria-controls={id}
+  return <div className="kernelbrand-chat-process">
+    <button type="button" className="kernelbrand-chat-process__toggle" aria-expanded={expanded} aria-controls={id}
       onClick={() => setManual(!expanded)}>
       <ChevronDown size={14} aria-hidden="true" />本轮过程
       {elapsed !== undefined && <small>{elapsed < 1000 ? elapsed + " ms" : decimal.format(elapsed / 1000) + " 秒"}</small>}
@@ -69,7 +69,7 @@ export function UsageBar({ turn }: { turn?: ChatTurn }) {
     ? tokens(input) + " / " + tokens(windowSize) + "（" + percent(input, windowSize) + "）" : tokens(input);
   const hitRate = hits === undefined ? fallback : input === undefined || input === 0 ? "未提供" : percent(hits, input);
   const count = (value?: number) => value === undefined ? fallback : integer.format(value);
-  return <details className="ai0-chat-usage">
+  return <details className="kernelbrand-chat-usage">
     <summary>{local && <span>本地生成</span>}<span>上下文 {context}</span><span>缓存命中 {hitRate}</span><ChevronDown size={13} aria-hidden="true" /></summary>
     <dl>
       <dt>模型</dt><dd>{local ? "本地生成" : provider?.model ?? fallback}</dd>

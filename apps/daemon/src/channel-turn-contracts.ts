@@ -1,5 +1,5 @@
-import { type AgentToolScope, type ApprovalResumeDecision, type AudienceScope, type ChannelRunStage, type SensorModality, type SuspendedTurnCheckpoint, type TaintLevel, type VenueType } from "@ai0/protocol";
-import { type InstanceConsoleStudioConfig } from "@ai0/storage";
+import { type AgentToolScope, type ApprovalResumeDecision, type AudienceScope, type ChannelRunStage, type SensorModality, type SuspendedTurnCheckpoint, type TaintLevel, type VenueType } from "@kernelbrand/protocol";
+import { type InstanceConsoleStudioConfig } from "@kernelbrand/storage";
 
 export class InstanceNotAwakenedError extends Error {
   readonly code = "INSTANCE_NOT_AWAKENED";

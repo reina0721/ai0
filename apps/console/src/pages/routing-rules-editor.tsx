@@ -1,4 +1,4 @@
-import { AudienceScopeSchema, type ResolvedSessionRoute, type UmoRoutingRule, type VenueType } from "@ai0/protocol";
+import { AudienceScopeSchema, type ResolvedSessionRoute, type UmoRoutingRule, type VenueType } from "@kernelbrand/protocol";
 import { useState, type ReactElement } from "react";
 import { useInRouterContext, useSearchParams } from "react-router";
 import { useConsole } from "../context/ConsoleContext.js";
@@ -132,7 +132,7 @@ function RulesEditor(props: { snapshot?: ConsoleLiveSnapshot; suggestedPattern?:
                   <WorkspaceTableCell><code>{rule.priority}</code></WorkspaceTableCell>
                   <WorkspaceTableCell>
                     <strong>{rule.label}</strong>
-                    <div className="ai0-workspace-mono">{rule.umoPattern}</div>
+                    <div className="kernelbrand-workspace-mono">{rule.umoPattern}</div>
                   </WorkspaceTableCell>
                   <WorkspaceTableCell>
                     <WorkspaceStatus data-tone={rule.audienceScope === "only_owner" ? "accent" : rule.audienceScope === "public_all" ? "warn" : "info"}>
@@ -157,7 +157,7 @@ function RulesEditor(props: { snapshot?: ConsoleLiveSnapshot; suggestedPattern?:
           </WorkspaceTableBody>
         </WorkspaceTable>
 
-        <WorkspaceGrid columns={4} className="ai0-workspace-divided">
+        <WorkspaceGrid columns={4} className="kernelbrand-workspace-divided">
           <WorkspaceField>
             <label>规则名称</label>
             <CompactInput id="new-rule-label" value={newLabel} onInput={setNewLabel} />
@@ -186,14 +186,14 @@ function RulesEditor(props: { snapshot?: ConsoleLiveSnapshot; suggestedPattern?:
           </WorkspaceField>
         </WorkspaceGrid>
         <WorkspaceRow>
-          <div className="ai0-workspace-actions">
+          <div className="kernelbrand-workspace-actions">
             <CompactInput
               type="number"
               min={0}
               max={1000}
               ariaLabel="规则优先级"
               value={newPriority}
-              className="ai0-workspace-count"
+              className="kernelbrand-workspace-count"
               onInput={(v) => setNewPriority(Math.max(0, Number(v) || 50))}
             />
             <small>优先级（数字越小越优先）</small>
@@ -246,10 +246,10 @@ function RulesEditor(props: { snapshot?: ConsoleLiveSnapshot; suggestedPattern?:
           </WorkspaceField>
         </WorkspaceGrid>
         {testResult ? (
-          <WorkspaceItem className="ai0-workspace-inset" data-umo-test-result="true">
+          <WorkspaceItem className="kernelbrand-workspace-inset" data-umo-test-result="true">
             <WorkspaceRow>
               <strong>命中配置：{testResult.profileName}</strong>
-              <div className="ai0-workspace-actions">
+              <div className="kernelbrand-workspace-actions">
                 <WorkspaceTag>模型：{source && model ? source.label + " / " + model.modelId : testResult.primaryChat?.modelInstanceId ?? "继承宿主默认模型"}</WorkspaceTag>
                 <WorkspaceStatus data-tone={testResult.socialMaskActive ? "warn" : "good"}>
                   有效受众：{testResult.effectiveAudienceScope}{testResult.audienceDowngradedByCeiling ? "（已被通道上限强制降级）" : ""}

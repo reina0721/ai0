@@ -2,16 +2,16 @@ import { expect, it } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createUniversalAgent } from "@ai0/agent-runtime";
-import { ExtensionCoreHost } from "@ai0/extension-core";
-import type { AgentModelAdapter } from "@ai0/protocol";
+import { createUniversalAgent } from "@kernelbrand/agent-runtime";
+import { ExtensionCoreHost } from "@kernelbrand/extension-core";
+import type { AgentModelAdapter } from "@kernelbrand/protocol";
 
 // Test fixture loads the plugin through its published extension entry point.
-import { discoverAndMountExtensions } from "@ai0/sdk";
+import { discoverAndMountExtensions } from "@kernelbrand/sdk";
 import { fileURLToPath } from "node:url";
 
 it("expands a scoped line range and reports exact changes against dirty initial content", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-deliverable-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-deliverable-"));
   const host = new ExtensionCoreHost();
   const file = join(root, "draft.md");
   let requests = 0;

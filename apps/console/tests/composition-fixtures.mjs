@@ -7,7 +7,7 @@ export function createCompositionFixtures(scratch) {
   function install(id, widget, source) {
     const dir = join(root, id);
     mkdirSync(join(dir, "dist"), { recursive: true });
-    writeFileSync(join(dir, "ai0.extension.json"), JSON.stringify({
+    writeFileSync(join(dir, "kernelbrand.extension.json"), JSON.stringify({
       manifest_version: "2.0.0", extension_id: id, display_name: id, version: "1.0.0", author: "test",
       carrier_kind: "native_code_plugin", facets: [widget === "page" ? "console.surface" : "console.ui_slot"],
       permissions: { read_blackboard_domains: [], propose_mutation_domains: [], max_audience_scope: "only_owner", network_access: false }, console_contributions: widget === "page"
@@ -37,7 +37,7 @@ export function createCompositionFixtures(scratch) {
   `);
   install("community.button", "contribution_module", contracts + `
     export function activate(scope) {
-      scope.contribute({ owner: "ai0.console", name: "navigation", version: 1 }, {
+      scope.contribute({ owner: "kernelbrand.console", name: "navigation", version: 1 }, {
         id: "community.page.open", label: "社区会话", path: "/community/conversation"
       });
       const container = document.createElement("div");
@@ -95,7 +95,7 @@ function installChannelFixtures(root) {
     };
     const directory = join(root, channel.id);
     mkdirSync(join(directory, "dist"), { recursive: true });
-    writeFileSync(join(directory, "ai0.extension.json"), JSON.stringify(manifest));
+    writeFileSync(join(directory, "kernelbrand.extension.json"), JSON.stringify(manifest));
     if (channel.implemented) writeFileSync(join(directory, "dist", "bridge.mjs"), `
       import { channelBridgeFacet } from ${JSON.stringify(sdk)};
       export default {
@@ -117,7 +117,7 @@ function installMailboxModel(root) {
   };
   const directory = join(root, manifest.extension_id);
   mkdirSync(join(directory, "dist"), { recursive: true });
-  writeFileSync(join(directory, "ai0.extension.json"), JSON.stringify(manifest));
+  writeFileSync(join(directory, "kernelbrand.extension.json"), JSON.stringify(manifest));
   const core = new URL("../../../packages/agent-core/src/index.ts", import.meta.url).href;
   writeFileSync(join(directory, "dist", "index.mjs"), `
     import { agentModelAdapterFacet } from ${JSON.stringify(core)};

@@ -1,4 +1,4 @@
-import type { WorkspaceChangePreview } from "@ai0/protocol";
+import type { WorkspaceChangePreview } from "@kernelbrand/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useConsole } from "../context/ConsoleContext.js";
 import { RippleButton } from "../design-system/primitives/index.js";
@@ -39,7 +39,7 @@ function WorkspaceControls({ instanceId }: { instanceId: string }) {
   const [refresh, setRefresh] = useState(0);
   const [preview, setPreview] = useState<WorkspaceChangePreview>();
   const [clientId] = useState(() => {
-    const key = "ai0.workspace.client." + instanceId + "." + targetInstance;
+    const key = "kernelbrand.workspace.client." + instanceId + "." + targetInstance;
     const id = sessionStorage.getItem(key) ?? crypto.randomUUID();
     sessionStorage.setItem(key, id);
     return id;
@@ -91,7 +91,7 @@ function WorkspaceControls({ instanceId }: { instanceId: string }) {
       {tools?.includes("workspace.terminal_start") && (
         <WorkspaceTerminal
           invoke={invoke}
-          storageKey={"ai0.workspace.terminal." + clientId}
+          storageKey={"kernelbrand.workspace.terminal." + clientId}
           canPreview={tools.includes("workspace.terminal_preview_changes")}
           onPreview={setPreview}
         />

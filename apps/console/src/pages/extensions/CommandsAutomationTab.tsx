@@ -192,11 +192,11 @@ export function CommandsAutomationTab(props: { snapshot?: ConsoleLiveSnapshot })
         </WorkspaceRow>
 
         {organs.length ? (
-          <div className="ai0-card-grid">
+          <div className="kernelbrand-card-grid">
             {organs.map((organ) => (
-              <article key={organ.id} className="ai0-entity-card">
-                <div className="ai0-entity-card__header">
-                  <div className="ai0-entity-card__title">
+              <article key={organ.id} className="kernelbrand-entity-card">
+                <div className="kernelbrand-entity-card__header">
+                  <div className="kernelbrand-entity-card__title">
                     <strong>{organ.displayName ?? organ.id}</strong>
                     <small><code>{organ.id}</code> · {organ.carrier} · rev {organ.rev}</small>
                   </div>
@@ -207,12 +207,12 @@ export function CommandsAutomationTab(props: { snapshot?: ConsoleLiveSnapshot })
                     onChange={(val) => void toggleOrgan(organ.id, val)}
                   />
                 </div>
-                <div className="ai0-entity-card__body">
+                <div className="kernelbrand-entity-card__body">
                   <small>读取域：{organ.readDomains.join("、") || "—"}</small>
                   <small>提议域：{organ.proposeDomains.join("、") || "—"}</small>
                 </div>
-                <div className="ai0-entity-card__footer">
-                  <div className="ai0-entity-card__actions">
+                <div className="kernelbrand-entity-card__footer">
+                  <div className="kernelbrand-entity-card__actions">
                     {registeredPages(snap)
                       .filter((p) => p.pluginId === organ.id)
                       .map((page) => (
@@ -266,10 +266,10 @@ export function CommandsAutomationTab(props: { snapshot?: ConsoleLiveSnapshot })
         </WorkspaceRow>
 
         {flows.value.length ? (
-          <div className="ai0-card-grid">
+          <div className="kernelbrand-card-grid">
             {flows.value.map((flow) => (
-              <article key={flow.id} className="ai0-entity-card" data-flow-id={flow.id}>
-                <div className="ai0-entity-card__header">
+              <article key={flow.id} className="kernelbrand-entity-card" data-flow-id={flow.id}>
+                <div className="kernelbrand-entity-card__header">
                   <strong>{flow.name}</strong>
                   <JellySwitch
                     checked={flow.enabled}
@@ -278,7 +278,7 @@ export function CommandsAutomationTab(props: { snapshot?: ConsoleLiveSnapshot })
                     onChange={(enabled) => updateFlow(flow.id, { enabled })}
                   />
                 </div>
-                <div className="ai0-entity-card__body">
+                <div className="kernelbrand-entity-card__body">
                   <WorkspaceField>
                     <label>规则名称</label>
                     <CompactInput value={flow.name} disabled={!form.canWrite} onInput={(name) => updateFlow(flow.id, { name })} />
@@ -296,7 +296,7 @@ export function CommandsAutomationTab(props: { snapshot?: ConsoleLiveSnapshot })
                     <CompactInput value={flow.thenAction} disabled={!form.canWrite} onInput={(thenAction) => updateFlow(flow.id, { thenAction })} />
                   </WorkspaceField>
                 </div>
-                <div className="ai0-entity-card__footer">
+                <div className="kernelbrand-entity-card__footer">
                   <small>ID: <code>{flow.id}</code></small>
                   <RippleButton
                     size="sm"

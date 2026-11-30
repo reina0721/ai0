@@ -1,5 +1,5 @@
-import { defineServiceContract } from "@ai0/extension-core";
-import { StateObservationInputSchema, StateObservationSchema } from "@ai0/protocol";
+import { defineServiceContract } from "@kernelbrand/extension-core";
+import { StateObservationInputSchema, StateObservationSchema } from "@kernelbrand/protocol";
 
 export const stateObservationContract = defineServiceContract({
   owner: "cognition", name: "state_observation", version: 1,

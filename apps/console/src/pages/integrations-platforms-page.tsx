@@ -1,4 +1,4 @@
-import { AudienceScopeSchema, type ChannelIntegrations, type PlatformChannelInstance } from "@ai0/protocol";
+import { AudienceScopeSchema, type ChannelIntegrations, type PlatformChannelInstance } from "@kernelbrand/protocol";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
@@ -221,7 +221,7 @@ export function IntegrationsPlatformsPage(props: IntegrationsPlatformsPageProps)
         <Dialog open={addOpen} onClose={() => !creating && setAddOpen(false)} fullWidth maxWidth="sm">
           <DialogTitle>接入外部客户端</DialogTitle>
           <DialogContent>
-            <div className="ai0-workspace-stack">
+            <div className="kernelbrand-workspace-stack">
               <WorkspaceCode>{websocketEndpoint + "\n" + httpEndpoint}</WorkspaceCode>
               <WorkspaceField as="label">客户端名称
                 <CompactInput ariaLabel="客户端名称" value={newLabel} onInput={setNewLabel} />
@@ -249,9 +249,9 @@ export function IntegrationsPlatformsPage(props: IntegrationsPlatformsPageProps)
         <Dialog open={Boolean(issuedToken)} onClose={() => setIssuedToken(null)} fullWidth maxWidth="sm">
           <DialogTitle>连接授权已签发</DialogTitle>
           <DialogContent>
-            <div className="ai0-workspace-stack">
+            <div className="kernelbrand-workspace-stack">
               <small>通道 <code>{issuedToken?.channelId}</code> · 有效期 1 小时</small>
-              <small>HTTP 请求在 <code>Authorization: Bearer &lt;token&gt;</code> 中携带授权。WebSocket 将授权填入 <code>ai0.handshake</code> 的 <code>auth_token</code>。</small>
+              <small>HTTP 请求在 <code>Authorization: Bearer &lt;token&gt;</code> 中携带授权。WebSocket 将授权填入 <code>kernelbrand.handshake</code> 的 <code>auth_token</code>。</small>
               <WorkspaceCode>{issuedToken?.token}</WorkspaceCode>
             </div>
           </DialogContent>

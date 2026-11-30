@@ -367,7 +367,7 @@ export function exportProtocolSchemaCatalog() {
       RuntimeConsoleUiSlotSchema: descriptor("RuntimeConsoleUiSlotSchema", PluginManifests.RuntimeConsoleUiSlotSchema),
       RuntimePluginDescriptorSchema: descriptor("RuntimePluginDescriptorSchema", PluginManifests.RuntimePluginDescriptorSchema),
       ConsoleContributionsSchema: descriptor("ConsoleContributionsSchema", PluginManifests.ConsoleContributionsSchema),
-      Ai0ExtensionManifestSchema: descriptor("Ai0ExtensionManifestSchema", PluginManifests.Ai0ExtensionManifestSchema),
+      KernelBrandExtensionManifestSchema: descriptor("KernelBrandExtensionManifestSchema", PluginManifests.KernelBrandExtensionManifestSchema),
       CapabilityRiskSchema: descriptor("CapabilityRiskSchema", PluginManifests.CapabilityRiskSchema),
       SkillMarkdownFrontmatterSchema: descriptor("SkillMarkdownFrontmatterSchema", PluginManifests.SkillMarkdownFrontmatterSchema),
       ProtocolBridgeTransportSchema: descriptor("ProtocolBridgeTransportSchema", PluginManifests.ProtocolBridgeTransportSchema),

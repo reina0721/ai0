@@ -23,7 +23,7 @@ import {
 const tempDirs: string[] = [];
 
 function createTestInstanceArchive() {
-  const dir = mkdtempSync(join(tmpdir(), "ai0-m2-audit-"));
+  const dir = mkdtempSync(join(tmpdir(), "kernelbrand-m2-audit-"));
   tempDirs.push(dir);
   const instancePath = join(dir, "audit.agent");
   const layout = initializeInstanceDirectory(instancePath, {
@@ -364,7 +364,7 @@ describe("Milestone M2 Quality Audit: HybridMemoryRetriever, HardForgetEngine & 
         state_rev: 3, virtual_ts_ms: ts + 2000, caused_by_event_id: "evt_101",
         continuous_states_json: JSON.stringify(continuous.values), state_attributions_json: JSON.stringify(continuous.attributions),
         relationship_json: "{}", user_model_json: "{}", hibernation_intervals_json: "[]",
-        working_memory_json: JSON.stringify({ format: "ai0.coordinator.v2", snapshot: {
+        working_memory_json: JSON.stringify({ format: "kernelbrand.coordinator.v2", snapshot: {
           D1_WORKING_TURN: { recent_turns: [{ event_id: "evt_101", text: "private" }], unsaid_remainder: "private" },
           D2_CONTINUOUS_STATES: continuous, D5_IDENTITY_NARRATIVE: { pending_approvals: [], active_tensions: [] }
         } })

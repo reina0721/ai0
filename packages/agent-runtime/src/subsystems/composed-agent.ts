@@ -12,7 +12,7 @@ import {
   type ArtifactOffloadStorePort,
   type ExecutionIdempotencyStorePort,
   type StepJournalPort
-} from "@ai0/agent-core";
+} from "@kernelbrand/agent-core";
 import {
   AgencyTaskWorker,
   AuthoritativeStateCoordinator,
@@ -36,19 +36,19 @@ import {
   type StateTransactionBundle,
   type StateTransactionBundleResult,
   type ToolLoopTaskExecutionResult
-} from "@ai0/cognition-core";
-import { ExtensionCoreHost, sortFacetsByPriority, type ExtensionHostView } from "@ai0/extension-core";
+} from "@kernelbrand/cognition-core";
+import { ExtensionCoreHost, sortFacetsByPriority, type ExtensionHostView } from "@kernelbrand/extension-core";
 import {
   ExpressionCore,
   GroundingReceiptTracker,
   RealizerVocabularyNegotiator
-} from "@ai0/expression-core";
+} from "@kernelbrand/expression-core";
 import {
   PerceptionCore,
   PerceptionFilterPipeline,
   SensoryCoverageBucketManager,
   type InputLifecycle
-} from "@ai0/perception-core";
+} from "@kernelbrand/perception-core";
 import {
   extractMessageText,
   sameAgentToolScope,
@@ -56,7 +56,7 @@ import {
   type AgentSkillManual,
   type AgentToolExecutionContext,
   type AgentToolScope
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import type {
   AgentMessageContent,
   AgentModelAdapter,
@@ -80,7 +80,7 @@ import type {
   SuspendedTurnCheckpoint,
   SuspendedTurnRecoveryContext,
   TaintLevel
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import { UniversalAgentLoop, type LoopCycleReport, type ToolRoutingMode } from "../kernel/agent-loop.js";
 import { ScopedBackgroundJobs, type BackgroundJobJournal } from "./background-jobs.js";
 import { createScopedControlTools, type SessionSearchPort } from "./scoped-control-tools.js";

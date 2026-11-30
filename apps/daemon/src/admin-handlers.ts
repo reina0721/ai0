@@ -1,8 +1,8 @@
-import type { AdminOperation, AdminRouteHandler } from "@ai0/gateway";
+import type { AdminOperation, AdminRouteHandler } from "@kernelbrand/gateway";
 import { createLifecycleAdminHandlers } from "./instance-lifecycle.js";
 import type { DaemonAdminHandler } from "./admin-handler-context.js";
 import { createInstanceAdminHandlers, type InstanceAdminResources } from "./admin-instance-handlers.js";
-import type { Ai0DaemonRuntime } from "./daemon-runtime.js";
+import type { KernelBrandDaemonRuntime } from "./daemon-runtime.js";
 import { createExtensionsAdminHandlers } from "./admin-extensions-handlers.js";
 import { createRuntimeAdminHandlers } from "./admin-runtime-handlers.js";
 import { createIntegrationsAdminHandlers } from "./admin-integrations-handlers.js";
@@ -13,7 +13,7 @@ export type { ScheduleAnchor, DaemonMutableState } from "./admin-handler-context
 export { readRedactionLedgerCount } from "./admin-handler-context.js";
 
 export function createRealAdminHandlers(
-  getRuntime: () => Ai0DaemonRuntime,
+  getRuntime: () => KernelBrandDaemonRuntime,
   resources: InstanceAdminResources
 ): Partial<Record<AdminOperation, AdminRouteHandler>> {
   const operations = {

@@ -37,8 +37,8 @@ export function CompactActionMenu({
         open={open}
         onClose={() => setOpen(false)}
         slotProps={{
-          paper: { className: "ai0-compact-menu" },
-          list: { id, "aria-label": label, className: "ai0-compact-menu__items" }
+          paper: { className: "kernelbrand-compact-menu" },
+          list: { id, "aria-label": label, className: "kernelbrand-compact-menu__items" }
         }}
       >
         {actions.map((action) => (

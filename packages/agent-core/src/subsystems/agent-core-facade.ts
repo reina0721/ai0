@@ -3,7 +3,7 @@ import {
   type DynamicContractSnapshot,
   type ExtensionCoreHost,
   type ExtensionHostView
-} from "@ai0/extension-core";
+} from "@kernelbrand/extension-core";
 import type {
   AgentEmbeddingRequest,
   AgentEmbeddingResult,
@@ -15,7 +15,7 @@ import type {
   ApprovalResumeDecision,
   AudienceScope,
   SuspendedTurnCheckpoint
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import {
   ExecutionIdempotencyLedger,
   type ExecutionIdempotencyStorePort

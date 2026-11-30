@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { KnowledgeCollection, KnowledgeDocument } from "@ai0/protocol";
+import type { KnowledgeCollection, KnowledgeDocument } from "@kernelbrand/protocol";
 import { ArrowLeft } from "lucide-react";
 import { RippleButton } from "../design-system/primitives/index.js";
 import type { LibraryProfile } from "./knowledge-directory.js";

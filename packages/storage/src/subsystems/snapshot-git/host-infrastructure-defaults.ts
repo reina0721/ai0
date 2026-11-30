@@ -6,7 +6,7 @@ import {
   type HostInfrastructureConfig,
   type ModelInstance,
   type ProviderSource
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
 export function createDefaultHostInfrastructureConfig(): HostInfrastructureConfig {
   const providerSources: ProviderSource[] = [

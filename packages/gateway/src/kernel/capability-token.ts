@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { VirtualClock } from "@ai0/cognition-core/kernel";
-import { AudienceScopeSchema, type AudienceScope } from "@ai0/protocol";
+import { VirtualClock } from "@kernelbrand/cognition-core/kernel";
+import { AudienceScopeSchema, type AudienceScope } from "@kernelbrand/protocol";
 
 export interface ScopedCapabilityClaims {
   channel_id: string;

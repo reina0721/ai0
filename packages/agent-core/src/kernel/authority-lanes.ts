@@ -19,7 +19,7 @@ import {
   type AudienceScope,
   type AuthorityRole,
   type PreparedAgentRequest
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
 export function fingerprintContent(value: string | AgentMessageContent) {
   const serialized = typeof value === "string" ? value : serializeMessageContentForFingerprint(value);

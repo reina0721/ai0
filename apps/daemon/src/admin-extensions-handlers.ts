@@ -1,4 +1,4 @@
-import { AudienceScopeSchema, CarrierProjectionSchema, McpServerConfigSchema, type CapabilityRisk } from "@ai0/protocol";
+import { AudienceScopeSchema, CarrierProjectionSchema, McpServerConfigSchema, type CapabilityRisk } from "@kernelbrand/protocol";
 import { bundlePrivacyScrubbedCreatorAsset } from "./asset-bundler.js";
 import {
   deleteMcpServerConfig,
@@ -10,7 +10,7 @@ import {
   saveUserAgentSkill,
   setAgentSkillEnabled,
   upsertMcpServerConfig
-} from "@ai0/storage";
+} from "@kernelbrand/storage";
 import { probeMcpServer, sameMcpConnection, withCurrentMcpDiscovery } from "./mcp-probe.js";
 import { type DaemonAdminHandlers, isRecord, bodyOf, strings, finite, selected, targetMode } from "./admin-handler-context.js";
 

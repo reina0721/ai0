@@ -1,4 +1,4 @@
-import type { DeliveryReceipt, ExpressionEnvelope, GroundingTruthStage } from "@ai0/protocol";
+import type { DeliveryReceipt, ExpressionEnvelope, GroundingTruthStage } from "@kernelbrand/protocol";
 
 export interface GroundingSegmentState {
   envelope: ExpressionEnvelope;

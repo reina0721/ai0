@@ -3,7 +3,7 @@ import type {
   AudienceScope,
   MemoryTier,
   PrincipalTrust
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
 import type {
   CoordinatorStorageMutator,

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { AgentToolResult } from "@ai0/protocol";
+import type { AgentToolResult } from "@kernelbrand/protocol";
 
 export function pendingToolReconciliation(code = "TOOL_OUTCOME_UNKNOWN", error?: string): AgentToolResult {
   return { status: "unverified", value: { execution: "unknown", reconciliation: "required", code, ...(error ? { error } : {}) } };

@@ -1,4 +1,4 @@
-import type { Ai0ExtensionManifest, AudienceScope, ExtensionServiceRef } from "@ai0/protocol";
+import type { KernelBrandExtensionManifest, AudienceScope, ExtensionServiceRef } from "@kernelbrand/protocol";
 import {
   defineServiceContract,
   intersectAudienceScopes,
@@ -105,7 +105,7 @@ export class ServiceDirectory {
   private readonly hostLeases = new Map<string, Lease & { provider: string }>();
   private revision = 0;
 
-  prepare(manifest: Ai0ExtensionManifest, generation: number) {
+  prepare(manifest: KernelBrandExtensionManifest, generation: number) {
     return new ServiceActivation(this, manifest, generation);
   }
 
@@ -252,7 +252,7 @@ export class ServiceActivation implements ServiceActivationScope {
   private readonly effects: { update(): void; release(): void }[] = [];
   effectError?: string;
 
-  constructor(private readonly directory: ServiceDirectory, readonly manifest: Ai0ExtensionManifest, readonly generation: number) {
+  constructor(private readonly directory: ServiceDirectory, readonly manifest: KernelBrandExtensionManifest, readonly generation: number) {
     for (const ref of [...manifest.services?.requires ?? [], ...manifest.services?.optional ?? []]) {
       this.dependencies.set(key(ref), { ref, binding: unavailable({ status: "missing" }), revision: 0, lifetime: new AbortController() });
     }

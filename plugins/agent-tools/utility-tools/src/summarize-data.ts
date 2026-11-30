@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { zodValueSchema } from "@ai0/sdk";
-import type { AgentToolDefinition } from "@ai0/protocol";
+import { zodValueSchema } from "@kernelbrand/sdk";
+import type { AgentToolDefinition } from "@kernelbrand/protocol";
 
 const input = z.discriminatedUnion("format", [
   z

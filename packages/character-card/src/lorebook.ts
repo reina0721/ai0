@@ -1,7 +1,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { RE2JS } from "re2js";
-import type { CharacterCardV3 } from "@ai0/protocol/character-card";
+import type { CharacterCardV3 } from "@kernelbrand/protocol/character-card";
 import { interpolateCharacterNames, type CharacterIdentitySegment } from "./character.js";
 import { parseLorebookDecorators, type CharacterPromptField, type LorebookPosition, type LorebookRole } from "./lorebook-decorators.js";
 

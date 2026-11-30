@@ -7,7 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { spawnTerminalProcess } from "../dist/terminal-process.js";
 
 test("closing the host pipe runner stops an active grandchild", { timeout: 15_000 }, async () => {
-  const root = await mkdtemp(join(tmpdir(), "ai0-process-tree-"));
+  const root = await mkdtemp(join(tmpdir(), "kernelbrand-process-tree-"));
   const path = join(root, "heartbeat");
   const heartbeat = `
     const fs = require("node:fs");

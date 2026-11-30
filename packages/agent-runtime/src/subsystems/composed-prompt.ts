@@ -5,9 +5,9 @@ import {
   type DynamicBlackboardSlotInput,
   type ReadOnlyCognitiveSnapshot,
   type SessionGraphEngine
-} from "@ai0/cognition-core";
-import { sortFacetsByPriority, type ExtensionHostView } from "@ai0/extension-core";
-import type { AgentPromptInput, AudienceScope, CognitionMemoryQuery, CognitionMemoryRecord } from "@ai0/protocol";
+} from "@kernelbrand/cognition-core";
+import { sortFacetsByPriority, type ExtensionHostView } from "@kernelbrand/extension-core";
+import type { AgentPromptInput, AudienceScope, CognitionMemoryQuery, CognitionMemoryRecord } from "@kernelbrand/protocol";
 import type { AdmittedAgentObservation } from "./composed-agent.js";
 import { DEFAULT_SESSION_ID } from "./composed-turn.js";
 import type { AgentActivePlan } from "./intrinsic-tools.js";

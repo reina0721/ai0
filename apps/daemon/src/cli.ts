@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { loadProductConfig } from "../../../scripts/product-config.mjs";
 import { GOLDEN_REGRESSION_SCENARIO_V1, runScenarioPlaybook } from "./scenario-runner.js";
 import { createDefaultDaemonRuntime } from "./index.js";
 import { createUnifiedDaemonHttpServer } from "./daemon-http.js";
@@ -30,28 +31,24 @@ async function runCli(): Promise<void> {
     return;
   }
 
-  const host = process.env.AI0_HOST ?? "127.0.0.1";
-  const port = parsePortArg(rawArgs) ?? Number(process.env.AI0_PORT ?? 4173);
-  const instanceDir = process.env.AI0_INSTANCE_DIR?.trim() || undefined;
-  const instancesRoot = process.env.AI0_AGENTS_ROOT?.trim() || "agents";
-  const allowDeterministicSandbox = process.env.AI0_TEST_DETERMINISTIC_MODEL === "1";
-  const ownerMasterToken = process.env.AI0_OWNER_TOKEN ?? "ai0-local-owner-dev-token";
-  const llmApiKey = process.env.AI0_LLM_API_KEY?.trim() || undefined;
+  const host = process.env.KERNELBRAND_HOST ?? "127.0.0.1";
+  const port = parsePortArg(rawArgs) ?? Number(process.env.KERNELBRAND_PORT ?? 4173);
+  const allowDeterministicSandbox = process.env.KERNELBRAND_TEST_DETERMINISTIC_MODEL === "1";
+  const ownerMasterToken = process.env.KERNELBRAND_OWNER_TOKEN?.trim() || undefined;
+  const llmApiKey = process.env.KERNELBRAND_LLM_API_KEY?.trim() || undefined;
   const runtime = createDefaultDaemonRuntime({
-    capturePromptBodies: process.env.AI0_CAPTURE_PROMPT_BODIES === "1",
-    dialogueModelPackageId: process.env.AI0_DIALOGUE_MODEL_PACKAGE || undefined,
-    ...(instanceDir ? { instanceDir } : {}),
-    instancesRoot,
+    capturePromptBodies: process.env.KERNELBRAND_CAPTURE_PROMPT_BODIES === "1",
+    dialogueModelPackageId: process.env.KERNELBRAND_DIALOGUE_MODEL_PACKAGE || undefined,
     ownerMasterToken,
     allowDeterministicSandbox,
     llmConfig: llmApiKey
       ? {
           provider:
-            (process.env.AI0_LLM_PROVIDER as "openai-compatible" | "anthropic" | "ollama") ??
+            (process.env.KERNELBRAND_LLM_PROVIDER as "openai-compatible" | "anthropic" | "ollama") ??
             "openai-compatible",
-          baseUrl: process.env.AI0_LLM_BASE_URL,
+          baseUrl: process.env.KERNELBRAND_LLM_BASE_URL,
           apiKey: llmApiKey,
-          model: process.env.AI0_LLM_MODEL
+          model: process.env.KERNELBRAND_LLM_MODEL
         }
       : undefined
   });
@@ -61,7 +58,7 @@ async function runCli(): Promise<void> {
     console.log(
       [
         "============================================================",
-        " ai0 — Universal Agent Microkernel Daemon (Hono + WS PeerBus)",
+        ` ${loadProductConfig().name} — Universal Agent Microkernel Daemon (Hono + WS PeerBus)`,
         ` API & Dual-Plane Gateway:     http://${host}:${port}`,
         ` Active Agent Instance:        ${runtime.hasActiveInstance ? runtime.instanceDir : "uninstantiated"}`,
         ` Channel A Protocol Bridge:    POST /protocol/v0/channel/* & WS /protocol/v0/ws`,

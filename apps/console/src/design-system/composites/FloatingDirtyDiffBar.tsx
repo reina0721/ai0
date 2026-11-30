@@ -15,9 +15,9 @@ export interface FloatingDirtyDiffBarProps {
 export function FloatingDirtyDiffBar(props: FloatingDirtyDiffBarProps): ReactElement | null {
   if (props.diffCount < 1) return null;
   const noun = props.diffCount === 1 ? "change" : "changes";
-  return <section aria-label="Unsaved changes" className={`ai0-floating-dirty-diff-bar${props.className ? ` ${props.className}` : ""}`}
+  return <section aria-label="Unsaved changes" className={`kernelbrand-floating-dirty-diff-bar${props.className ? ` ${props.className}` : ""}`}
     style={{ minHeight: "40px", display: "flex", alignItems: "center", gap: "8px", padding: "4px 8px",
-      background: "color-mix(in oklch, var(--ai0-surface-container-high), var(--ai0-accent-tint) 14%)" }}>
+      background: "color-mix(in oklch, var(--kernelbrand-surface-container-high), var(--kernelbrand-accent-tint) 14%)" }}>
     <StatusBadge tone="warning">{props.diffCount} unsaved {noun}</StatusBadge>
     <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
       {props.summary ?? "Review the pending configuration diff before applying it."}

@@ -1,4 +1,4 @@
-import type { AudienceScope, BodyAnchorDescriptor, HandshakeManifest } from "@ai0/protocol";
+import type { AudienceScope, BodyAnchorDescriptor, HandshakeManifest } from "@kernelbrand/protocol";
 
 export class EmbodimentAffordanceRegistry {
   private readonly channels = new Map<string, { manifest: HandshakeManifest; anchors: BodyAnchorDescriptor[] }>();

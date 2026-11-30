@@ -1,8 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentToolProviderFacet } from "@ai0/agent-core";
-import { defineExtensionPackage } from "@ai0/sdk";
+import { agentToolProviderFacet } from "@kernelbrand/agent-core";
+import { defineExtensionPackage } from "@kernelbrand/sdk";
 import { expect, it } from "vitest";
 import { createDefaultDaemonRuntime, createUnifiedDaemonHttpApp } from "./index.js";
 
@@ -10,7 +10,7 @@ const token = "settlement-fixture";
 const owner = {sessionId:"test-session",principalId:"owner:local",principalTrust:"owner_verified",audience:"only_owner"} as const;
 
 it("persists bounded job tails, observer offsets, and interrupted status across a fresh daemon", async () => {
-  const dir = mkdtempSync(join(tmpdir(),"ai0-job-restart-"));
+  const dir = mkdtempSync(join(tmpdir(),"kernelbrand-job-restart-"));
   const create = () => createDefaultDaemonRuntime({instanceDir:join(dir,"owner.agent"),ownerMasterToken:token});
   let runtime = create();
   try {
@@ -40,7 +40,7 @@ it("persists bounded job tails, observer offsets, and interrupted status across 
     }});
     await new Promise(done=>setImmediate(done));
     const app = createUnifiedDaemonHttpApp(runtime);
-    const closeSession = (sessionId: string) => app.request("/api/admin/v1/runtime/sessions/"+sessionId+"/close",{method:"POST",headers:{"x-ai0-owner-token":token}});
+    const closeSession = (sessionId: string) => app.request("/api/admin/v1/runtime/sessions/"+sessionId+"/close",{method:"POST",headers:{"x-kernelbrand-owner-token":token}});
     expect((await closeSession("other")).status).toBe(200);
     expect(restored.readAt(scope,active.jobId,0).status).toBe("running");
     expect((await closeSession(scope.sessionId)).status).toBe(200);
@@ -50,7 +50,7 @@ it("persists bounded job tails, observer offsets, and interrupted status across 
 });
 
 it("requires Owner confirmation and compensates settled bindings in reverse order once", async () => {
-  const dir = mkdtempSync(join(tmpdir(),"ai0-compensation-"));
+  const dir = mkdtempSync(join(tmpdir(),"kernelbrand-compensation-"));
   const runtime = createDefaultDaemonRuntime({instanceDir:join(dir,"owner.agent"),ownerMasterToken:token});
   const effects: string[] = [];
   try {
@@ -75,7 +75,7 @@ it("requires Owner confirmation and compensates settled bindings in reverse orde
       projected_round_json:"{}",manifest_json:JSON.stringify({tools:[{name:"fixture.edit",packageId:entry.packageId,generation:entry.generation}]}),created_virtual_ts:1});
     const app=createUnifiedDaemonHttpApp(runtime);
     const submit = (confirm:boolean,sessionId:string) => app.request("/api/admin/v1/runtime/compensations/cp",{
-      method:"POST",headers:{"x-ai0-owner-token":token,"content-type":"application/json"},body:JSON.stringify({confirm,sessionId})});
+      method:"POST",headers:{"x-kernelbrand-owner-token":token,"content-type":"application/json"},body:JSON.stringify({confirm,sessionId})});
     expect((await submit(false,owner.sessionId)).status).toBe(400);
     expect((await submit(true,"other")).status).toBe(404);
     for (let i=0;i<2;i++) expect(await (await submit(true,owner.sessionId)).json()).toMatchObject({

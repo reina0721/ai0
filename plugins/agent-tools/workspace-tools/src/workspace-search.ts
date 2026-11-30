@@ -54,7 +54,7 @@ function createIgnoreRules(root: string, signal: AbortSignal) {
     const stack: Array<{ depth: number; rules: Ignore }> = [];
     for (let index = 0; index < segments.length; index++) {
       const part = segments[index]!;
-      if (IGNORED_SEARCH_DIRS.has(part) || isSensitiveWorkspacePath(segments.slice(0, index + 1).join("/"))) return true;
+      if (IGNORED_SEARCH_DIRS.has(part) || isSensitiveWorkspacePath(segments.slice(0, index + 1).join("/"), root)) return true;
       const rules = await inDirectory(segments.slice(0, index).join("/"));
       if (rules) stack.push({ depth: index, rules });
       const suffix = index < segments.length - 1 || directory ? "/" : "";

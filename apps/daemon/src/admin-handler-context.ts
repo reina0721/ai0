@@ -1,9 +1,9 @@
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import type { StandardComputeRegion } from "@ai0/cognition-core";
-import type { AdminOperation, AdminRouteContext, AdminRouteHandler, AdminTelemetryFrame } from "@ai0/gateway";
-import type { CoordinatorStorageMutator, InstanceArchiveManager } from "@ai0/storage";
-import type { Ai0DaemonRuntime } from "./daemon-runtime.js";
+import type { StandardComputeRegion } from "@kernelbrand/cognition-core";
+import type { AdminOperation, AdminRouteContext, AdminRouteHandler, AdminTelemetryFrame } from "@kernelbrand/gateway";
+import type { CoordinatorStorageMutator, InstanceArchiveManager } from "@kernelbrand/storage";
+import type { KernelBrandDaemonRuntime } from "./daemon-runtime.js";
 
 export type Json = Record<string, unknown>;
 
@@ -23,7 +23,7 @@ export interface DaemonMutableState {
 }
 
 export type DaemonAdminHandler = (
-  runtime: Ai0DaemonRuntime,
+  runtime: KernelBrandDaemonRuntime,
   ...args: Parameters<AdminRouteHandler>
 ) => ReturnType<AdminRouteHandler>;
 
@@ -57,11 +57,11 @@ export function targetMode(target: AdminTarget): "live" | "sandbox" {
   return target === "live" ? "live" : "sandbox";
 }
 
-export function selected(runtime: Ai0DaemonRuntime, target: AdminTarget) {
+export function selected(runtime: KernelBrandDaemonRuntime, target: AdminTarget) {
   return runtime.selectTarget(targetMode(target));
 }
 
-export function selectKnowledgeTarget(runtime: Ai0DaemonRuntime, target: AdminTarget) {
+export function selectKnowledgeTarget(runtime: KernelBrandDaemonRuntime, target: AdminTarget) {
   const backend = selected(runtime, target);
   const storage = target === "live" || target === "sandbox:console"
     ? backend.storage

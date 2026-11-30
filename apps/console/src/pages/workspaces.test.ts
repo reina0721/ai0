@@ -43,6 +43,7 @@ const workspaces = {
   "/system/sandbox": "沙盒实验与回归评测",
   "/system/simulator": "协议模拟器",
   "/system/settings": "灵魂实例与导出",
+  "/system/storage": "数据与存储",
   "/system/security": "安全认证与外观",
   "/system/compliance": "权限矩阵与合规护栏",
 

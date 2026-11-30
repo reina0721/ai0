@@ -1,7 +1,7 @@
 import {
   AgentScheduleInputSchema, AgentScheduleUpdateSchema, type AgentScheduleOrigin,
   type AgentToolDefinition, type AgentToolExecutionContext
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import type { HostScheduler } from "./host-scheduler.js";
 
 const rule = { oneOf: [

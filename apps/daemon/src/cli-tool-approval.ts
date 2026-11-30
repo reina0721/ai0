@@ -1,6 +1,6 @@
-import type { ComposedAgentRuntime } from "@ai0/agent-runtime";
-import { agentUserQuestionOptionId, validateAgentUserQuestionAnswers, type AgentUserQuestionItem, type ApprovalResumeDecision } from "@ai0/protocol";
-import type { ExtensionCoreHost } from "@ai0/sdk";
+import type { ComposedAgentRuntime } from "@kernelbrand/agent-runtime";
+import { agentUserQuestionOptionId, validateAgentUserQuestionAnswers, type AgentUserQuestionItem, type ApprovalResumeDecision } from "@kernelbrand/protocol";
+import type { ExtensionCoreHost } from "@kernelbrand/sdk";
 import { z } from "zod";
 import { invokeWorkspaceTool } from "./workspace-tool-dispatch.js";
 

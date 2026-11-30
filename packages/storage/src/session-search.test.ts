@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import { applyStorageSchema } from "./kernel/sqlite/schema-ddl.js";
 import { searchSessionDialogue, readSessionDialogue } from "./kernel/sqlite/session-search.js";
-import type { AgentToolScope } from "@ai0/protocol";
+import type { AgentToolScope } from "@kernelbrand/protocol";
 
 describe("authorized session search", () => {
   it("filters source scope, delivered prefix, branch heads and revoked sources on both access paths", () => {

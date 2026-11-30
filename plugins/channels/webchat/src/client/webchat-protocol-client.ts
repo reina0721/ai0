@@ -12,7 +12,7 @@ import {
   type PerceptionEnvelope,
   type PrincipalTrust,
   type SensorModality
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 export type WebChatInterruptionReceipt = DeliveryReceipt & {
   actual_played_audio_ms: number;
 };
@@ -21,10 +21,10 @@ export type WebChatBargeInSignal = Omit<ControlSignal, "signal_type" | "payload"
   payload: Record<string, unknown>;
 };
 export type WebChatOutboundFrame =
-  | { jsonrpc: "2.0"; id: string; method: "ai0.handshake"; params: HandshakeManifest }
-  | { jsonrpc: "2.0"; method: "ai0.perception.commit"; params: PerceptionEnvelope }
-  | { jsonrpc: "2.0"; method: "ai0.receipt"; params: WebChatInterruptionReceipt }
-  | { jsonrpc: "2.0"; method: "ai0.control"; params: WebChatBargeInSignal };
+  | { jsonrpc: "2.0"; id: string; method: "kernelbrand.handshake"; params: HandshakeManifest }
+  | { jsonrpc: "2.0"; method: "kernelbrand.perception.commit"; params: PerceptionEnvelope }
+  | { jsonrpc: "2.0"; method: "kernelbrand.receipt"; params: WebChatInterruptionReceipt }
+  | { jsonrpc: "2.0"; method: "kernelbrand.control"; params: WebChatBargeInSignal };
 
 export interface WebChatProtocolTransport {
   send(frame: WebChatOutboundFrame): void | Promise<void>;
@@ -87,7 +87,7 @@ export class WebChatProtocolClient {
   async sendHandshake(authToken?: string): Promise<HandshakeManifest> {
     const manifest = this.buildHandshakeManifest(authToken);
     await this.transport.send({ jsonrpc: "2.0", id: `handshake-${++this.sequence}`,
-      method: "ai0.handshake", params: manifest });
+      method: "kernelbrand.handshake", params: manifest });
     return manifest;
   }
 
@@ -110,7 +110,7 @@ export class WebChatProtocolClient {
       ...(input.sustained_ms === undefined ? {} : { sustained_ms: input.sustained_ms }),
       persistence_hint: input.persistence_hint ?? "permanent", extensions
     });
-    await this.transport.send({ jsonrpc: "2.0", method: "ai0.perception.commit", params: envelope });
+    await this.transport.send({ jsonrpc: "2.0", method: "kernelbrand.perception.commit", params: envelope });
     return envelope;
   }
 
@@ -160,8 +160,8 @@ export class WebChatProtocolClient {
     const control: WebChatBargeInSignal = { signal_type: "barge_in_interrupt",
       target_intent_id: intentId, payload: { protocol_signal_type: "barge_in_cancel",
         spoken_char_offset: offset, unsaid_remainder: unsaid } };
-    await this.transport.send({ jsonrpc: "2.0", method: "ai0.receipt", params: receipt });
-    await this.transport.send({ jsonrpc: "2.0", method: "ai0.control", params: control });
+    await this.transport.send({ jsonrpc: "2.0", method: "kernelbrand.receipt", params: receipt });
+    await this.transport.send({ jsonrpc: "2.0", method: "kernelbrand.control", params: control });
     this.activeIntentId = undefined;
     return { receipt, control, unsaid_remainder: unsaid };
   }

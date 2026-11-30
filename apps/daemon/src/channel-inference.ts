@@ -1,13 +1,13 @@
-import type { AgentBindings, AgentCore } from "@ai0/agent-core";
+import type { AgentBindings, AgentCore } from "@kernelbrand/agent-core";
 import {
   planContextWindow,
   ProviderNotConfiguredError,
   requestFingerprint,
   UpstreamModelClient,
   type LlmProviderConfig
-} from "@ai0/model-providers";
-import { createUniversalAgent, type ComposedAgentRuntime } from "@ai0/agent-runtime";
-import { CapabilityPolicyGate, ProfiledInferenceClient, type StructuredInferenceProfile } from "@ai0/cognition-core";
+} from "@kernelbrand/model-providers";
+import { createUniversalAgent, type ComposedAgentRuntime } from "@kernelbrand/agent-runtime";
+import { CapabilityPolicyGate, ProfiledInferenceClient, type StructuredInferenceProfile } from "@kernelbrand/cognition-core";
 import type {
   AgentModelAdapter,
   AgentReplayTurn,
@@ -18,10 +18,10 @@ import type {
   ChannelTokenUsage,
   CognitionResponseContract,
   VenueType
-} from "@ai0/protocol";
-import { cognitionResponseContractFacet, type ExtensionCoreHost } from "@ai0/sdk";
-import type { InstanceConsoleStudioConfig } from "@ai0/storage";
-import { upstreamTokenUsage } from "@ai0/protocol";
+} from "@kernelbrand/protocol";
+import { cognitionResponseContractFacet, type ExtensionCoreHost } from "@kernelbrand/sdk";
+import type { InstanceConsoleStudioConfig } from "@kernelbrand/storage";
+import { upstreamTokenUsage } from "@kernelbrand/protocol";
 import { createUpstreamAgentAdapter, structuredTextMessages, recordPreparedModelStep, tracePreparedRequest, type AgentModelTraceLease } from "./upstream-agent-adapter.js";
 import { ChannelTurnSuspended, type ChannelTurnExecutionOptions } from "./channel-turn-contracts.js";
 
@@ -59,7 +59,7 @@ export interface DialogueSynthesisInput {
   readonly history?: readonly AgentReplayTurn[];
   readonly historyCanSend?: () => boolean;
   readonly characterInputs?: readonly AgentPromptInput[];
-  readonly recordMatches?: (steps: readonly import("@ai0/protocol").AgentStepManifest[]) => void;
+  readonly recordMatches?: (steps: readonly import("@kernelbrand/protocol").AgentStepManifest[]) => void;
   readonly compiledBlackboardText: string;
   readonly personaName: string;
   readonly coreSystemPrompt?: string;
@@ -84,10 +84,10 @@ export interface DialogueSynthesisOutput extends CognitionResponseOutput {
   readonly provider_used: string;
   readonly model_used: string;
   readonly usage?: ChannelTokenUsage;
-  readonly turnUsage?: import("@ai0/protocol").AgentTokenUsage;
+  readonly turnUsage?: import("@kernelbrand/protocol").AgentTokenUsage;
   readonly budgetExceeded?: boolean;
-  readonly usageCoverage?: import("@ai0/protocol").AgentTurnReport["usageCoverage"];
-  readonly deliverables?: import("@ai0/protocol").TurnDeliverablesSummary;
+  readonly usageCoverage?: import("@kernelbrand/protocol").AgentTurnReport["usageCoverage"];
+  readonly deliverables?: import("@kernelbrand/protocol").TurnDeliverablesSummary;
   readonly projectStateImpulses?: (registered: Readonly<Record<string, number>>) => Record<string, number>;
 }
 
@@ -263,7 +263,7 @@ export function channelInference(options: {
   channelId?: string;
   sessionId?: string;
   principalId?: string;
-  principalTrust?: import("@ai0/protocol").PrincipalTrust;
+  principalTrust?: import("@kernelbrand/protocol").PrincipalTrust;
   enableUserQuestions?: boolean;
   enableOwnerWorkspaceTools?: boolean;
   scheduledOrigin?: ChannelTurnExecutionOptions["scheduledOrigin"];

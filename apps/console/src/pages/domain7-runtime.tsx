@@ -111,8 +111,8 @@ export function Domain7RuntimePage(props: Domain7RuntimePageProps): ReactElement
               <h2>派发后台异步任务</h2>
               <WorkspaceStatus data-tone="good">正式实例任务</WorkspaceStatus>
             </WorkspaceRow>
-            <div className="ai0-workspace-actions">
-              <div className="ai0-workspace-flex-field">
+            <div className="kernelbrand-workspace-actions">
+              <div className="kernelbrand-workspace-flex-field">
                 <CompactInput
                   id="agency-new-task-title"
                   type="text"
@@ -146,7 +146,7 @@ export function Domain7RuntimePage(props: Domain7RuntimePageProps): ReactElement
                 <span>派发任务</span>
               </RippleButton>
             </div>
-            <div className="ai0-workspace-stack">
+            <div className="kernelbrand-workspace-stack">
               {!agency?.activeTasks.length ? <small>暂无已登记任务。</small> : null}
               {(agency?.activeTasks ?? []).map((task) => {
                 const agent = agency?.subAgents.find(agent => agent.id === task.subAgentId && agent.enabled);
@@ -171,7 +171,7 @@ export function Domain7RuntimePage(props: Domain7RuntimePageProps): ReactElement
                         onChange={(value) => { if (value) setLegacySelections((prev) => ({ ...prev, [task.id]: value })); }}
                       />}
                     </div>
-                    <div className="ai0-workspace-actions">
+                    <div className="kernelbrand-workspace-actions">
                       <WorkspaceStatus data-tone={task.status === "completed" ? "good" : task.status === "waiting_approval" ? "warn" : "info"}>
                         {task.status === "completed" ? "已完成并归档" : task.status === "waiting_approval" ? "待审批" : task.status === "queued" ? "待执行" : task.status === "paused" ? "已暂停" : `执行中 ${task.currentStep}/${task.totalSteps}`}
                       </WorkspaceStatus>
@@ -190,7 +190,7 @@ export function Domain7RuntimePage(props: Domain7RuntimePageProps): ReactElement
                       ) : null}
                     </div>
                   </WorkspaceRow>
-                  <LinearProgress className="ai0-workspace-meter ai0-workspace-task-meter" variant="determinate"
+                  <LinearProgress className="kernelbrand-workspace-meter kernelbrand-workspace-task-meter" variant="determinate"
                     value={Math.max(0, Math.min(100, (task.currentStep / Math.max(1, task.totalSteps)) * 100))}
                     aria-label={`${task.title} 进度`} />
                   {task.outputSummary ? <small>产出摘要：{task.outputSummary}</small> : null}
@@ -215,7 +215,7 @@ export function Domain7RuntimePage(props: Domain7RuntimePageProps): ReactElement
                     <WorkspaceStatus data-tone="info">{sa.modelInstanceId || "继承当前模型"} · ≤ {sa.maxSteps} 步</WorkspaceStatus>
                   </WorkspaceRow>
                   <small>{sa.specialty}</small>
-                  <div className="ai0-workspace-actions">
+                  <div className="kernelbrand-workspace-actions">
                     {sa.allowedTools.map((t) => <WorkspaceTag key={t}>{t}</WorkspaceTag>)}
                   </div>
                 </WorkspaceItem>

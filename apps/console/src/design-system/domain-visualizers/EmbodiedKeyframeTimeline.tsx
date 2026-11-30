@@ -3,7 +3,7 @@ import {
   computeSpokenCharOffsetFromAudioMs,
   type EmbodiedKeyframe,
   type ExtMediaSidebandV1
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
 import { StatusBadge } from "../primitives/StatusBadge.js";
 import { TonalSlider } from "../primitives/TonalSlider.js";

@@ -1,4 +1,4 @@
-import type { WorkspaceLanguageResult as LanguageResult, WorkspaceSourcePosition as SourcePosition } from "@ai0/protocol";
+import type { WorkspaceLanguageResult as LanguageResult, WorkspaceSourcePosition as SourcePosition } from "@kernelbrand/protocol";
 import { useState } from "react";
 import { CompactInput, RippleButton } from "../design-system/primitives/index.js";
 import { WorkspaceSection, WorkspaceRow } from "./workspace-layout.js";

@@ -1,7 +1,7 @@
-import { cognitionMemoryProviderFacet, type ExtensionCoreHost } from "@ai0/sdk";
-import { type HybridMemoryRetriever } from "@ai0/storage";
-import type { VirtualClock } from "@ai0/cognition-core";
-import { type CognitionMemoryTier } from "@ai0/protocol";
+import { cognitionMemoryProviderFacet, type ExtensionCoreHost } from "@kernelbrand/sdk";
+import { type HybridMemoryRetriever } from "@kernelbrand/storage";
+import type { VirtualClock } from "@kernelbrand/cognition-core";
+import { type CognitionMemoryTier } from "@kernelbrand/protocol";
 
 function normalizeMemoryTier(tier: string): CognitionMemoryTier {
   if (
@@ -26,7 +26,7 @@ export function mountInstanceMemoryProvider(
       extension_id: "host.instance-memory",
       display_name: "实例混合记忆检索提供方",
       version: "1.0.0",
-      author: "ai0",
+      author: "kernelbrand",
       manifest_version: "2.0.0",
       carrier_kind: "native_code_plugin",
       facets: ["cognition.memory_provider"],

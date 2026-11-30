@@ -2,12 +2,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentToolScope } from "@ai0/protocol";
+import type { AgentToolScope } from "@kernelbrand/protocol";
 import { expect, it } from "vitest";
 import { createDefaultDaemonRuntime } from "./index.js";
 
 it("reopens a Daemon with scoped job tail offsets and a once-consumable outcome", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-background-job-archive-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-background-job-archive-"));
   const open = () => createDefaultDaemonRuntime({ instanceDir: join(root, "jobs.agent"), ownerMasterToken: "job-archive-fixture" });
   let runtime = open();
   const owner = {

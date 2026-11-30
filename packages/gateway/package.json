@@ -1,5 +1,5 @@
 {
-  "name": "@ai0/gateway",
+  "name": "@kernelbrand/gateway",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -26,11 +26,11 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@ai0/perception-core": "workspace:*",
-    "@ai0/cognition-core": "workspace:*",
-    "@ai0/expression-core": "workspace:*",
-    "@ai0/protocol": "workspace:*",
-    "@ai0/extension-core": "workspace:*",
-    "@ai0/storage": "workspace:*"
+    "@kernelbrand/perception-core": "workspace:*",
+    "@kernelbrand/cognition-core": "workspace:*",
+    "@kernelbrand/expression-core": "workspace:*",
+    "@kernelbrand/protocol": "workspace:*",
+    "@kernelbrand/extension-core": "workspace:*",
+    "@kernelbrand/storage": "workspace:*"
   }
 }

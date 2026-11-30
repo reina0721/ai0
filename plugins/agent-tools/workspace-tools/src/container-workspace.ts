@@ -24,7 +24,7 @@ function collectFiles(source: string, destination?: string): Map<string, Snapsho
       entries += 1;
       if (entries > MAX_COPY_ENTRIES) throw new Error("Isolated workspace has too many files");
       const path = directory ? directory + "/" + entry : entry;
-      if (IGNORED_SEARCH_DIRS.has(entry) || isSensitiveWorkspacePath(path)) continue;
+      if (IGNORED_SEARCH_DIRS.has(entry) || isSensitiveWorkspacePath(path, source)) continue;
       const rawPath = join(source, path);
       const stats = tryLstat(rawPath);
       if (!stats || stats.isSymbolicLink() || stats.nlink > 1 && !stats.isDirectory()) {
@@ -57,7 +57,7 @@ function collectFiles(source: string, destination?: string): Map<string, Snapsho
 
 export class IsolatedWorkspaceCopy {
   private readonly temporaryRoot = realpathSync(tmpdir());
-  readonly directory = mkdtempSync(join(this.temporaryRoot, "ai0-container-copy-"));
+  readonly directory = mkdtempSync(join(this.temporaryRoot, "kernelbrand-container-copy-"));
   readonly seed = join(this.directory, "seed");
   readonly output = join(this.directory, "output");
   private readonly original: Map<string, SnapshotEntry>;
@@ -106,7 +106,7 @@ export class IsolatedWorkspaceCopy {
 
   dispose(): void {
     const target = resolve(this.directory);
-    if (dirname(target) !== this.temporaryRoot || !basename(target).startsWith("ai0-container-copy-")) {
+    if (dirname(target) !== this.temporaryRoot || !basename(target).startsWith("kernelbrand-container-copy-")) {
       throw new Error("Invalid isolated workspace cleanup path");
     }
     rmSync(target, { recursive: true, force: true, maxRetries: 4 });

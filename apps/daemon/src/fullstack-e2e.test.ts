@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { installStudioTestProfile } from "./test-support/studio-profile.js";
 import { createDefaultDaemonRuntime, createUnifiedDaemonHttpServer } from "./index.js";
-import { readHostInfrastructureConfig, writeHostInfrastructureConfig } from "@ai0/storage";
+import { readHostInfrastructureConfig, writeHostInfrastructureConfig } from "@kernelbrand/storage";
 
 describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kernel + SQLite + Console WebUI", () => {
   const cleanups: Array<() => Promise<void> | void> = [];
@@ -18,7 +18,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
   });
 
   it("wires Console WebUI, Channel A Protocol v0, 18 Admin APIs, SQLite Hard Forget, and 5-Step Golden Replay end-to-end over real HTTP", async () => {
-    const tempRoot = mkdtempSync(join(tmpdir(), "ai0-e2e-"));
+    const tempRoot = mkdtempSync(join(tmpdir(), "kernelbrand-e2e-"));
     const instanceDir = join(tempRoot, "e2e.agent");
     const ownerToken = "e2e-owner-secret-token";
     const runtime = createDefaultDaemonRuntime({
@@ -83,7 +83,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
 
     runtime.instanceArchiveManager.createSnapshot("e2e-snapshot");
     const rollbackPath = `${baseUrl}/api/admin/v1/system/snapshots/rollback`;
-    const adminHeaders = { "content-type": "application/json", "x-ai0-owner-token": ownerToken };
+    const adminHeaders = { "content-type": "application/json", "x-kernelbrand-owner-token": ownerToken };
     const snapshots = await fetch(rollbackPath, { headers: adminHeaders });
     expect(snapshots.status).toBe(200);
     expect(await snapshots.json()).toEqual({ snapshot_ids: ["e2e-snapshot"] });
@@ -131,14 +131,14 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
     // 4. Channel B Live Sovereignty 403 Fence vs Sandbox +38h VirtualClock Advance
     const liveClockRes = await fetch(`${baseUrl}/api/admin/v1/clock/advance`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-ai0-owner-token": ownerToken },
+      headers: { "content-type": "application/json", "x-kernelbrand-owner-token": ownerToken },
       body: JSON.stringify({ target_instance: "live", hours: 38 })
     });
     expect(liveClockRes.status).toBe(403);
 
     const sandboxClockRes = await fetch(`${baseUrl}/api/admin/v1/clock/advance`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-ai0-owner-token": ownerToken },
+      headers: { "content-type": "application/json", "x-kernelbrand-owner-token": ownerToken },
       body: JSON.stringify({ target_instance: "sandbox:console", hours: 38, mode: "hibernation" })
     });
     expect(sandboxClockRes.status).toBe(200);
@@ -150,7 +150,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
     expect(forgetTarget).toBe("mem_test_03_private_wrist");
     const forgetRes = await fetch(`${baseUrl}/api/admin/v1/memory/hard-forget`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-ai0-owner-token": ownerToken },
+      headers: { "content-type": "application/json", "x-kernelbrand-owner-token": ownerToken },
       body: JSON.stringify({ target_instance: "live", target_memory_ids: [forgetTarget] })
     });
     expect(forgetRes.status).toBe(200);
@@ -164,7 +164,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
     // 6. Real 5-Step Golden Regression Scenario over HTTP
     const scenarioRes = await fetch(`${baseUrl}/api/admin/v1/sandbox/scenarios/run`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-ai0-owner-token": ownerToken },
+      headers: { "content-type": "application/json", "x-kernelbrand-owner-token": ownerToken },
       body: JSON.stringify({ target_instance: "sandbox:console" })
     });
     expect(scenarioRes.status).toBe(200);
@@ -181,7 +181,8 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
       snapshot: { instanceId: string; eventsCount: number };
     };
     expect(bootstrap.ok).toBe(true);
-    expect(bootstrap.ownerToken).toBe(ownerToken);
+    expect(bootstrap.ownerToken).toBe(runtime.consoleSessionToken);
+    expect(JSON.stringify(bootstrap)).not.toContain(ownerToken);
     expect(bootstrap.snapshot.eventsCount).toBeGreaterThanOrEqual(5);
 
     const htmlRes = await fetch(`${baseUrl}/channels/stage/builtin.webchat?theme=astral-blue&inspector=trace`);
@@ -236,7 +237,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
       body: JSON.stringify({
         collectionId: "kb_e2e_guide",
         title: "onboarding.md",
-        content: "ai0 uses a five-brain heterogeneous routing architecture with 70% public social mask damping."
+        content: "kernelbrand uses a five-brain heterogeneous routing architecture with 70% public social mask damping."
       })
     });
     expect(ingestRes.status).toBe(200);
@@ -253,7 +254,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
     const publishRes = await fetch(`${baseUrl}/api/studio/publish-pack`, {
       method: "POST",
       headers: adminHeaders,
-      body: JSON.stringify({ packageType: "ai0pack" })
+      body: JSON.stringify({ packageType: "kernelbrandpack" })
     });
     expect(publishRes.status).toBe(200);
     const publishData = (await publishRes.json()) as {
@@ -262,7 +263,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
       excluded_keys: string[];
       scrubbed_payload: Record<string, unknown>;
     };
-    expect(publishData.filename).toMatch(/\.ai0pack\.json$/);
+    expect(publishData.filename).toMatch(/\.kernelbrandpack\.json$/);
     expect(publishData.sha256.length).toBe(64);
     expect(publishData.excluded_keys).toContain("api_key");
     expect(publishData.excluded_keys).toContain("event_log");
@@ -331,7 +332,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
   }, 15_000);
 
   it("enforces orthogonal Provider Pool -> Platform Pool -> Profile Binding -> UMO Routing end-to-end", async () => {
-    const tempRoot = mkdtempSync(join(tmpdir(), "ai0-ortho-e2e-"));
+    const tempRoot = mkdtempSync(join(tmpdir(), "kernelbrand-ortho-e2e-"));
     const instanceDir = join(tempRoot, "ortho.agent");
     const ownerToken = "ortho-e2e-owner-token";
     const runtime = createDefaultDaemonRuntime({
@@ -343,7 +344,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
     await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
     const port = (server.address() as AddressInfo).port;
     const baseUrl = `http://127.0.0.1:${port}`;
-    const adminHeaders = { "content-type": "application/json", "x-ai0-owner-token": ownerToken };
+    const adminHeaders = { "content-type": "application/json", "x-kernelbrand-owner-token": ownerToken };
 
     cleanups.push(async () => {
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
@@ -520,7 +521,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
     try {
       const connected = new Promise<Record<string, unknown>>((resolve, reject) => {
         socket.addEventListener("open", () => socket.send(JSON.stringify({
-          jsonrpc: "2.0", id: 1, method: "ai0.handshake", params: { ...handshake, auth_token: token }
+          jsonrpc: "2.0", id: 1, method: "kernelbrand.handshake", params: { ...handshake, auth_token: token }
         })), { once: true });
         socket.addEventListener("message", event => resolve(JSON.parse(String(event.data))), { once: true });
         socket.addEventListener("error", () => reject(new Error("WebSocket could not connect")), { once: true });
@@ -607,7 +608,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
 
   it("executes AstrBot-grade two-tier Providers (fetch/test/multi-key), Extension Config/Market/Install/Uninstall, MCP Probe, and disk SKILL.md CRUD end-to-end", async () => {
     const { createServer } = await import("node:http");
-    const tempRoot = mkdtempSync(join(tmpdir(), "ai0-astrbot-e2e-"));
+    const tempRoot = mkdtempSync(join(tmpdir(), "kernelbrand-astrbot-e2e-"));
     const instanceDir = join(tempRoot, "astrbot.agent");
     const userPluginsDir = join(tempRoot, "user-plugins");
     const ownerToken = "astrbot-e2e-token";
@@ -651,7 +652,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
     await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
     const port = (server.address() as AddressInfo).port;
     const baseUrl = `http://127.0.0.1:${port}`;
-    const adminHeaders = { "content-type": "application/json", "x-ai0-owner-token": ownerToken };
+    const adminHeaders = { "content-type": "application/json", "x-kernelbrand-owner-token": ownerToken };
 
     cleanups.push(async () => {
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()));

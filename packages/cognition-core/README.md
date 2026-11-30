@@ -1,6 +1,6 @@
-# @ai0/cognition-core · 通用状态化认知（L0 Kernel + L1 Subsystems）
+# @kernelbrand/cognition-core · 通用状态化认知（L0 Kernel + L1 Subsystems）
 
-`@ai0/cognition-core` 采用双层微内核分层，不包含任何伴侣人设或特定产品预设：
+`@kernelbrand/cognition-core` 采用双层微内核分层，不包含任何伴侣人设或特定产品预设：
 - `./kernel`（L0 不可约认知原语）：`VirtualClock`、`StateDomainArbiter`（MVCC 乐观并发与权限裁决）、`ContinuousStateMetaEngine`（阿贝尔群交换律与解析半衰期衰减，默认 `descriptors = []`）、`BrainRegionRouter` 与 `ProfiledInferenceClient`。[L0 入口](src/kernel/index.ts)
 - `./subsystems`（L1 通用认知治理子核）：五域状态协调器（`AuthoritativeStateCoordinator`）、四级认识论记忆防火墙（`EpistemicMemoryFirewall`）与 `CommonGround`（`proposed_presented → mutually_grounded`）状态机、三维污点与受众门控（`CapabilityPolicyGate`）、受众隔离黑板编译器（`BlackboardCompiler`）、`ComputeQoSRouter`、会话有向无环图引擎（`SessionGraphEngine`）、UMO 会话路由器及异步任务/后台记忆固结循环（`AgencyTaskWorker`、`SleepConsolidationWorker`）。[L1 入口](src/subsystems/index.ts)
 

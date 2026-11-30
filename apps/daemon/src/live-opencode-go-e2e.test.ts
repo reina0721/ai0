@@ -1,13 +1,13 @@
 import { join } from "node:path";
-import { integratedProviderBaseUrl } from "@ai0/model-providers/metadata";
-import { VerifiableTurnTraceSchema, type ExpressionEnvelope, type ModelInstance, type VerifiableTurnTrace } from "@ai0/protocol";
-import { readInstanceArchiveConfig } from "@ai0/storage";
+import { integratedProviderBaseUrl } from "@kernelbrand/model-providers/metadata";
+import { VerifiableTurnTraceSchema, type ExpressionEnvelope, type ModelInstance, type VerifiableTurnTrace } from "@kernelbrand/protocol";
+import { readInstanceArchiveConfig } from "@kernelbrand/storage";
 import { expect, it } from "vitest";
 import { lifecycleFixture } from "./test-support/lifecycle.js";
 
 it("probes a configured OpenCode Go model and persists a real turn from a temporary host", async (ctx) => {
-  const keyVariable = "AI0_LIVE_OPENCODE_GO_API_KEY";
-  const modelVariable = "AI0_LIVE_OPENCODE_GO_MODEL";
+  const keyVariable = "KERNELBRAND_LIVE_OPENCODE_GO_API_KEY";
+  const modelVariable = "KERNELBRAND_LIVE_OPENCODE_GO_MODEL";
   const hasKey = Boolean(process.env[keyVariable]?.trim());
   const modelId = process.env[modelVariable]?.trim();
   if (!hasKey || !modelId) {
@@ -58,7 +58,7 @@ it("probes a configured OpenCode Go model and persists a real turn from a tempor
         data: {
           name: "Nagi",
           description: "你是 Nagi，一位安静的天文台管理员。",
-          extensions: { "ai0.blueprint.v1": { capability_slot_overrides: { reasoning: { mode: "Inherit" } } } }
+          extensions: { "kernelbrand.blueprint.v1": { capability_slot_overrides: { reasoning: { mode: "Inherit" } } } }
         }
       }
     },

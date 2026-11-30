@@ -10,11 +10,11 @@
 
 | 无头包 | 权威职责 |
 | --- | --- |
-| `@ai0/extension-core` | 管理扩展包与有类型的能力切面，执行启停、配置、授权和整包故障隔离。 |
-| `@ai0/agent-core` | 纯机械执行。按授权分栏投影输入，驱动模型流、工具回合、取消、重试和目标核验。角色、设备、记忆与情绪均由外部端口提供。 |
-| `@ai0/perception-core` | 观察语法、具身可供性、感官覆盖、话轮准入、本地反射和内生计时信号。 |
-| `@ai0/cognition-core` | 依据观察证据与状态提出和裁决行为、记忆、共同语境及表达意图。 |
-| `@ai0/expression-core` | 语义意图、通道表现词表协商、交付、动作回执与打断接地。见[下行表达](03-protocol-and-webui-console.md#一表达元语言与交付接地)。 |
+| `@kernelbrand/extension-core` | 管理扩展包与有类型的能力切面，执行启停、配置、授权和整包故障隔离。 |
+| `@kernelbrand/agent-core` | 纯机械执行。按授权分栏投影输入，驱动模型流、工具回合、取消、重试和目标核验。角色、设备、记忆与情绪均由外部端口提供。 |
+| `@kernelbrand/perception-core` | 观察语法、具身可供性、感官覆盖、话轮准入、本地反射和内生计时信号。 |
+| `@kernelbrand/cognition-core` | 依据观察证据与状态提出和裁决行为、记忆、共同语境及表达意图。 |
+| `@kernelbrand/expression-core` | 语义意图、通道表现词表协商、交付、动作回执与打断接地。见[下行表达](03-protocol-and-webui-console.md#一表达元语言与交付接地)。 |
 
 `ContinuousStateMetaEngine` 默认 `descriptors = []`，状态为 `{}` 且无状态唤醒期限。`PerceptionFilterPipeline` 无过滤切面时直通，撤稿只触发中性取消。Stage 6 在同一套五核实验机制上验证陪伴配置和 Task Agent 配置。CLI 话轮在输入的虚拟时间立即执行，策略等待为 0 ms，工具结果仍需证据核验。
 
@@ -42,7 +42,7 @@
 | `interpretation` | 观察载荷、线索、置信度与竞争解释。 |
 | `chronology` | 观察时刻、TTL、话轮与修订号。 |
 
-`@ai0/gateway` 校验令牌与来源，端到端保留六元组。模型端口可临时投影可读内容，权威观察、日志和回执使用结构化引用。
+`@kernelbrand/gateway` 校验令牌与来源，端到端保留六元组。模型端口可临时投影可读内容，权威观察、日志和回执使用结构化引用。
 
 ### 1.1 事件的四元组溯源信封与“指令-数据分离铁律”
 

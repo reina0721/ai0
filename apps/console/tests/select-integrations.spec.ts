@@ -18,8 +18,8 @@ async function expectListbox(root: Locator, trigger: Locator, page: Page) {
     const scope = element.closest("[data-console-root]")!;
     const probe = document.createElement("span");
     probe.hidden = true;
-    probe.style.color = "var(--ai0-on-surface)";
-    probe.style.backgroundColor = "var(--ai0-surface-main-card)";
+    probe.style.color = "var(--kernelbrand-on-surface)";
+    probe.style.backgroundColor = "var(--kernelbrand-surface-main-card)";
     scope.append(probe);
     const expected = getComputedStyle(probe);
     const actual = getComputedStyle(paper);
@@ -165,7 +165,7 @@ test("snapshot selection enables only the confirmation and browser downloads rem
 
   const received = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/studio/publish-pack");
   const downloaded = page.waitForEvent("download");
-  await root.locator('[data-export-pack="ai0pack"]').click();
+  await root.locator('[data-export-pack="kernelbrandpack"]').click();
   const [response, download] = await Promise.all([received, downloaded]);
   expect(response.ok()).toBe(true);
   const payload = await response.json() as { filename: string; scrubbed_payload: object };

@@ -16,7 +16,7 @@ import {
   type AudienceScope,
   type CapabilityRisk,
   type CarrierProjection
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
 export interface SkillsStateFile {
   schemaVersion: 1;

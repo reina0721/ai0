@@ -1,13 +1,13 @@
-# @ai0/model-providers · 模型接入
+# @kernelbrand/model-providers · 模型接入
 
 模型接入工作区包提供上游目录、连通性探测、供应商适配、推理和请求追踪。版本为 `0.1.0`，要求 Node.js 22 或更新版本。请求、响应和诊断类型由本包定义。
 
 | 入口 | 调用方与职责 |
 | --- | --- |
-| `@ai0/model-providers` | `fetchUpstreamProviderModels` 查询模型目录，`probeUpstreamModelInstance` 探测模型。使用 `UpstreamModelClient.stream` 或 `generateStructured` 推理。这个入口也提供 Embedding、Rerank、语音转写、语音合成和图像生成。 |
-| `@ai0/model-providers/metadata` | 浏览器和服务端可共用的厂商模板、目录解析、能力判定与推理强度规则。 |
+| `@kernelbrand/model-providers` | `fetchUpstreamProviderModels` 查询模型目录，`probeUpstreamModelInstance` 探测模型。使用 `UpstreamModelClient.stream` 或 `generateStructured` 推理。这个入口也提供 Embedding、Rerank、语音转写、语音合成和图像生成。 |
+| `@kernelbrand/model-providers/metadata` | 浏览器和服务端可共用的厂商模板、目录解析、能力判定与推理强度规则。 |
 
-调用方传入模型 ID、服务地址和凭据。Ollama 支持无密钥连接，目录发现可按来源类型注入适配器。ai0 的 daemon 负责模型实例绑定、Vault、持久化与权限，由它将话轮消息和工具回执转换为通用模型请求。
+调用方传入模型 ID、服务地址和凭据。Ollama 支持无密钥连接，目录发现可按来源类型注入适配器。本项目 的 daemon 负责模型实例绑定、Vault、持久化与权限，由它将话轮消息和工具回执转换为通用模型请求。
 
 ## 工作区用法
 
@@ -16,15 +16,15 @@
 ```json
 {
   "dependencies": {
-    "@ai0/model-providers": "workspace:*"
+    "@kernelbrand/model-providers": "workspace:*"
   }
 }
 ```
 
-在仓库根目录运行 `pnpm install`，然后按包名导入。服务端使用主入口，浏览器从 `@ai0/model-providers/metadata` 导入。调用方负责把自己的连接配置和请求数据适配为包的公共类型。下面的 ESM 示例通过环境变量连接可访问的 OpenAI 兼容服务。
+在仓库根目录运行 `pnpm install`，然后按包名导入。服务端使用主入口，浏览器从 `@kernelbrand/model-providers/metadata` 导入。调用方负责把自己的连接配置和请求数据适配为包的公共类型。下面的 ESM 示例通过环境变量连接可访问的 OpenAI 兼容服务。
 
 ```js
-import { UpstreamModelClient, fetchUpstreamProviderModels, probeUpstreamModelInstance } from "@ai0/model-providers";
+import { UpstreamModelClient, fetchUpstreamProviderModels, probeUpstreamModelInstance } from "@kernelbrand/model-providers";
 
 const model = process.env.MODEL_ID;
 const baseUrl = process.env.MODEL_BASE_URL;
@@ -49,10 +49,10 @@ for await (const event of client.stream({ model: modelId, messages: [{ role: "us
 `test:entrypoints` 用独立 Node.js 进程验证工作区源码和构建入口，并向本地受控服务发起请求。架构门禁检查工作区依赖与 metadata 源码图，Console 的生产构建检查 Vite 解析到的模块图。
 
 ```sh
-pnpm --filter @ai0/model-providers build
-pnpm --filter @ai0/model-providers typecheck
-pnpm --filter @ai0/model-providers test
-pnpm --filter @ai0/model-providers test:entrypoints
+pnpm --filter @kernelbrand/model-providers build
+pnpm --filter @kernelbrand/model-providers typecheck
+pnpm --filter @kernelbrand/model-providers test
+pnpm --filter @kernelbrand/model-providers test:entrypoints
 pnpm verify:boundaries
 ```
 
@@ -65,7 +65,7 @@ pnpm verify:boundaries
 | [AIRI provider-inference](https://github.com/moeru-ai/airi/blob/main/packages/provider-inference/src/providers/registry.ts) | 借鉴调用方显式组合适配器的方式。本包按来源类型覆盖目录发现实现，其余来源继续使用内置配置。 | `src/upstream-model-catalog-sources.ts` 的 `createProviderCatalogSource`，由 `src/upstream-model-catalog.ts` 调用。 |
 | [xsAI v0.5.1 的 providers 工厂](https://github.com/moeru-ai/xsai/blob/v0.5.1/packages-ext/providers/src/utils/create.ts) | 借鉴分能力工厂。调用方可共用连接，再为 Embedding、转写、语音合成或图像生成选择模型。HTTP 编解码由本包实现。 | `src/upstream-model-client.ts` 的四个多模态工厂，具体请求与响应见 `src/multimodal-adapters.ts`。 |
 | [Vercel AI SDK v7 的 V4 模型契约](https://github.com/vercel/ai/blob/ai%407.0.179/packages/provider/src/language-model/v4/language-model-v4.ts) | 直接使用三个厂商工厂及 `streamText`。本包把增量文本、推理、工具调用和用量转为自己的事件；结构化调用消费流并校验解码结果。 | `src/upstream-model-client.ts` 的 `prepareProvider`、`stream`、`generateStructured`；`src/upstream-provider-adapters.ts` 处理网关路径与参数差异。 |
-| [AstrBot Provider](https://github.com/AstrBotDevs/AstrBot/blob/master/astrbot/core/provider/provider.py) · [ProviderManager](https://github.com/AstrBotDevs/AstrBot/blob/master/astrbot/core/provider/manager.py) | 借鉴目录查询、模型可用性探测、推理分别执行，以及宿主解析来源与模型配置的边界。探测向选中模型发最小能力请求并检查响应。 | `src/upstream-model-catalog.ts`、`src/upstream-model-probe.ts`、`src/upstream-model-client.ts`；ai0 的绑定和 Vault 解析在仓库的 `apps/daemon/src/runtime-provider.ts`。 |
+| [AstrBot Provider](https://github.com/AstrBotDevs/AstrBot/blob/master/astrbot/core/provider/provider.py) · [ProviderManager](https://github.com/AstrBotDevs/AstrBot/blob/master/astrbot/core/provider/manager.py) | 借鉴目录查询、模型可用性探测、推理分别执行，以及宿主解析来源与模型配置的边界。探测向选中模型发最小能力请求并检查响应。 | `src/upstream-model-catalog.ts`、`src/upstream-model-probe.ts`、`src/upstream-model-client.ts`；kernelbrand 的绑定和 Vault 解析在仓库的 `apps/daemon/src/runtime-provider.ts`。 |
 
 ## 厂商、协议与验证范围
 
@@ -86,10 +86,10 @@ pnpm verify:boundaries
 | SiliconFlow / 硅基流动 | 聊天和向量共用兼容协议，Rerank 有独立预设 | 有预设及配置测试，精排走过本地 HTTP，含失败后检索降级。聊天推理的专属厂商测试仍待验证。 |
 | 自定义 HTTP | `custom_http`，按端点协议调用聊天、检索或媒体能力 | 本地 HTTP 验证无密钥聊天探测和推理；向量、精排、语音、图像等能力另有请求形状、响应校验和取消测试。 |
 
-四个托管网关和智谱的本地 HTTP 场景见 `apps/daemon/src/hosted-model-providers-e2e.test.ts`。浏览器场景见 `apps/console/tests/hosted-providers.spec.ts`，知识库的 HTTP 场景见 `apps/daemon/src/knowledge-service.test.ts`。FishAudio / GPT-SoVITS、SenseVoice / FunASR 和本地守卫是 ai0 daemon 增加的三个产品预设；真实语音服务的可用性需分别验证。
+四个托管网关和智谱的本地 HTTP 场景见 `apps/daemon/src/hosted-model-providers-e2e.test.ts`。浏览器场景见 `apps/console/tests/hosted-providers.spec.ts`，知识库的 HTTP 场景见 `apps/daemon/src/knowledge-service.test.ts`。FishAudio / GPT-SoVITS、SenseVoice / FunASR 和本地守卫是 本项目 daemon 增加的三个产品预设；真实语音服务的可用性需分别验证。
 
 ### 2026-11-30 公网实测
 
 用 `fetchUpstreamProviderModels` 对官方模板地址发起匿名目录请求。OpenRouter、OpenCode Go、Command Code 均返回 HTTP 200，当次分别解析出 379、31、105 个模型。OpenAI、Anthropic、DeepSeek、Moonshot、智谱和 SiliconFlow 返回 401；Gemini 原生目录及兼容回退流程最终返回 404。目录数量和匿名访问策略可能随服务变化。
 
-真实推理门禁尝试通过 ai0 通道调用 OpenCode Go，daemon 返回 `503 PROVIDER_NOT_READY`，请求在出站前结束。本次已获得的公网成功结果限于目录查询；上表中的成功对话、工具调用和媒体结果来自可控测试上游。
+真实推理门禁尝试通过 本项目 通道调用 OpenCode Go，daemon 返回 `503 PROVIDER_NOT_READY`，请求在出站前结束。本次已获得的公网成功结果限于目录查询；上表中的成功对话、工具调用和媒体结果来自可控测试上游。

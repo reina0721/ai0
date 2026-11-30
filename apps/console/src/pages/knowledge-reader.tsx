@@ -1,6 +1,6 @@
 import { RippleButton, CompactDisclosure } from "../design-system/primitives/index.js";
 import { useEffect, useRef } from "react";
-import type { KnowledgeDocument } from "@ai0/protocol";
+import type { KnowledgeDocument } from "@kernelbrand/protocol";
 import { ArrowLeft } from "lucide-react";
 import { useAdminResource } from "./workspace.js";
 

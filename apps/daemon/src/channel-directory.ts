@@ -1,10 +1,10 @@
-import { CHANNEL_PROTOCOL_PATH } from "@ai0/gateway";
-import type { ChannelDirectory, PlatformChannelInstance } from "@ai0/protocol";
-import { channelBridgeFacet } from "@ai0/sdk";
+import { CHANNEL_PROTOCOL_PATH } from "@kernelbrand/gateway";
+import type { ChannelDirectory, PlatformChannelInstance } from "@kernelbrand/protocol";
+import { channelBridgeFacet } from "@kernelbrand/sdk";
 import { selected } from "./admin-handler-context.js";
-import type { Ai0DaemonRuntime } from "./daemon-runtime.js";
+import type { KernelBrandDaemonRuntime } from "./daemon-runtime.js";
 
-export function channelDirectory(runtime: Ai0DaemonRuntime, target: Parameters<typeof selected>[1]): ChannelDirectory {
+export function channelDirectory(runtime: KernelBrandDaemonRuntime, target: Parameters<typeof selected>[1]): ChannelDirectory {
   const { extensions } = selected(runtime, target);
   const websocketSessions = new Set(runtime.duplexPeerBus.listConnectedPeers().map(peer => peer.sessionId));
   return {
@@ -21,7 +21,7 @@ export function channelDirectory(runtime: Ai0DaemonRuntime, target: Parameters<t
   };
 }
 
-export function channelEndpoints(runtime: Ai0DaemonRuntime) {
+export function channelEndpoints(runtime: KernelBrandDaemonRuntime) {
   return { websocket_path: runtime.duplexPeerBus.wsPath, http_path: CHANNEL_PROTOCOL_PATH };
 }
 

@@ -1,7 +1,7 @@
-import { agentToolProviderFacet } from "@ai0/agent-core";
-import type { AgentRound, AgentStepManifest, AgentToolScope } from "@ai0/protocol";
-import { sameAgentToolScope } from "@ai0/protocol";
-import { readSessionDialogue } from "@ai0/storage";
+import { agentToolProviderFacet } from "@kernelbrand/agent-core";
+import type { AgentRound, AgentStepManifest, AgentToolScope } from "@kernelbrand/protocol";
+import { sameAgentToolScope } from "@kernelbrand/protocol";
+import { readSessionDialogue } from "@kernelbrand/storage";
 import { type DaemonAdminHandler, bodyOf, targetMode } from "./admin-handler-context.js";
 
 /** Reverse only effects whose recorded binding and generation are still available in the Owner's scope. */

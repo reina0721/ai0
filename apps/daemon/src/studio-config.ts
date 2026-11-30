@@ -1,14 +1,14 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { CharacterCardV3Schema, exportCurrentCharacterCard } from "@ai0/sdk/character-card";
+import { CharacterCardV3Schema, exportCurrentCharacterCard } from "@kernelbrand/sdk/character-card";
 import {
   readConsoleStudioConfig,
   setStudioCharacterCard,
   writeConsoleStudioConfig,
   type InstanceConsoleStudioConfig
-} from "@ai0/storage";
-import type { Ai0DaemonRuntime } from "./index.js";
+} from "@kernelbrand/storage";
+import type { KernelBrandDaemonRuntime } from "./index.js";
 
 function deepMerge<T extends Record<string, unknown>>(base: T, patch: Record<string, unknown>): T {
   const result: Record<string, unknown> = { ...base };
@@ -50,7 +50,7 @@ export function prepareStudioConfigPatch(
 }
 
 export function updateStudioConfig(
-  runtime: Ai0DaemonRuntime,
+  runtime: KernelBrandDaemonRuntime,
   patch: Record<string, unknown>
 ): InstanceConsoleStudioConfig {
   const current = readConsoleStudioConfig(runtime.instanceDir);

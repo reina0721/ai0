@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { expect, it } from "vitest";
-import type { AgentToolScope } from "@ai0/protocol";
+import type { AgentToolScope } from "@kernelbrand/protocol";
 import { configuredLspAdapters, createLspTools, type WorkspaceLspAdapter } from "./lsp-tools.js";
 import { sha256Hex } from "./file-policy.js";
 
@@ -41,7 +41,7 @@ function fixture(root: string, adapters?: WorkspaceLspAdapter[]) {
 }
 
 it("previews a two-file TypeScript rename before the existing transaction applies it", async () => {
-  const root=realpathSync(mkdtempSync(join(tmpdir(),"ai0-rename-")));
+  const root=realpathSync(mkdtempSync(join(tmpdir(),"kernelbrand-rename-")));
   const {invoke,changes,scope,dispose}=fixture(root);
   try {
     writeFileSync(join(root,"lib.ts"),"export const answer = 42;\n");
@@ -59,7 +59,7 @@ it("previews a two-file TypeScript rename before the existing transaction applie
 });
 
 it("checks JavaScript with JSDoc in a workspace without tsconfig", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-js-lsp-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-js-lsp-"));
   const { query, dispose } = fixture(root);
   try {
     writeFileSync(join(root, "types.js"), '/** @type {number} */\nexport const answer = "wrong";\n');
@@ -75,7 +75,7 @@ it("checks JavaScript with JSDoc in a workspace without tsconfig", async () => {
 });
 
 it("navigates two TS documents and pulls fresh semantic diagnostics across edits", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-ts-lsp-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-ts-lsp-"));
   const { invoke, query, dispose } = fixture(root);
   try {
     writeFileSync(join(root, "tsconfig.json"), '{"compilerOptions":{"strict":true},"files":["main.ts"]}');
@@ -132,7 +132,7 @@ it("navigates two TS documents and pulls fresh semantic diagnostics across edits
 }, 15_000);
 
 it("loads an Owner-configured stdio server at the nearest project and accepts scoped push diagnostics", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "ai0-configured-lsp-")));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "kernelbrand-configured-lsp-")));
   const project = join(root, "package");
   mkdirSync(project);
   writeFileSync(join(project, "language.json"), "{}");
@@ -188,7 +188,7 @@ it("loads an Owner-configured stdio server at the nearest project and accepts sc
 
 const goplsAvailable = spawnSync("gopls", ["version"], { stdio: "ignore", timeout: 5_000, windowsHide: true }).status === 0;
 it.skipIf(!goplsAvailable)("uses real gopls for diagnostics, navigation and workspace symbols", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "ai0-gopls-")));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "kernelbrand-gopls-")));
   const { invoke, query, dispose } = fixture(root, configuredLspAdapters(JSON.stringify([{
     id: "gopls", command: "gopls", args: ["serve"], extensions: [".go"], languageId: "go", rootMarkers: ["go.mod"]
   }])));
@@ -212,7 +212,7 @@ it.skipIf(!goplsAvailable)("uses real gopls for diagnostics, navigation and work
 }, 40_000);
 
 it("confines input files, project traversal, symlinks, and a replaced workspace root", async () => {
-  const base = mkdtempSync(join(tmpdir(), "ai0-ts-paths-"));
+  const base = mkdtempSync(join(tmpdir(), "kernelbrand-ts-paths-"));
   const root = join(base, "workspace");
   const outside = join(base, "private");
   const directoryLink = process.platform === "win32" ? "junction" : "dir";
@@ -239,7 +239,7 @@ it("confines input files, project traversal, symlinks, and a replaced workspace 
 }, 15_000);
 
 it("cancels queued and in-flight requests independently and reaps the workers on unload", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "ai0-lsp-cancel-"));
+  const directory = mkdtempSync(join(tmpdir(), "kernelbrand-lsp-cancel-"));
   const root = join(directory, "workspace");
   mkdirSync(root);
   const marker = join(directory, "busy");

@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HostInfrastructureConfigSchema, ProviderSourceSchema, ModelInstanceSchema } from "@ai0/protocol";
+import { HostInfrastructureConfigSchema, ProviderSourceSchema, ModelInstanceSchema } from "@kernelbrand/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { resolveHostChatConnection } from "./instance-capability-binding.js";
@@ -36,9 +36,11 @@ import {
 } from "./instance-profile-store.js";
 
 describe("orthogonal host infrastructure & instance profile stores", () => {
-  it("parses the repository host infrastructure configuration directly", () => {
-    const file = new URL("../../../../../agents/host/infrastructure.json", import.meta.url);
-    const raw = JSON.parse(readFileSync(file, "utf8"));
+  it("seeds a fresh host configuration in an isolated data directory", () => {
+    const root = mkdtempSync(join(tmpdir(), "host-config-"));
+    dirs.push(root);
+    readHostInfrastructureConfig(root);
+    const raw = JSON.parse(readFileSync(getHostInfrastructureFilePath(root), "utf8"));
     expect(HostInfrastructureConfigSchema.parse(raw)).toMatchObject({
       schemaVersion: 2,
       providerSources: expect.any(Array),
@@ -55,7 +57,7 @@ describe("orthogonal host infrastructure & instance profile stores", () => {
   });
 
   it("initializes unconfigured host profiles as unconfigured and inherits configured host default models", () => {
-    const root = mkdtempSync(join(tmpdir(), "ai0-ortho-"));
+    const root = mkdtempSync(join(tmpdir(), "kernelbrand-ortho-"));
     dirs.push(root);
     const instanceDir = join(root, "alpha.agent");
     const hostDir = resolveHostInfrastructureDir(instanceDir);
@@ -80,7 +82,7 @@ describe("orthogonal host infrastructure & instance profile stores", () => {
   });
 
   it("reports incompatible infrastructure and vault files without rewriting them or losing model bindings", () => {
-    const hostDir = mkdtempSync(join(tmpdir(), "ai0-formats-"));
+    const hostDir = mkdtempSync(join(tmpdir(), "kernelbrand-formats-"));
     dirs.push(hostDir);
     const configFile = getHostInfrastructureFilePath(hostDir);
     const legacyConfig = '{"schemaVersion":1,"providers":[]}';
@@ -107,7 +109,7 @@ describe("orthogonal host infrastructure & instance profile stores", () => {
   });
 
   it("supports dynamic provider & platform CRUD with isolated host vault secrets", () => {
-    const root = mkdtempSync(join(tmpdir(), "ai0-ortho-crud-"));
+    const root = mkdtempSync(join(tmpdir(), "kernelbrand-ortho-crud-"));
     dirs.push(root);
     const instanceDir = join(root, "alpha.agent");
     const hostDir = resolveHostInfrastructureDir(instanceDir);
@@ -144,7 +146,7 @@ describe("orthogonal host infrastructure & instance profile stores", () => {
   });
 
   it("supports v2 ProviderSource multi-key rotation, $ENV_VAR resolution, ModelInstances, and MCP JSON import", () => {
-    const root = mkdtempSync(join(tmpdir(), "ai0-ortho-v2-"));
+    const root = mkdtempSync(join(tmpdir(), "kernelbrand-ortho-v2-"));
     dirs.push(root);
     const hostDir = join(root, "host");
 
@@ -170,15 +172,15 @@ describe("orthogonal host infrastructure & instance profile stores", () => {
     });
 
     const { keyEntry: k1 } = addSourceApiKey(hostDir, "src_sf", "sk-sf-real-secret-11111111", "主 Key");
-    const { keyEntry: k2 } = addSourceApiKey(hostDir, "src_sf", "$TEST_AI0_SF_KEY", "CI 环境变量");
+    const { keyEntry: k2 } = addSourceApiKey(hostDir, "src_sf", "$TEST_KERNELBRAND_SF_KEY", "CI 环境变量");
     expect(k1.kind).toBe("vault_secret");
     expect(k2.kind).toBe("env_var");
-    expect(k2.envVarName).toBe("TEST_AI0_SF_KEY");
+    expect(k2.envVarName).toBe("TEST_KERNELBRAND_SF_KEY");
 
     const afterKeys = readHostInfrastructureConfig(hostDir);
     const sf = afterKeys.providerSources.find((s) => s.id === "src_sf")!;
     const resolvedKeys = resolveEffectiveSourceApiKeys(hostDir, sf, {
-      TEST_AI0_SF_KEY: "sk-env-resolved-22222222"
+      TEST_KERNELBRAND_SF_KEY: "sk-env-resolved-22222222"
     });
     expect(resolvedKeys).toEqual(["sk-sf-real-secret-11111111", "sk-env-resolved-22222222"]);
 
@@ -221,7 +223,7 @@ describe("orthogonal host infrastructure & instance profile stores", () => {
   });
 
   it("reads bundled SKILL.md, manages user .agent/skills CRUD, and persists extension runtime state", () => {
-    const root = mkdtempSync(join(tmpdir(), "ai0-skills-ext-"));
+    const root = mkdtempSync(join(tmpdir(), "kernelbrand-skills-ext-"));
     dirs.push(root);
     const instanceDir = join(root, "atlas.agent");
     const bundledDir = resolve(

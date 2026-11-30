@@ -1,4 +1,4 @@
-import { defineFacetPoint } from "@ai0/extension-core";
+import { defineFacetPoint } from "@kernelbrand/extension-core";
 import {
   agentContextCompactorContract,
   agentContextContributorContract,
@@ -11,7 +11,7 @@ import {
   agentSubagentProfileContract,
   agentToolProviderContract,
   agentTranscriptionAdapterContract
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
 export const agentModelAdapterFacet = defineFacetPoint(agentModelAdapterContract);
 export const agentEmbeddingAdapterFacet = defineFacetPoint(agentEmbeddingAdapterContract);
@@ -37,4 +37,4 @@ export type {
   AgentSubagentProfile,
   AgentToolProvider,
   AgentTranscriptionAdapter
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";

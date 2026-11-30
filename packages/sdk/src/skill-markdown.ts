@@ -1,4 +1,4 @@
-import { assertSafeSkillFrontmatter, SkillMarkdownFrontmatterSchema, type SkillMarkdownFrontmatter } from "@ai0/protocol";
+import { assertSafeSkillFrontmatter, SkillMarkdownFrontmatterSchema, type SkillMarkdownFrontmatter } from "@kernelbrand/protocol";
 import { parse as parseYaml } from "yaml";
 
 export interface ParsedSkillMarkdown<T = SkillMarkdownFrontmatter> {

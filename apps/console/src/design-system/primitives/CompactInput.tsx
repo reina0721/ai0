@@ -40,8 +40,8 @@ export function CompactInput(props: CompactInputProps): ReactElement {
   const generatedId = useId();
   const errorId = props.error ? (props.id ?? generatedId) + "-error" : undefined;
   const controlled = Boolean(props.onInput || props.onChange) && props.value !== undefined;
-  const wrapperClass = props.multiline ? "ai0-textarea-wrap" : "ai0-compact-input";
-  const fieldClass = props.multiline ? "ai0-textarea-field" : "ai0-compact-input__field";
+  const wrapperClass = props.multiline ? "kernelbrand-textarea-wrap" : "kernelbrand-compact-input";
+  const fieldClass = props.multiline ? "kernelbrand-textarea-field" : "kernelbrand-compact-input__field";
   const handleChange = (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>): void => {
     const value = event.currentTarget.value;
     props.onInput?.(value, event);
@@ -66,7 +66,7 @@ export function CompactInput(props: CompactInputProps): ReactElement {
         value={controlled || props.value !== undefined ? props.value : undefined}
         defaultValue={props.value === undefined ? props.defaultValue : undefined}
         onChange={handleChange}
-        endAdornment={props.unit ? <span className="ai0-compact-input__unit">{props.unit}</span> : undefined}
+        endAdornment={props.unit ? <span className="kernelbrand-compact-input__unit">{props.unit}</span> : undefined}
         inputProps={{
           ...dataAttributes(props),
           className: fieldClass + " " + (props.inputClassName ?? ""),
@@ -80,7 +80,7 @@ export function CompactInput(props: CompactInputProps): ReactElement {
           onKeyDown: props.onKeyDown
         }}
       />
-      {props.error ? <span role="alert" className="ai0-compact-input__error" id={errorId}>{props.error}</span> : null}
+      {props.error ? <span role="alert" className="kernelbrand-compact-input__error" id={errorId}>{props.error}</span> : null}
     </div>
   );
 }

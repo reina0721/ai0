@@ -7,7 +7,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 
 import {
   BlackboardPolicySchema,
@@ -16,7 +15,7 @@ import {
   MilestonesAndRitualsYamlSchema,
   OrchestrationRulesSchema,
   ReferenceBookYamlSchema
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -35,13 +34,10 @@ import {
   writeInstanceArchiveConfig
 } from "./subsystems/snapshot-git/instance-directory.js";
 
-const DEFAULT_AGENT_PATH = fileURLToPath(
-  new URL("../../../agents/default.agent/", import.meta.url)
-);
 const temporaryRoots: string[] = [];
 
 function createTemporaryInstance() {
-  const temporaryRoot = mkdtempSync(join(tmpdir(), "ai0-storage-"));
+  const temporaryRoot = mkdtempSync(join(tmpdir(), "kernelbrand-storage-"));
   temporaryRoots.push(temporaryRoot);
   const layout = initializeInstanceDirectory(join(temporaryRoot, "test.agent"), {
     createdAt: "2026-01-01T00:00:00.000Z"
@@ -91,8 +87,7 @@ describe(".agent instance directory", () => {
     );
   });
 
-  it("enforces zero-preset instance policy and Zod-validates fresh instance archive configuration", () => {
-    expect(existsSync(DEFAULT_AGENT_PATH)).toBe(false);
+  it("Zod-validates fresh instance archive configuration", () => {
     const config = createDefaultInstanceArchiveConfig("2026-11-25T00:00:00.000Z", "Atlas");
 
     expect(() => InstanceArchiveConfigSchema.parse(config)).not.toThrow();

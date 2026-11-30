@@ -41,8 +41,8 @@ export function StatusBadge(props: StatusBadgeProps): ReactElement {
       title={props.title}
       data-tone={tone}
       data-taint={props.taint}
-      className={`ai0-badge ai0-badge--${tone}${props.className ? ` ${props.className}` : ""}`}
-      label={<><span className="ai0-badge__icon" aria-hidden="true">{icon}</span>{props.children}</>}
+      className={`kernelbrand-badge kernelbrand-badge--${tone}${props.className ? ` ${props.className}` : ""}`}
+      label={<><span className="kernelbrand-badge__icon" aria-hidden="true">{icon}</span>{props.children}</>}
     />
   );
 }

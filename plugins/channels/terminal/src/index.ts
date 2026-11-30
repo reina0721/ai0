@@ -1,9 +1,9 @@
-import { Ai0ExtensionManifestSchema, type InteractionChannel } from "@ai0/protocol";
-import { channelBridgeFacet, defineChannelPlugin, expressionRealizerFacet, perceptionIngressFacet } from "@ai0/sdk";
-import manifestJson from "../ai0.extension.json" with { type: "json" };
+import { KernelBrandExtensionManifestSchema, type InteractionChannel } from "@kernelbrand/protocol";
+import { channelBridgeFacet, defineChannelPlugin, expressionRealizerFacet, perceptionIngressFacet } from "@kernelbrand/sdk";
+import manifestJson from "../kernelbrand.extension.json" with { type: "json" };
 
 export default defineChannelPlugin({
-  manifest: Ai0ExtensionManifestSchema.parse(manifestJson),
+  manifest: KernelBrandExtensionManifestSchema.parse(manifestJson),
   activate(scope) {
     const channel: InteractionChannel = {
       protocol_version: "0.1.0", channel_id: "builtin.terminal.default", channel_kind: "cli",

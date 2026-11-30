@@ -1,4 +1,4 @@
-import type { KeyRotationStrategy, ProviderSource } from "@ai0/protocol";
+import type { KeyRotationStrategy, ProviderSource } from "@kernelbrand/protocol";
 import { useRef, useState } from "react";
 import { useConsole } from "../context/ConsoleContext.js";
 import { CompactInput, CompactSelect, JellySwitch, RippleButton } from "../design-system/primitives/index.js";
@@ -130,7 +130,7 @@ export function ProviderSourceSettings({
     <WorkspaceSection data-source-workbench={activeSource.id}>
       <WorkspaceRow>
         <div>
-          <div className="ai0-entity-card__title-row">
+          <div className="kernelbrand-entity-card__title-row">
             <h2>{activeSource.label}</h2>
             <WorkspaceTag>{activeSource.adapterType}</WorkspaceTag>
             {activeSource.supportedCapabilities.map((cap) => (
@@ -139,7 +139,7 @@ export function ProviderSourceSettings({
           </div>
           <small>{activeSource.vendor} · 来源 ID: <code>{activeSource.id}</code></small>
         </div>
-        <div className="ai0-workspace-actions">
+        <div className="kernelbrand-workspace-actions">
           <JellySwitch
             label="启用来源"
             checked={activeSource.enabled}
@@ -182,7 +182,7 @@ export function ProviderSourceSettings({
       </WorkspaceGrid>
 
       {/* Multi-Key Rotation Pool */}
-      <div className="ai0-key-pool" data-key-pool={activeSource.id}>
+      <div className="kernelbrand-key-pool" data-key-pool={activeSource.id}>
         <WorkspaceRow>
           <strong>API Key 轮询池（支持多 Key 负载均衡与 <code>$ENV_VAR</code> 环境变量）</strong>
           <div style={{ minWidth: 185 }}>
@@ -200,8 +200,8 @@ export function ProviderSourceSettings({
         </WorkspaceRow>
 
         {activeSource.apiKeys.map((entry) => (
-          <div key={entry.id} className="ai0-key-row" data-key-entry={entry.id}>
-            <div className="ai0-entity-card__title-row">
+          <div key={entry.id} className="kernelbrand-key-row" data-key-entry={entry.id}>
+            <div className="kernelbrand-entity-card__title-row">
               {renderConsoleIcon("key", 13)}
               <code>{entry.maskedPreview}</code>
               {entry.label ? <small>{entry.label}</small> : null}
@@ -213,7 +213,7 @@ export function ProviderSourceSettings({
                 <WorkspaceTag>Host Vault</WorkspaceTag>
               )}
             </div>
-            <div className="ai0-workspace-actions">
+            <div className="kernelbrand-workspace-actions">
               <JellySwitch
                 ariaLabel={`启用密钥 ${entry.label || entry.id}`}
                 checked={entry.enabled}
@@ -241,7 +241,7 @@ export function ProviderSourceSettings({
           </small>
         ) : null}
 
-        <div className="ai0-key-add-row">
+        <div className="kernelbrand-key-add-row">
           <CompactInput
             ariaLabel="新增 API Key 或环境变量"
             value={newKeyValue}
@@ -281,7 +281,7 @@ export function ProviderSourceSettings({
           <span>{showAdvanced ? "收起高级连接参数" : "展开高级连接参数（代理 / 超时 / 自定义请求头）"}</span>
         </RippleButton>
         {showAdvanced ? (
-          <div className="ai0-workspace-stack" style={{ marginTop: 8 }}>
+          <div className="kernelbrand-workspace-stack" style={{ marginTop: 8 }}>
             <WorkspaceGrid columns={2}>
               <WorkspaceField>
                 <label>独立代理地址 (Proxy URL，留空继承系统设置)</label>
@@ -325,7 +325,7 @@ export function ProviderSourceSettings({
             ? `当前被 ${usageCount} 处配置引用`
             : "当前来源尚未被配置文件引用"}
         </small>
-        <div className="ai0-workspace-actions">
+        <div className="kernelbrand-workspace-actions">
           <RippleButton
             size="sm"
             variant="secondary"

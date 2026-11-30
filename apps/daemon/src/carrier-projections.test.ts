@@ -2,13 +2,13 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { runAgentTurn } from "@ai0/agent-core";
-import { subscribePerceptionSource } from "@ai0/perception-core";
-import { bindActuatorDelivery, RealizerVocabularyNegotiator } from "@ai0/expression-core";
-import { McpServerConfigSchema, type CarrierProjection } from "@ai0/protocol";
+import { runAgentTurn } from "@kernelbrand/agent-core";
+import { subscribePerceptionSource } from "@kernelbrand/perception-core";
+import { bindActuatorDelivery, RealizerVocabularyNegotiator } from "@kernelbrand/expression-core";
+import { McpServerConfigSchema, type CarrierProjection } from "@kernelbrand/protocol";
 import { agentToolProviderFacet, agentContextContributorFacet, agentSkillManualFacet, cognitionContextContributorFacet,
-  cognitionSleepOrganFacet, consoleUiSlotFacet, expressionIntentDecoratorFacet, ExtensionComposition, ExtensionCoreHost } from "@ai0/sdk";
-import { importUserSkillMarkdown, listAgentSkills, setAgentSkillEnabled, upsertMcpServerConfig } from "@ai0/storage";
+  cognitionSleepOrganFacet, consoleUiSlotFacet, expressionIntentDecoratorFacet, ExtensionComposition, ExtensionCoreHost } from "@kernelbrand/sdk";
+import { importUserSkillMarkdown, listAgentSkills, setAgentSkillEnabled, upsertMcpServerConfig } from "@kernelbrand/storage";
 import { RuntimePluginLoader } from "./plugin-loader.js";
 import { probeMcpServer, withCurrentMcpDiscovery } from "./mcp-probe.js";
 import { captionAudit, captionService } from "./test-support/caption-audit.js";
@@ -24,7 +24,7 @@ const route = (source: string, facet: string, version = 1, options?: Record<stri
   ({ source, facet, version, options });
 
 it("projects a disk SKILL's trigger, SOP, output and tone separately and disables every bound facet together", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-skill-projections-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-skill-projections-"));
   const composition = new ExtensionComposition();
   try {
     const projections = [route("description", "cognition.context_contributor", 1, { whenTextIncludes: "review" }),
@@ -72,7 +72,7 @@ it("projects a disk SKILL's trigger, SOP, output and tone separately and disable
 });
 
 it("mounts a declared flow as a callable pipeline and independent passive facets", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-flow-projections-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-flow-projections-"));
   const composition = new ExtensionComposition();
   try {
     const dir = join(root, "flow");
@@ -83,7 +83,7 @@ it("mounts a declared flow as a callable pipeline and independent passive facets
       flows: { verify: [captionAudit] }, facets: ["agent.context_contributor", "agent.tool_provider", "console.ui_slot"],
       projections: [route("notice", "agent.context_contributor"), route("slot", "console.ui_slot"),
         route("verify", "agent.tool_provider", 1, { inputSchema: { type: "object" }, outputSchema: { type: "object" } })] };
-    writeFileSync(join(dir, "ai0.extension.json"), JSON.stringify(manifest));
+    writeFileSync(join(dir, "kernelbrand.extension.json"), JSON.stringify(manifest));
     const loader = new RuntimePluginLoader({ builtinPluginsDir: root, userPluginsDir: join(root, "user") });
     const host = new ExtensionCoreHost();
     await loader.mountIntoHost(host, composition);
@@ -102,7 +102,7 @@ it("mounts a declared flow as a callable pipeline and independent passive facets
 });
 
 it("uses MCP tool discovery, calls, static resource reads and live resource change notifications under separate grants", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-projected-mcp-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-projected-mcp-"));
   const composition = new ExtensionComposition();
   try {
     const journal = join(root, "requests.txt");
@@ -156,7 +156,7 @@ it("uses MCP tool discovery, calls, static resource reads and live resource chan
       const app = createUnifiedDaemonHttpApp(daemon);
       upsertMcpServerConfig(daemon.hostDir, { ...server, status: "untested", discoveredTools: [] });
       const runProbe = () => app.request("/api/admin/v1/extensions/mcp/editor/probe", {
-        method: "POST", headers: { "x-ai0-owner-token": daemon.ownerMasterToken }
+        method: "POST", headers: { "x-kernelbrand-owner-token": daemon.ownerMasterToken }
       });
       const result = await runProbe();
       expect(result.status).toBe(200);

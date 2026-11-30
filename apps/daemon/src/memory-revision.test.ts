@@ -1,5 +1,5 @@
-import { CognitionCore, VirtualClock } from "@ai0/cognition-core";
-import { CoordinatorStorageMutator } from "@ai0/storage";
+import { CognitionCore, VirtualClock } from "@kernelbrand/cognition-core";
+import { CoordinatorStorageMutator } from "@kernelbrand/storage";
 import { expect, it } from "vitest";
 
 it("confirms a SQLite-only revision and retires dependent records in local memory", async () => {

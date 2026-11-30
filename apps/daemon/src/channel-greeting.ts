@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { readConsoleStudioConfig } from "@ai0/storage";
-import type { ChannelGreetingOptions } from "@ai0/protocol";
+import { readConsoleStudioConfig } from "@kernelbrand/storage";
+import type { ChannelGreetingOptions } from "@kernelbrand/protocol";
 
 export function readChannelGreetings(instanceDir: string): ChannelGreetingOptions | undefined {
   const card = readConsoleStudioConfig(instanceDir).agentStudio.currentCharacterCard;

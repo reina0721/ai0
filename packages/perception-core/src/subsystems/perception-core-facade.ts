@@ -1,11 +1,11 @@
-import type { DynamicContractSnapshot, ExtensionCoreHost, ExtensionHostView } from "@ai0/extension-core";
+import type { DynamicContractSnapshot, ExtensionCoreHost, ExtensionHostView } from "@kernelbrand/extension-core";
 import type {
   AudienceScope,
   BodyAnchorDescriptor,
   HandshakeManifest,
   PerceptionEnvelope,
   UniversalObservationFrame
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import { ScopedContextRegistry, SelfEchoSuppressionRing } from "../kernel/context.js";
 import { ChronoceptiveSignalSynthesizer, type ObservationAdmission } from "../kernel/observation-grammar.js";
 import {

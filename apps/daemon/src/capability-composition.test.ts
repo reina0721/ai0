@@ -2,12 +2,12 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { runAgentTurn } from "@ai0/agent-core";
-import { cognitionContextContributorFacet } from "@ai0/cognition-core";
-import { expressionRealizerFacet, RealizerVocabularyNegotiator } from "@ai0/expression-core";
-import { PerceptionFilterPipeline, perceptionFilterFacet } from "@ai0/perception-core";
-import { agentToolProviderFacet, defineServiceContract, ExtensionComposition, ExtensionCoreHost } from "@ai0/sdk";
-import type { UniversalObservationFrame } from "@ai0/protocol";
+import { runAgentTurn } from "@kernelbrand/agent-core";
+import { cognitionContextContributorFacet } from "@kernelbrand/cognition-core";
+import { expressionRealizerFacet, RealizerVocabularyNegotiator } from "@kernelbrand/expression-core";
+import { PerceptionFilterPipeline, perceptionFilterFacet } from "@kernelbrand/perception-core";
+import { agentToolProviderFacet, defineServiceContract, ExtensionComposition, ExtensionCoreHost } from "@kernelbrand/sdk";
+import type { UniversalObservationFrame } from "@kernelbrand/protocol";
 import { RuntimePluginLoader } from "./plugin-loader.js";
 import { captionAudit, captionEditor, captionService } from "./test-support/caption-audit.js";
 
@@ -102,7 +102,7 @@ it("composes one caption service into independent model, observation, review and
 });
 
 it("loads native service-only manifest entries and withdraws the dependent entry when its provider is disabled", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-service-loader-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-service-loader-"));
   const composition = new ExtensionComposition();
   const ref = { owner: "example.owner", name: "double", version: 1 };
   const result = { owner: "example.consumer", name: "result", version: 1 };
@@ -117,7 +117,7 @@ it("loads native service-only manifest entries and withdraws the dependent entry
       const dir = join(root, pkg.id);
       mkdirSync(join(dir, "dist"), { recursive: true });
       const manifest = { ...captionService.manifest, extension_id: pkg.id, services: pkg.services, entry: "dist/index.mjs" };
-      writeFileSync(join(dir, "ai0.extension.json"), JSON.stringify(manifest));
+      writeFileSync(join(dir, "kernelbrand.extension.json"), JSON.stringify(manifest));
       writeFileSync(join(dir, "dist", "index.mjs"), [
         'const parse = value => { if (!Number.isFinite(value)) throw new Error("number required"); return value; };',
         `const source = { ...${JSON.stringify(ref)}, parseInput: parse, parseOutput: parse };`,

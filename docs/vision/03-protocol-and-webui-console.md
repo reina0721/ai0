@@ -10,7 +10,7 @@
 
 ### 1.1 零人形预设的 `CommunicativeIntentEnvelope`
 
-`@ai0/expression-core` 接收 `communicate`、`explicit_silence`、`actuate`、`request_observation` 四类意图。抽象字段 `attentionTarget` 标记注意目标，`expressiveStance` 描述表达姿态，`actuationHint` 给出动作语义。 `deliveryConstraints` 以 `audienceScope`、`requireNonVerbalQuiet`、`maxLatencyMs` 限制合法呈现。核心语法适用于纯文本终端、桌宠、机器人与手环，人体器官和动画参数由交互通道的具身表现切面（expression.realizer）与命名空间扩展解释。显式沉默可携带原因，在倾听、群聊无指向或尊重专注时直接结算为合法动作。
+`@kernelbrand/expression-core` 接收 `communicate`、`explicit_silence`、`actuate`、`request_observation` 四类意图。抽象字段 `attentionTarget` 标记注意目标，`expressiveStance` 描述表达姿态，`actuationHint` 给出动作语义。 `deliveryConstraints` 以 `audienceScope`、`requireNonVerbalQuiet`、`maxLatencyMs` 限制合法呈现。核心语法适用于纯文本终端、桌宠、机器人与手环，人体器官和动画参数由交互通道的具身表现切面（expression.realizer）与命名空间扩展解释。显式沉默可携带原因，在倾听、群聊无指向或尊重专注时直接结算为合法动作。
 
 ### 1.2 `RealizerVocabularyNegotiator` 动态协商
 
@@ -45,7 +45,7 @@
 
 ## 三、一包多切面与五类载体
 
-`ExtensionPackage` 是安装、授权、启停与故障隔离的单元，`CapabilityFacet` 是接入核心的单元。`Ai0ExtensionManifest` 使用 `manifest_version: "2.0.0"` 和非空 `facets`，在 `channel.*`、`agent.*`、`perception.*`、`cognition.*`、`expression.*`、`console.*`、`extension.*` 命名空间开放扩展名称。
+`ExtensionPackage` 是安装、授权、启停与故障隔离的单元，`CapabilityFacet` 是接入核心的单元。`KernelBrandExtensionManifest` 使用 `manifest_version: "2.0.0"` 和非空 `facets`，在 `channel.*`、`agent.*`、`perception.*`、`cognition.*`、`expression.*`、`console.*`、`extension.*` 命名空间开放扩展名称。
 
 | 示例 | 同包能力 |
 | --- | --- |
@@ -60,17 +60,17 @@
 
 | 主仓包 | 职责 |
 | --- | --- |
-| `@ai0/extension-core` | 包级生命周期、权限与切面贡献管理。 |
-| `@ai0/agent-core` | 通用模型与工具执行。 |
-| `@ai0/perception-core` | 结构化观察、感官覆盖与话轮准入。 |
-| `@ai0/cognition-core` | 状态、记忆、安全策略与行为提案裁决。 |
-| `@ai0/expression-core` | 意图协商、交付与接地。 |
-| `@ai0/protocol` | 五原语和扩展信封的类型及校验契约。 |
-| `@ai0/gateway` | 双平面接入、授权、观察与回执保真。 |
-| `@ai0/storage` | 宿主配置与灵魂持久化、投影与血缘。 |
-| `@ai0/sdk` | InteractionChannel 与扩展作者使用的接入契约。 |
+| `@kernelbrand/extension-core` | 包级生命周期、权限与切面贡献管理。 |
+| `@kernelbrand/agent-core` | 通用模型与工具执行。 |
+| `@kernelbrand/perception-core` | 结构化观察、感官覆盖与话轮准入。 |
+| `@kernelbrand/cognition-core` | 状态、记忆、安全策略与行为提案裁决。 |
+| `@kernelbrand/expression-core` | 意图协商、交付与接地。 |
+| `@kernelbrand/protocol` | 五原语和扩展信封的类型及校验契约。 |
+| `@kernelbrand/gateway` | 双平面接入、授权、观察与回执保真。 |
+| `@kernelbrand/storage` | 宿主配置与灵魂持久化、投影与血缘。 |
+| `@kernelbrand/sdk` | InteractionChannel 与扩展作者使用的接入契约。 |
 
-应用 `@ai0/daemon` 组装九包，持有[零预设 L0–L5 门禁](01-vision-and-predecessors.md#15-零预设-l0l5-deploy-to-live)。控制台通过管理 API 展示 `/healthz` 存活和 `/readyz` 就绪缺口，按 Owner 权限发起认领、模型实测、角色卡创建或导入、灵魂唤醒、能力授权与挂载。关闭或更换浏览器不改变权威阶段。 `L5_LIVE_READY` 才允许伴侣交互，参考 WebChat 使用与第三方 InteractionChannel 相同的受限令牌及握手。
+应用 `@kernelbrand/daemon` 组装九包，持有[零预设 L0–L5 门禁](01-vision-and-predecessors.md#15-零预设-l0l5-deploy-to-live)。控制台通过管理 API 展示 `/healthz` 存活和 `/readyz` 就绪缺口，按 Owner 权限发起认领、模型实测、角色卡创建或导入、灵魂唤醒、能力授权与挂载。关闭或更换浏览器不改变权威阶段。 `L5_LIVE_READY` 才允许伴侣交互，参考 WebChat 使用与第三方 InteractionChannel 相同的受限令牌及握手。
 
 ### 4.1 交互拓扑与控制台视图
 
@@ -83,7 +83,7 @@
 > **`WebUI 控制台（WebUI Console）` 是官方随项目提供的浏览器管理、配置、创作、观测与实验操作系统界面。使用者通过它监控与编排所有具身 `Channels`、通过可食用角色蒸馏工坊与可视化曲线调教灵魂实例、编排 `<2500 Token` 认知黑板积木、管理五脑区算力代谢与五阶多态扩展配置、通过四轨终端与 8 步决策轨迹查证数字个体的行为、治理其记忆血缘与内建混合 RAG 知识库，并在隔离的实验副本上执行感官模拟、时间拨快、模块消融与回归回放。**
 
 * **关键工程边界：“运行扩展”在后台内核，“管理扩展”在网页控制台**：
-  * **后台切面**由 `@ai0/daemon` 组装并执行，控制台呈现其状态与授权操作。
+  * **后台切面**由 `@kernelbrand/daemon` 组装并执行，控制台呈现其状态与授权操作。
    * 页面模块在访问插件声明的路由时挂载。
 
 ### 4.3 常驻多态应用外壳、`LIVE / SANDBOX` 二元实例环境隔离与 `<main>` 一体式圆角卡片路由视口盒子（`MainRoundedCardOutlet`）
@@ -102,7 +102,7 @@
 | 视图结构母版 (View Archetype) | 在 `<main>` 圆角卡片大盒子内部的结构与交互特征 | 承载的 8 大一级导航域与核心专职子路由 | 对应的内核与扩展架构层 |
 | :--- | :--- | :--- | :--- |
 | **母版 I：插件页面** | 主工作区加载插件声明的网页模块。 | WebChat 与社区页面 |
-| **母版 II：高密度态势指标带与多轨实时流监控态**<br/>*(Telemetry Strip, Topology & Multi-Stream Terminal)* | `<main>` 圆角卡片盒子内上方为紧凑水平态势指标带或连接拓扑星图，下方通过 `1px` 分割线无缝衔接高对比暗色等宽四轨融合终端或状态机看板 | • **域 1 首页** `/dashboard`（数字生命全景态势总览默认根首屏）<br/>• **域 2 交互通道** `/integrations/platforms`（双向具身网关与在线 `InteractionChannel` 三平面星图：`Sensors` 视神经感官覆盖桶 `live_foveal/stale` TTL、`Realizers` 动态表现力词典、`Actuators` 动态热更新）<br/>• **域 7 运行时** `/runtime/coordinator-agency`（MVCC 五域水位、机会池 `InteractionOpportunity` 与 `W2` 8步行动看板）& `/runtime/terminal`（四轨融合遥测终端） | `@ai0/gateway` + MVCC 协调器 + 四路 Worker + 8 步行动认知环 |
+| **母版 II：高密度态势指标带与多轨实时流监控态**<br/>*(Telemetry Strip, Topology & Multi-Stream Terminal)* | `<main>` 圆角卡片盒子内上方为紧凑水平态势指标带或连接拓扑星图，下方通过 `1px` 分割线无缝衔接高对比暗色等宽四轨融合终端或状态机看板 | • **域 1 首页** `/dashboard`（数字生命全景态势总览默认根首屏）<br/>• **域 2 交互通道** `/integrations/platforms`（双向具身网关与在线 `InteractionChannel` 三平面星图：`Sensors` 视神经感官覆盖桶 `live_foveal/stale` TTL、`Realizers` 动态表现力词典、`Actuators` 动态热更新）<br/>• **域 7 运行时** `/runtime/coordinator-agency`（MVCC 五域水位、机会池 `InteractionOpportunity` 与 `W2` 8步行动看板）& `/runtime/terminal`（四轨融合遥测终端） | `@kernelbrand/gateway` + MVCC 协调器 + 四路 Worker + 8 步行动认知环 |
 | **母版 III：主从分节 Schema 配置器、降维曲线与版本 Diff 审批态**<br/>*(Master-Detail Configurator, Visual Curve & Diff Approval)* | `<main>` 圆角卡片盒子内左侧为二级锚点栏，右侧为 `Tier-V1` 拖拽曲线/积木矩阵 + `Tier-V2` 紧凑 `32px` 表单 + `Tier-V3` 源码切换，底部内嵌粘性 `FloatingDirtyDiffBar` 与双栏 Diff 审批器 | • **域 1 黑板** `/dashboard/blackboard`（`<2500 Token` 认知黑板槽位积木编排器与公私受众隔离预览）<br/>• **域 2 感官与媒体** `/config/profiles` & `/capabilities/multimodal`（三锚点关键帧排练台）<br/>• **域 3 灵魂** `/soul/persona`（三层人格与演化双栏 Diff 审批）& `/soul/lorebooks`（激活模拟器）& `/soul/homeostasis`（24h 生物钟与二阶情绪拖拽画布）<br/>• **域 4 检索** `/memory/retrieval-sleep`（混合检索公式沙盒、睡眠防反刍与 `W3` 好奇心外部冲浪源）<br/>• **域 5 算力** `/models/providers` & `/models/routing`（五脑区路由、算力代谢犯困降级环与声线漂移雷达图）<br/>• **域 6 扩展配置** `/extensions/configurator`（动态 `config_schema` 热重载与 `D1~D5` 黑板域权限矩阵）& `/extensions/cognitive-organs`（认知器官切面工作台）<br/>• **域 8 系统底座** `/system/safety-sb243` & `/system/settings-security`（认证、Secrets Vault 密钥保险箱与网络代理） | 黑板编译器 + 五脑区路由器 + 内稳态与 `VirtualClock` + `expression.media_transcoder` + Tier 0 安全层 |
 | **母版 IV：交互式全幅拓扑画布与时间线资产治理态**<br/>*(Interactive Graph Canvas & Timeline Governance)* | `<main>` 圆角卡片盒子内上方为多维溯源过滤栏，中央为全幅可缩放 DAG 拓扑画布/时间轴/规则连线画布，右侧内嵌节点手术台抽屉 | • **域 4 记忆与关系** `/memory/lineage`（四级溯源血缘 DAG、双时态 `supersedes` 折叠链、`CommonGround` 默契三态、`Hard Forget` 五表擦除与 `redaction_ledger` 墓碑手术台）& `/memory/relationship`（关系雷达、心结48h一键释怀、共同经历里程碑画廊 `milestones_and_rituals.yaml` 与跨平台身份绑定图谱）<br/>• **域 6 流程编排** `/extensions/flows-eca`（跨插件 `When->If->Then` ECA 联动积木与 `.flow.yaml` 蓝图编排器）<br/>• **域 8 实例与快照** `/system/instances-storage`（多 `.soul` 实例、Git 快照回档弥合与 SQLite WAL/vec/FTS5 健康中心） | `.soul` 存储底座 + 血缘 DAG 引擎 + 关系里程碑引擎 + 跨插件编排引擎 |
 | **母版 V：多态扩展市场网格、四步料理流水线与沙盒消融实验室态**<br/>*(Polymorphic Registry Grid, Distiller Wizard & Sandbox Lab)* | `<main>` 圆角卡片盒子内上方为五阶载体/能力切面分类栏或沙盒控制条，主区为紧凑平铺网格、四步分馏向导、在线技能创作台或 A/B 双轨消融对比矩阵 | • **域 3 角色蒸馏** `/soul/distiller`（可食用蒸馏角色四步料理工坊与一键脱敏打包台）<br/>• **域 4 知识与资产** `/memory/knowledge-rag`（内建混合 RAG 文档分块与卸载前百字常识卡 `CrystallizedGistCard` 提炼向导）& `/memory/events-media`<br/>• **域 6 五阶扩展工作坊** `/extensions/marketplace`（五阶多态扩展市场与 Creator Asset Bundler 脱敏打包器）& `/extensions/skills-mcp`（在线 `SKILL.md` 自然语言技能创作工坊与 MCP 调试沙盒）& `/extensions/custom/:pluginId`<br/>• **域 7 沙盒实验室** `/sandbox/lab`（`sandbox:<fork_id>` 时间拨快、感官注入、脑区消融对比与 `.scenario.yaml` Fail-Closed 回放实验室） | 多切面扩展系统 + 内建混合 RAG + 角色蒸馏管线 + `Sandbox Fork` 评测引擎 |

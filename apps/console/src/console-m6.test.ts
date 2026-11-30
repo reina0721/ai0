@@ -16,7 +16,7 @@ import {
   resolveConsoleRoute
 } from "./index.js";
 
-describe("ai0 compact Material console", () => {
+describe("kernelbrand compact Material console", () => {
   it("exposes the design system through its component folders without legacy Kira names", () => {
     const dsRoot = resolve(import.meta.dirname, "design-system");
     expect(existsSync(resolve(dsRoot, "index.tsx"))).toBe(false);
@@ -35,13 +35,13 @@ describe("ai0 compact Material console", () => {
     expect(SOUVEREIGNTY_LOCKED_COLORS.sandboxAmber).toBe("#F59E0B");
     expect(SOUVEREIGNTY_LOCKED_COLORS.sandboxViolet).toBe("#8B5CF6");
 
-    // 5-level tonal surfaces & compact tokens under unified --ai0-* namespace
-    expect(css).toContain("--ai0-surface-frame-base");
-    expect(css).toContain("--ai0-surface-main-card");
-    expect(css).toContain("--ai0-surface-container-low");
-    expect(css).toContain("--ai0-surface-container-high");
-    expect(css).toContain("--ai0-accent-tint");
-    expect(css).toContain("--ai0-ctrl-height-md: 32px");
+    // 5-level tonal surfaces & compact tokens under unified --kernelbrand-* namespace
+    expect(css).toContain("--kernelbrand-surface-frame-base");
+    expect(css).toContain("--kernelbrand-surface-main-card");
+    expect(css).toContain("--kernelbrand-surface-container-low");
+    expect(css).toContain("--kernelbrand-surface-container-high");
+    expect(css).toContain("--kernelbrand-accent-tint");
+    expect(css).toContain("--kernelbrand-ctrl-height-md: 32px");
     expect(css).toContain("cubic-bezier(0.22, 1, 0.36, 1)");
     expect(css).not.toMatch(/--kira-|\.kira-|KIRAKIRA/i);
     expect(css).not.toMatch(/#000\b|#000000\b|#333\b|#333333\b/i);
@@ -62,9 +62,9 @@ describe("ai0 compact Material console", () => {
       expect(resolved?.id).toBe(route.id);
 
       const pageHtml = renderToHtml(renderRoutePageView(concretePath));
-      expect(pageHtml).toContain("ai0-main-rounded-card-outlet");
-      expect(pageHtml).toContain("ai0-internal-sticky-sub-nav");
-      expect(pageHtml).toContain("ai0-main-scrollable-body");
+      expect(pageHtml).toContain("kernelbrand-main-rounded-card-outlet");
+      expect(pageHtml).toContain("kernelbrand-internal-sticky-sub-nav");
+      expect(pageHtml).toContain("kernelbrand-main-scrollable-body");
     }
 
     // Legacy paths resolve cleanly to canonical orthogonal routes
@@ -86,7 +86,7 @@ describe("ai0 compact Material console", () => {
       inspectorMode: "trace"
     });
     expect(webchatDoc).toContain("页面不可用");
-    expect(webchatDoc).toContain("ai0-main-rounded-card-outlet");
+    expect(webchatDoc).toContain("kernelbrand-main-rounded-card-outlet");
 
     const sandboxDoc = renderConsoleDocumentHtml({
       pathname: "/sandbox/lab",
@@ -96,5 +96,11 @@ describe("ai0 compact Material console", () => {
     });
     expect(sandboxDoc).toContain("data-sovereignty-mode=\"sandbox\"");
     expect(sandboxDoc).toContain("data-accent-theme=\"astral-blue\"");
+  });
+
+  it("renders the operator's product name in the tab and header as text", () => {
+    const html = renderConsoleDocumentHtml({ productName: "行舟 <&>" });
+    expect(html).toContain("<title>行舟 &lt;&amp;&gt; · 控制台</title>");
+    expect(html).toContain("<span>行舟 &lt;&amp;&gt;</span>");
   });
 });

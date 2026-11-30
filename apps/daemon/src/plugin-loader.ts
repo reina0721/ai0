@@ -3,11 +3,12 @@ import { normalizeAssetUrl, normalizeSlot, pluginAssetPath, readPluginAsset } fr
 import { createHash, randomUUID } from "node:crypto";
 import { mountCarrierProjections, passiveConsoleSlot, resolveEffectiveSkillProjections, type ConfiguredCarriers, type CarrierOrigin, type CarrierProjectors } from "./carrier-projections.js";
 import type { mcpCapabilities } from "./mcp-capabilities.js";
-import { subscribePerceptionSource, type AdmittedSourceObservation } from "@ai0/perception-core";
-import { consoleConfigSchemaFacet, consoleSurfaceFacet, consoleUiSlotFacet, type ExtensionCoreHost, type ExtensionComposition, type ExtensionPackageDefinition } from "@ai0/sdk";
+import { subscribePerceptionSource, type AdmittedSourceObservation } from "@kernelbrand/perception-core";
+import { consoleConfigSchemaFacet, consoleSurfaceFacet, consoleUiSlotFacet, type ExtensionCoreHost, type ExtensionComposition, type ExtensionPackageDefinition } from "@kernelbrand/sdk";
 import {
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync, rmSync,
@@ -18,12 +19,15 @@ import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
-  Ai0ExtensionManifestSchema, type Ai0ExtensionManifest, type PluginConfigField,
+  KernelBrandExtensionManifestSchema, type KernelBrandExtensionManifest, type PluginConfigField,
   type PluginOrigin,
   type RuntimeConsolePage,
   type RuntimeConsoleUiSlot,
   type RuntimePluginDescriptor
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
+
+import { resolveProductDataDirectory, validateDataDirectory } from "../../../scripts/data-directory.mjs";
+import { loadProductConfig } from "../../../scripts/product-config.mjs";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("../../../", import.meta.url)));
 const workspaceToolsId = "builtin.workspace-tools";
@@ -31,7 +35,7 @@ const legacyCommandTimeoutMs = 15_000;
 
 export interface DiscoveredPlugin {
   readonly carrier?: CarrierOrigin;
-  readonly manifest: Ai0ExtensionManifest;
+  readonly manifest: KernelBrandExtensionManifest;
   readonly rootDir: string;
   readonly origin: PluginOrigin;
   readonly generation: string;
@@ -101,7 +105,7 @@ function collectPluginCandidateDirs(root: string): string[] {
   for (const entry of entries) {
     if (!entry.isDirectory() || entry.name.startsWith(".") || entry.name === "node_modules") continue;
     const candidate = join(root, entry.name);
-    if (existsSync(join(candidate, "ai0.extension.json"))) {
+    if (existsSync(join(candidate, "kernelbrand.extension.json"))) {
       results.push(candidate);
       continue;
     }
@@ -111,7 +115,7 @@ function collectPluginCandidateDirs(root: string): string[] {
     for (const sub of nested) {
       if (!sub.isDirectory() || sub.name.startsWith(".") || sub.name === "node_modules") continue;
       const subDir = join(candidate, sub.name);
-      if (existsSync(join(subDir, "ai0.extension.json"))) {
+      if (existsSync(join(subDir, "kernelbrand.extension.json"))) {
         results.push(subDir);
       }
     }
@@ -212,14 +216,13 @@ export class RuntimePluginLoader {
   constructor(private readonly options: PluginLoaderOptions = {}) {
     const builtinDir = resolve(options.builtinPluginsDir ?? join(REPO_ROOT, "plugins"));
     const instancePluginsDir = options.instanceDir ? resolve(join(options.instanceDir, "plugins")) : undefined;
-    const envDirs = (process.env.AI0_PLUGINS_DIR ?? "")
+    const envDirs = (process.env.KERNELBRAND_PLUGINS_DIR ?? "")
       .split(delimiter)
       .map((item) => item.trim())
       .filter(Boolean)
       .map((item) => resolve(item));
     this.userPluginsDir = resolve(
-      options.userPluginsDir ??
-        (process.env.AI0_USER_PLUGINS_DIR?.trim() || join(REPO_ROOT, "user-plugins"))
+      options.userPluginsDir ?? join(resolveProductDataDirectory(), "user-plugins")
     );
     const extraDirs = (options.extraPluginDirs ?? []).map((item) => resolve(item));
 
@@ -240,11 +243,11 @@ export class RuntimePluginLoader {
     this.discovered.clear();
     for (const { dir, origin } of this.roots) {
       for (const pluginDir of collectPluginCandidateDirs(dir)) {
-        const manifestPath = join(pluginDir, "ai0.extension.json");
+        const manifestPath = join(pluginDir, "kernelbrand.extension.json");
         try {
           const parsedJson = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>;
 
-          const manifest = Ai0ExtensionManifestSchema.parse(parsedJson);
+          const manifest = KernelBrandExtensionManifestSchema.parse(parsedJson);
           const missingAssets: string[] = [];
           const uiSlots = (manifest.console_contributions?.ui_slots ?? []).flatMap(slot => {
             const entry = ["contribution_module", "web_stage_module"].includes(slot.widget_type) ? slot.entry_module :
@@ -280,7 +283,7 @@ export class RuntimePluginLoader {
               entry_module_url: slot.entry_module_url, iframe_src_url: slot.iframe_src_url, style_sheet_urls: slot.style_sheet_urls });
           }
           const pageAssets = (manifest.console_contributions?.pages ?? []).flatMap(page => [page.entry_module, ...(page.style_sheets ?? [])]);
-          if (manifest.extension_id === "ai0.console" || manifest.extension_id.startsWith("carrier:") || this.discovered.has(manifest.extension_id)) continue;
+          if (manifest.extension_id === "kernelbrand.console" || manifest.extension_id.startsWith("carrier:") || this.discovered.has(manifest.extension_id)) continue;
           const enabled = overrides?.get(manifest.extension_id) ?? (parsedJson.default_enabled !== false);
           const signature = JSON.stringify([pluginDir, parsedJson, enabled, [...pageAssets, ...modulePaths].map(file => { const path = pluginAssetPath(pluginDir, file); return path ? statSync(path).mtimeMs : null; }), manifest.entry && pluginAssetPath(pluginDir, manifest.entry) ? statSync(pluginAssetPath(pluginDir, manifest.entry)!).mtimeMs : null, missingAssets, uiSlots.flatMap(slot =>
             [slot.entry_module, slot.iframe_src, ...(slot.style_sheets ?? [])].filter((path): path is string => !!path)
@@ -315,7 +318,7 @@ export class RuntimePluginLoader {
       const ceiling = grant?.max_audience_scope ?? "only_owner";
       const audience = ceiling === "public_all" || declaredScope === ceiling
         ? declaredScope : declaredScope === "public_all" ? ceiling : "only_owner";
-      const manifest = Ai0ExtensionManifestSchema.parse({
+      const manifest = KernelBrandExtensionManifestSchema.parse({
         manifest_version: "2.0.0", extension_id: id, version: "1", author: item.id,
         display_name: carrier.kind === "skill" ? carrier.skill.displayName : carrier.server.name,
         ...(carrier.kind === "skill" ? { description: carrier.skill.description } : {}),
@@ -340,7 +343,15 @@ export class RuntimePluginLoader {
   }
 
   async installExternalPlugin(input: InstallExternalPluginInput): Promise<DiscoveredPlugin> {
-    mkdirSync(this.userPluginsDir, { recursive: true });
+    const projectRoot = loadProductConfig().projectRoot;
+    validateDataDirectory(this.userPluginsDir, projectRoot);
+    const installTarget = (id: string) => {
+      const dir = validateDataDirectory(join(this.userPluginsDir, sanitizePluginDirSlug(id)), projectRoot);
+      const manifest = lstatSync(join(dir, "kernelbrand.extension.json"), { throwIfNoEntry: false });
+      if (manifest && (!manifest.isFile() || manifest.nlink !== 1)) throw new Error("无法覆盖链接或特殊插件清单。");
+      return dir;
+    };
+    mkdirSync(this.userPluginsDir, { recursive: true, mode: 0o700 });
 
     let installedId = "";
 
@@ -349,38 +360,38 @@ export class RuntimePluginLoader {
       if (!srcPath || !existsSync(srcPath) || !statSync(srcPath).isDirectory()) {
         throw new Error("指定的本地插件目录不存在或不是文件夹");
       }
-      const manifestFile = join(srcPath, "ai0.extension.json");
+      const manifestFile = join(srcPath, "kernelbrand.extension.json");
       if (!existsSync(manifestFile)) {
-        throw new Error("目标目录缺少标准清单文件 ai0.extension.json");
+        throw new Error("目标目录缺少标准清单文件 kernelbrand.extension.json");
       }
       const rawJson = JSON.parse(readFileSync(manifestFile, "utf8")) as Record<string, unknown>;
-      const manifest = Ai0ExtensionManifestSchema.parse(rawJson);
-      if (manifest.extension_id === "ai0.console") {
+      const manifest = KernelBrandExtensionManifestSchema.parse(rawJson);
+      if (manifest.extension_id === "kernelbrand.console") {
         throw new Error("禁止覆盖内置控制台标识");
       }
       const existing = this.discovered.get(manifest.extension_id);
       if (existing?.origin === "builtin") {
         throw new Error(`无法覆盖内置官方插件：${manifest.extension_id}`);
       }
-      const targetDir = join(this.userPluginsDir, sanitizePluginDirSlug(manifest.extension_id));
+      const targetDir = installTarget(manifest.extension_id);
       rmSync(targetDir, { recursive: true, force: true });
       cpSync(srcPath, targetDir, { recursive: true });
       installedId = manifest.extension_id;
     } else if (input.source === "manifest_bundle") {
       if (!input.manifest || typeof input.manifest !== "object") {
-        throw new Error("请提供合法的 ai0.extension.json 清单对象");
+        throw new Error("请提供合法的 kernelbrand.extension.json 清单对象");
       }
-      const manifest = Ai0ExtensionManifestSchema.parse(input.manifest);
-      if (manifest.extension_id === "ai0.console") {
+      const manifest = KernelBrandExtensionManifestSchema.parse(input.manifest);
+      if (manifest.extension_id === "kernelbrand.console") {
         throw new Error("禁止覆盖内置控制台标识");
       }
       const existing = this.discovered.get(manifest.extension_id);
       if (existing?.origin === "builtin") {
         throw new Error(`无法覆盖内置官方插件：${manifest.extension_id}`);
       }
-      const targetDir = join(this.userPluginsDir, sanitizePluginDirSlug(manifest.extension_id));
+      const targetDir = installTarget(manifest.extension_id);
       mkdirSync(targetDir, { recursive: true });
-      writeFileSync(join(targetDir, "ai0.extension.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+      writeFileSync(join(targetDir, "kernelbrand.extension.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
       installedId = manifest.extension_id;
     } else if (input.source === "market") {
       const entryId = input.marketEntryId?.trim();
@@ -391,7 +402,7 @@ export class RuntimePluginLoader {
       if (this.discovered.get(entry.id)?.origin === "builtin") {
         return this.discovered.get(entry.id)!;
       }
-      const manifest: Ai0ExtensionManifest = Ai0ExtensionManifestSchema.parse({
+      const manifest: KernelBrandExtensionManifest = KernelBrandExtensionManifestSchema.parse({
         manifest_version: "2.0.0",
         extension_id: entry.id,
         display_name: entry.displayName,
@@ -407,9 +418,9 @@ export class RuntimePluginLoader {
           ? { console_contributions: { config_fields: entry.configFields } }
           : {})
       });
-      const targetDir = join(this.userPluginsDir, sanitizePluginDirSlug(manifest.extension_id));
+      const targetDir = installTarget(manifest.extension_id);
       mkdirSync(targetDir, { recursive: true });
-      writeFileSync(join(targetDir, "ai0.extension.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+      writeFileSync(join(targetDir, "kernelbrand.extension.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
       installedId = manifest.extension_id;
     } else {
       throw new Error("不支持的扩展安装来源类型");

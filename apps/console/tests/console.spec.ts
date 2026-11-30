@@ -7,7 +7,7 @@ test("all console URLs render distinct workspaces on direct load", async ({ page
   for (const route of CONSOLE_ROUTES) {
     await page.goto(route.defaultConcretePath ?? route.path);
     await expect(page.locator("main[data-workspace-id='" + route.id + "']")).toBeVisible();
-    await expect(page.locator(".ai0-main-scrollable-body").first()).toBeVisible();
+    await expect(page.locator(".kernelbrand-main-scrollable-body").first()).toBeVisible();
   }
   expect(failures).toEqual([]);
 });
@@ -22,7 +22,7 @@ test("desktop density, compact navigation, and six theme combinations", async ({
       await expect(page.locator("[data-console-root]")).toHaveAttribute("data-appearance", appearance);
     }
   }
-  await expect(page.locator(".ai0-hybrid-top-bar")).toHaveCSS("height", "48px");
+  await expect(page.locator(".kernelbrand-hybrid-top-bar")).toHaveCSS("height", "48px");
   await expect(page.locator("main")).toHaveCSS("border-top-left-radius", "16px");
   await expect(page.getByRole("navigation", { name: "控制台主导航" }).locator("[data-nav-group]:not([data-nav-group=plugins]) [data-nav-path]")).toHaveCount(16);
 

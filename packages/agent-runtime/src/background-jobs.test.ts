@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { AgentBackgroundJobSpec, AgentToolScope } from "@ai0/protocol";
+import type { AgentBackgroundJobSpec, AgentToolScope } from "@kernelbrand/protocol";
 import { ScopedBackgroundJobs } from "./subsystems/background-jobs.js";
 
 function deferred() {

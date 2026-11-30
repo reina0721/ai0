@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ExtensionCoreHost, cognitionAttentionArbitratorFacet, cognitionContextContributorFacet, cognitionStateDynamicsFacet, expressionIntentDecoratorFacet, perceptionFilterFacet } from "@ai0/sdk";
-import type { CommunicativeIntentEnvelope, InteractionChannel } from "@ai0/protocol";
+import { ExtensionCoreHost, cognitionAttentionArbitratorFacet, cognitionContextContributorFacet, cognitionStateDynamicsFacet, expressionIntentDecoratorFacet, perceptionFilterFacet } from "@kernelbrand/sdk";
+import type { CommunicativeIntentEnvelope, InteractionChannel } from "@kernelbrand/protocol";
 import attention from "../src/index.js";
 import homeostasis from "../../companion-homeostasis/src/index.js";
 import lorebook from "../../lorebook-contributor/src/index.js";

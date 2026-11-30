@@ -1,5 +1,5 @@
-import { computeToolInputDigest, resolveTurnActiveTaint, type AgentBindings, type AgentOptions } from "@ai0/agent-core";
-import { TaintLevelSchema, type TaintLevel } from "@ai0/protocol";
+import { computeToolInputDigest, resolveTurnActiveTaint, type AgentBindings, type AgentOptions } from "@kernelbrand/agent-core";
+import { TaintLevelSchema, type TaintLevel } from "@kernelbrand/protocol";
 import type { AdmittedAgentObservation } from "./composed-agent.js";
 
 export const DEFAULT_SESSION_ID = "session:default";

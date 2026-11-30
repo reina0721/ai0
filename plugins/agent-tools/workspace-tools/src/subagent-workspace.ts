@@ -4,7 +4,7 @@ import { lstat, mkdir, mkdtemp, open, readdir, realpath, rm, writeFile } from "n
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
-import type { AgentWorkspaceIsolation, AgentToolScope } from "@ai0/protocol";
+import type { AgentWorkspaceIsolation, AgentToolScope } from "@kernelbrand/protocol";
 import { sanitizeEnvironment } from "./child-process.js";
 import type { WorkspaceChangeSets } from "./change-set-tools.js";
 import { IGNORED_SEARCH_DIRS, sha256Hex } from "./file-policy.js";
@@ -22,15 +22,15 @@ async function git(cwd: string, args: string[], signal?: AbortSignal) {
     { cwd, signal, timeout: 30_000, windowsHide: true, maxBuffer: 8 * 1024 * 1024, env })).stdout;
 }
 
-function excluded(path: string): boolean {
-  return isSensitiveWorkspacePath(path) || path.split("/").some(part => IGNORED_SEARCH_DIRS.has(part.toLowerCase()));
+function excluded(root: string, path: string): boolean {
+  return isSensitiveWorkspacePath(path, root) || path.split("/").some(part => IGNORED_SEARCH_DIRS.has(part.toLowerCase()));
 }
 
 async function* walk(root: string, prefix = "", visited = { count: 0 }): AsyncGenerator<string> {
   for (const entry of await readdir(join(root, prefix), { withFileTypes: true })) {
     if (++visited.count > MAX_FILES) throw new Error("SUBAGENT_WORKSPACE_FILE_LIMIT");
     const path = prefix ? prefix + "/" + entry.name : entry.name;
-    if (excluded(path)) continue;
+    if (excluded(root, path)) continue;
     if (entry.isDirectory()) yield* walk(root, path, visited);
     else if (entry.isFile()) yield path;
   }
@@ -66,7 +66,7 @@ async function snapshot(root: string, paths: Iterable<string> | AsyncIterable<st
   for await (const path of paths) {
     signal.throwIfAborted();
     if (++visited > MAX_FILES) throw new Error("SUBAGENT_WORKSPACE_FILE_LIMIT");
-    if (!path || excluded(path) || files.has(path)) continue;
+    if (!path || excluded(root, path) || files.has(path)) continue;
     const candidate = resolve(root, path);
     try {
       const stats = await lstat(candidate);
@@ -93,7 +93,7 @@ async function snapshot(root: string, paths: Iterable<string> | AsyncIterable<st
 /** Copy the working bytes, including uncommitted edits, without checking out Git filters or hooks. */
 export async function prepareSubagentWorkspace(parentRoot: string, parentScope: AgentToolScope,
   changes: WorkspaceChangeSets, signal: AbortSignal): Promise<AgentWorkspaceIsolation & { root: string }> {
-  const directory = await realpath(await mkdtemp(join(tmpdir(), "ai0-subagent-")));
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "kernelbrand-subagent-")));
   const worktree = join(directory, basename(directory));
   let gitRoot: string | undefined;
   let cleanup: Promise<void> | undefined;

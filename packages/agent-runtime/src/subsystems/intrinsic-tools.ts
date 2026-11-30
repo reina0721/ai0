@@ -1,6 +1,6 @@
-import { agentToolProviderFacet } from "@ai0/agent-core";
+import { agentToolProviderFacet } from "@kernelbrand/agent-core";
 import { askUserTool } from "./user-question-tool.js";
-import type { AgencyTaskRecord } from "@ai0/cognition-core";
+import type { AgencyTaskRecord } from "@kernelbrand/cognition-core";
 import type {
   ActiveKitSnapshot,
   DynamicContractCoordinates,
@@ -14,7 +14,7 @@ import type {
   FacetRegistration,
   ScopedExtensionPolicy,
   ServiceContract
-} from "@ai0/extension-core";
+} from "@kernelbrand/extension-core";
 import type {
   AgentToolDefinition,
   AgentToolExecutionContext,
@@ -30,9 +30,9 @@ import type {
   StateDomain,
   SubagentDelegationResult,
   SubagentDelegationParams
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
-export type { BackgroundSubagentRecord, SubagentDelegationParams, SubagentDelegationResult, SubagentMailboxMessage } from "@ai0/protocol";
+export type { BackgroundSubagentRecord, SubagentDelegationParams, SubagentDelegationResult, SubagentMailboxMessage } from "@kernelbrand/protocol";
 
 export const INTRINSIC_TOOLS_PACKAGE_ID = "runtime.intrinsic";
 

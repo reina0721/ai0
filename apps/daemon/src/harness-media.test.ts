@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { UpstreamModelClient, ModelRequestJournal, type LlmProviderConfig } from "@ai0/model-providers";
-import type { AgentStepManifest, PreparedAgentRequest } from "@ai0/protocol";
+import { UpstreamModelClient, ModelRequestJournal, type LlmProviderConfig } from "@kernelbrand/model-providers";
+import type { AgentStepManifest, PreparedAgentRequest } from "@kernelbrand/protocol";
 import { createUpstreamAgentAdapter } from "./upstream-agent-adapter.js";
 
 const manifest: AgentStepManifest = { step:1,stepId:"media/1",model:{id:"vision"},tools:[],fragments:[],prefixFingerprint:"prefix",fingerprint:"media" };

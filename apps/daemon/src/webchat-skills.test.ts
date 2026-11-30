@@ -2,13 +2,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentModelAdapterFacet } from "@ai0/sdk";
-import { writeExtensionRuntimeConfig } from "@ai0/storage";
+import { agentModelAdapterFacet } from "@kernelbrand/sdk";
+import { writeExtensionRuntimeConfig } from "@kernelbrand/storage";
 import { expect, it } from "vitest";
 import { createDefaultDaemonRuntime, createUnifiedDaemonHttpApp } from "./index.js";
 
 it("activates a project skill from authenticated WebChat, keeps arguments in the user lane, and restricts resource access by session and revision", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "ai0-webchat-skill-"));
+  const directory = mkdtempSync(join(tmpdir(), "kernelbrand-webchat-skill-"));
   const instance = join(directory, "skills.agent");
   const workspace = join(realpathSync.native(directory), "workspace");
   const skillDir = join(workspace, ".agents", "skills", "fixture-review");
@@ -78,7 +78,7 @@ Fixture review for $ARGUMENTS
     });
     const app = createUnifiedDaemonHttpApp(runtime);
     await runtime.refreshCapabilities();
-    const headers = { "x-ai0-owner-token": token, "x-ai0-channel-id": "builtin.webchat", "content-type": "application/json" };
+    const headers = { "x-kernelbrand-owner-token": token, "x-kernelbrand-channel-id": "builtin.webchat", "content-type": "application/json" };
     const path = "/protocol/v0/channel/runs";
     const run = async (thread: string, text: string) => {
       const requestId = randomUUID();

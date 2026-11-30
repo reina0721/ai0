@@ -1,13 +1,13 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CharacterCardV3Schema } from "@ai0/protocol";
-import { readConsoleStudioConfig, readInstanceArchiveConfig, writeConsoleStudioConfig } from "@ai0/storage";
+import { CharacterCardV3Schema } from "@kernelbrand/protocol";
+import { readConsoleStudioConfig, readInstanceArchiveConfig, writeConsoleStudioConfig } from "@kernelbrand/storage";
 import { expect, it } from "vitest";
 import { createDefaultDaemonRuntime, createUnifiedDaemonHttpApp } from "./index.js";
 
 it("exports the selected archive's current role only to Owner and preserves the source card across instances", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-card-http-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-card-http-"));
   const legacy = join(root, "legacy.agent");
   const owner = "fixture-card-export-owner";
   const runtime = createDefaultDaemonRuntime({ instanceDir: legacy, ownerMasterToken: owner });
@@ -15,7 +15,7 @@ it("exports the selected archive's current role only to Owner and preserves the 
   const api = "/api/admin/v1";
   const request = (path: string, method = "GET", body?: unknown, authorized = true) => app.request(api + path, {
     method,
-    headers: { "content-type": "application/json", ...(authorized ? { "x-ai0-owner-token": owner } : {}) },
+    headers: { "content-type": "application/json", ...(authorized ? { "x-kernelbrand-owner-token": owner } : {}) },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {})
   });
   const raw = {
@@ -68,7 +68,7 @@ it("exports the selected archive's current role only to Owner and preserves the 
 
     const studio = readConsoleStudioConfig(second.instanceDir);
     const studioPost = (path: string, body: unknown) => app.request("/api/studio/" + path, { method: "POST",
-      headers: { "content-type": "application/json", "x-ai0-owner-token": owner }, body: JSON.stringify(body) });
+      headers: { "content-type": "application/json", "x-kernelbrand-owner-token": owner }, body: JSON.stringify(body) });
     const newCard = CharacterCardV3Schema.parse({ ...studio.agentStudio.currentCharacterCard,
       data: { name: "Draft", system_prompt: "A new structured draft.", post_history_instructions: "Late field." } });
     const structuredConfig = { ...studio, agentStudio: { ...studio.agentStudio, currentCharacterCard: newCard } };

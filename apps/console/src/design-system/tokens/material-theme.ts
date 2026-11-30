@@ -6,57 +6,57 @@ function consoleRoot(): HTMLElement | null {
 
 function createConsoleMaterialTheme(mode: "light" | "dark") {
   return createTheme({
-    cssVariables: { cssVarPrefix: "ai0-mui", nativeColor: true },
+    cssVariables: { cssVarPrefix: "kernelbrand-mui", nativeColor: true },
     palette: {
       mode,
-      primary: { main: "var(--ai0-action-fill)", contrastText: "var(--ai0-action-text)" },
-      secondary: { main: "var(--ai0-accent-secondary)" },
+      primary: { main: "var(--kernelbrand-action-fill)", contrastText: "var(--kernelbrand-action-text)" },
+      secondary: { main: "var(--kernelbrand-accent-secondary)" },
       text: {
-        primary: "var(--ai0-on-surface)",
-        secondary: "var(--ai0-on-surface-muted)",
-        disabled: "var(--ai0-interaction-disabled)"
+        primary: "var(--kernelbrand-on-surface)",
+        secondary: "var(--kernelbrand-on-surface-muted)",
+        disabled: "var(--kernelbrand-interaction-disabled)"
       },
       background: {
-        default: "var(--ai0-surface-frame-base)",
-        paper: "var(--ai0-surface-main-card)"
+        default: "var(--kernelbrand-surface-frame-base)",
+        paper: "var(--kernelbrand-surface-main-card)"
       },
-      divider: "var(--ai0-line)",
+      divider: "var(--kernelbrand-line)",
       action: {
-        hover: "var(--ai0-interaction-hover)",
-        selected: "var(--ai0-accent-tint)",
-        disabled: "var(--ai0-interaction-disabled)",
-        disabledBackground: "var(--ai0-interaction-hover)"
+        hover: "var(--kernelbrand-interaction-hover)",
+        selected: "var(--kernelbrand-accent-tint)",
+        disabled: "var(--kernelbrand-interaction-disabled)",
+        disabledBackground: "var(--kernelbrand-interaction-hover)"
       },
-      error: { main: "var(--ai0-danger)" },
-      warning: { main: "var(--ai0-warning)" },
-      success: { main: "var(--ai0-success)" }
+      error: { main: "var(--kernelbrand-danger)" },
+      warning: { main: "var(--kernelbrand-warning)" },
+      success: { main: "var(--kernelbrand-success)" }
     },
     typography: {
-      fontFamily: "var(--ai0-font-sans)",
+      fontFamily: "var(--kernelbrand-font-sans)",
       fontSize: 13,
       button: { textTransform: "none", fontWeight: 560 }
     },
     shape: { borderRadius: 8 },
     components: {
       MuiBackdrop: {
-        styleOverrides: { root: { "&:not(.MuiBackdrop-invisible)": { backgroundColor: "var(--ai0-overlay)" } } }
+        styleOverrides: { root: { "&:not(.MuiBackdrop-invisible)": { backgroundColor: "var(--kernelbrand-overlay)" } } }
       },
       MuiDialog: {
         defaultProps: { container: consoleRoot, transitionDuration: 180 },
         styleOverrides: {
-          paper: { border: "1px solid var(--ai0-line)", borderRadius: 14, boxShadow: "var(--ai0-shadow-float)" }
+          paper: { border: "1px solid var(--kernelbrand-line)", borderRadius: 14, boxShadow: "var(--kernelbrand-shadow-float)" }
         }
       },
       MuiDrawer: {
         defaultProps: { ModalProps: { container: consoleRoot }, transitionDuration: 220 },
         styleOverrides: {
-          paper: { borderColor: "var(--ai0-line)", boxShadow: "var(--ai0-shadow-float)" }
+          paper: { borderColor: "var(--kernelbrand-line)", boxShadow: "var(--kernelbrand-shadow-float)" }
         }
       },
       MuiPopover: { defaultProps: { container: consoleRoot } },
       MuiPopper: { defaultProps: { container: consoleRoot } },
       MuiMenu: {
-        styleOverrides: { paper: { border: "1px solid var(--ai0-line)", boxShadow: "var(--ai0-shadow-float)" } }
+        styleOverrides: { paper: { border: "1px solid var(--kernelbrand-line)", boxShadow: "var(--kernelbrand-shadow-float)" } }
       },
       MuiMenuItem: {
         defaultProps: { dense: true },
@@ -64,20 +64,20 @@ function createConsoleMaterialTheme(mode: "light" | "dark") {
       },
       MuiPaper: {
         styleOverrides: {
-          root: { backgroundColor: "var(--ai0-surface-main-card)", backgroundImage: "none", color: "var(--ai0-on-surface)" }
+          root: { backgroundColor: "var(--kernelbrand-surface-main-card)", backgroundImage: "none", color: "var(--kernelbrand-on-surface)" }
         }
       },
       MuiButtonBase: {
         styleOverrides: {
           root: {
-            "&.Mui-focusVisible": { outline: "2px solid var(--ai0-focus-ring)", outlineOffset: "-2px" }
+            "&.Mui-focusVisible": { outline: "2px solid var(--kernelbrand-focus-ring)", outlineOffset: "-2px" }
           }
         }
       },
       MuiButton: {
         defaultProps: { size: "small", disableElevation: true },
         styleOverrides: {
-          root: { minHeight: "var(--ai0-ctrl-height-md)", fontSize: "12.5px" }
+          root: { minHeight: "var(--kernelbrand-ctrl-height-md)", fontSize: "12.5px" }
         }
       },
       MuiInputBase: {
@@ -85,35 +85,35 @@ function createConsoleMaterialTheme(mode: "light" | "dark") {
           root: { color: "inherit", font: "inherit" },
           input: {
             font: "inherit",
-            "&::placeholder": { color: "var(--ai0-on-surface-subtle)", opacity: 1 },
-            "&.Mui-disabled": { WebkitTextFillColor: "var(--ai0-interaction-disabled)" }
+            "&::placeholder": { color: "var(--kernelbrand-on-surface-subtle)", opacity: 1 },
+            "&.Mui-disabled": { WebkitTextFillColor: "var(--kernelbrand-interaction-disabled)" }
           }
         }
       },
       MuiOutlinedInput: {
         styleOverrides: {
           root: {
-            backgroundColor: "var(--ai0-surface-container-low)",
-            "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "var(--ai0-on-surface-subtle)" },
-            "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: "var(--ai0-focus-ring)" }
+            backgroundColor: "var(--kernelbrand-surface-container-low)",
+            "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "var(--kernelbrand-on-surface-subtle)" },
+            "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: "var(--kernelbrand-focus-ring)" }
           },
-          notchedOutline: { borderColor: "var(--ai0-line)" }
+          notchedOutline: { borderColor: "var(--kernelbrand-line)" }
         }
       },
       MuiTableCell: {
-        styleOverrides: { root: { borderColor: "var(--ai0-line)" } }
+        styleOverrides: { root: { borderColor: "var(--kernelbrand-line)" } }
       },
       MuiTooltip: {
         defaultProps: { arrow: true, enterDelay: 300 },
         styleOverrides: {
           tooltip: {
-            backgroundColor: "var(--ai0-surface-container-high)",
-            color: "var(--ai0-on-surface)",
-            border: "1px solid var(--ai0-line)",
-            boxShadow: "var(--ai0-shadow-float)",
+            backgroundColor: "var(--kernelbrand-surface-container-high)",
+            color: "var(--kernelbrand-on-surface)",
+            border: "1px solid var(--kernelbrand-line)",
+            boxShadow: "var(--kernelbrand-shadow-float)",
             fontSize: "12px"
           },
-          arrow: { color: "var(--ai0-surface-container-high)" }
+          arrow: { color: "var(--kernelbrand-surface-container-high)" }
         }
       }
     }

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { CompactInput, CompactSelect, RippleButton } from "../design-system/primitives/index.js";
 import { WorkspaceRow, WorkspaceSection } from "./workspace-layout.js";
-import type { WorkspaceChangePreview as ChangePreview } from "@ai0/protocol";
+import type { WorkspaceChangePreview as ChangePreview } from "@kernelbrand/protocol";
 import type { WorkspaceInvoke } from "./developer-workspace.js";
 
 const kinds = { create: "新建", modify: "修改", delete: "删除", rename: "重命名" };

@@ -55,11 +55,11 @@ export function CommandPaletteModal(props: CommandPaletteModalProps): ReactEleme
       onClose={close}
       fullWidth
       maxWidth="sm"
-      aria-labelledby="ai0-command-title"
-      className="ai0-command-palette-modal"
+      aria-labelledby="kernelbrand-command-title"
+      className="kernelbrand-command-palette-modal"
       slotProps={{ transition: { onEntered: () => searchInput.current?.focus() } }}
     >
-      <DialogTitle className="ai0-command-palette-title" id="ai0-command-title">
+      <DialogTitle className="kernelbrand-command-palette-title" id="kernelbrand-command-title">
         <span>快速跳转</span>
         <RippleButton size="sm" variant="ghost" ariaLabel="关闭命令面板" onClick={close}>Esc</RippleButton>
       </DialogTitle>
@@ -75,7 +75,7 @@ export function CommandPaletteModal(props: CommandPaletteModalProps): ReactEleme
         getOptionKey={(item) => item.id}
         getOptionLabel={(item) => item.label}
         inputValue={props.query ?? localQuery}
-        className="ai0-command-palette-search"
+        className="kernelbrand-command-palette-search"
         onClose={(_, reason) => { if (reason === "escape") close(); }}
         onInputChange={(_, value, reason) => {
           if (reason === "input") {
@@ -94,7 +94,7 @@ export function CommandPaletteModal(props: CommandPaletteModalProps): ReactEleme
           if (item.path) props.onNavigate?.(item.path);
           item.onSelect?.();
         }}
-        slotProps={{ popper: { className: "ai0-command-results" } }}
+        slotProps={{ popper: { className: "kernelbrand-command-results" } }}
         renderOption={({ key, ...attrs }, item) => (
           <li key={key} {...attrs} data-command-id={item.id}>
             <strong>{item.label}</strong>

@@ -1,11 +1,11 @@
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
-import type { EpistemicType, MemoryTier } from "@ai0/protocol";
+import type { EpistemicType, MemoryTier } from "@kernelbrand/protocol";
 
 const DEFAULT_QUERY_LIMIT = 100;
 
 export const EMBEDDING_DIMENSIONS = 16;
 
-export const TARGET_INSTANCE_STORAGE_KEY = "__ai0_target_instance";
+export const TARGET_INSTANCE_STORAGE_KEY = "__kernelbrand_target_instance";
 
 export function normalizeStorageMemoryTier(tier: string): MemoryTier {
   if (

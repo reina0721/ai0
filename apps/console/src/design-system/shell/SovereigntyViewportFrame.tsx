@@ -39,11 +39,11 @@ export function SovereigntyViewportFrame(
       data-target-instance={props.targetInstance}
       data-sovereignty={sandbox ? "sandbox" : "live"}
       data-sovereignty-color={colors.primary}
-      className={`ai0-sovereignty-viewport-frame${props.className ? ` ${props.className}` : ""}`}
+      className={`kernelbrand-sovereignty-viewport-frame${props.className ? ` ${props.className}` : ""}`}
     >
       {props.topBar}
       {sandbox ? (
-        <div className="ai0-sandbox-ribbon">
+        <div className="kernelbrand-sandbox-ribbon">
           <span>
             <strong>SANDBOX</strong> · 时钟推进与模拟事件写入隔离实例。
           </span>
@@ -62,7 +62,7 @@ export function SovereigntyViewportFrame(
           </Link>
         </div>
       ) : null}
-      <div className="ai0-sovereignty-viewport-frame__workspace">
+      <div className="kernelbrand-sovereignty-viewport-frame__workspace">
         {props.navigationRail}
         {mainContent}
         {props.contextInspector}

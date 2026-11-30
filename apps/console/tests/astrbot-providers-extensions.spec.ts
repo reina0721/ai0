@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("verifies AstrBot-grade Extension Center (Installed Plugins + Schema Drawer + Market + MCP + Disk Skills + Automation)", async ({ page }) => {
-  const screenshotDir = process.env.AI0_WALKTHROUGH_SCREENSHOT_DIR;
+  const screenshotDir = process.env.KERNELBRAND_WALKTHROUGH_SCREENSHOT_DIR;
   const pageErrors: string[] = [];
   page.on("pageerror", (err) => pageErrors.push(err.message));
 
@@ -10,11 +10,11 @@ test("verifies AstrBot-grade Extension Center (Installed Plugins + Schema Drawer
 
   // 1. Installed Plugins Tab: 5 pure AstrBot-style tabs, bordered cards, compact non-stretched footer buttons
   await expect(page.getByRole("heading", { name: "已安装插件", exact: true })).toBeVisible();
-  await expect(page.locator(".ai0-workspace-tab", { hasText: "已安装插件" })).toBeVisible();
-  await expect(page.locator(".ai0-workspace-tab", { hasText: "扩展市场" })).toBeVisible();
-  await expect(page.locator(".ai0-workspace-tab", { hasText: "MCP 服务" })).toBeVisible();
-  await expect(page.locator(".ai0-workspace-tab", { hasText: "技能 (Skills)" })).toBeVisible();
-  await expect(page.locator(".ai0-workspace-tab", { hasText: "指令与自动化" })).toBeVisible();
+  await expect(page.locator(".kernelbrand-workspace-tab", { hasText: "已安装插件" })).toBeVisible();
+  await expect(page.locator(".kernelbrand-workspace-tab", { hasText: "扩展市场" })).toBeVisible();
+  await expect(page.locator(".kernelbrand-workspace-tab", { hasText: "MCP 服务" })).toBeVisible();
+  await expect(page.locator(".kernelbrand-workspace-tab", { hasText: "技能 (Skills)" })).toBeVisible();
+  await expect(page.locator(".kernelbrand-workspace-tab", { hasText: "指令与自动化" })).toBeVisible();
 
   const dreamCard = page.locator('[data-plugin-card="community.organ.dream-journal"]');
   await expect(dreamCard).toBeVisible();
@@ -51,7 +51,7 @@ test("verifies AstrBot-grade Extension Center (Installed Plugins + Schema Drawer
   await expect(detailsDrawer).toHaveCount(0);
 
   // 2. Extension Market Tab: install a community extension, then cleanly uninstall it on Installed Plugins tab
-  await page.locator(".ai0-workspace-tab", { hasText: "扩展市场" }).click();
+  await page.locator(".kernelbrand-workspace-tab", { hasText: "扩展市场" }).click();
   await expect(page).toHaveURL(/\/capabilities\/extensions\/market$/);
   const pomodoroMarketCard = page.locator('[data-market-card="community.organ.pomodoro-companion"]');
   await expect(pomodoroMarketCard).toBeVisible();
@@ -61,7 +61,7 @@ test("verifies AstrBot-grade Extension Center (Installed Plugins + Schema Drawer
   await pomodoroMarketCard.locator('[data-market-install="community.organ.pomodoro-companion"]').click();
   await expect(pomodoroMarketCard.getByText("已安装", { exact: true })).toBeVisible();
 
-  await page.locator(".ai0-workspace-tab", { hasText: "已安装插件" }).click();
+  await page.locator(".kernelbrand-workspace-tab", { hasText: "已安装插件" }).click();
   const pomodoroInstalled = page.locator('[data-plugin-card="community.organ.pomodoro-companion"]');
   await expect(pomodoroInstalled).toBeVisible();
   await pomodoroInstalled.locator('[data-plugin-uninstall="community.organ.pomodoro-companion"]').click();
@@ -69,7 +69,7 @@ test("verifies AstrBot-grade Extension Center (Installed Plugins + Schema Drawer
   await expect(pomodoroInstalled).toHaveCount(0);
 
   // 3. Dedicated MCP Servers Tab: JSON Paste Import + Delete Cleanup
-  await page.locator(".ai0-workspace-tab", { hasText: "MCP 服务" }).click();
+  await page.locator(".kernelbrand-workspace-tab", { hasText: "MCP 服务" }).click();
   await expect(page).toHaveURL(/\/capabilities\/extensions\/mcp$/);
   await expect(page.getByRole("heading", { name: "MCP 服务", exact: true })).toBeVisible();
   if (screenshotDir) {
@@ -88,7 +88,7 @@ test("verifies AstrBot-grade Extension Center (Installed Plugins + Schema Drawer
   await expect(tempMcpCard).toHaveCount(0);
 
   // 4. Dedicated Disk-Backed Skills Tab: shows real plugin-bundled SKILL.md + create & delete user SKILL.md
-  await page.locator(".ai0-workspace-tab", { hasText: "技能 (Skills)" }).click();
+  await page.locator(".kernelbrand-workspace-tab", { hasText: "技能 (Skills)" }).click();
   await expect(page).toHaveURL(/\/capabilities\/extensions\/skills$/);
   await expect(page.getByRole("heading", { name: "技能 (Skills)", exact: true })).toBeVisible();
   await expect(page.locator('[data-skill-card="community.skill.daily-github-companion-review"]')).toBeVisible();
@@ -107,7 +107,7 @@ test("verifies AstrBot-grade Extension Center (Installed Plugins + Schema Drawer
   await expect(tempSkillCard).toHaveCount(0);
 
   // 5. Commands & Automation Tab
-  await page.locator(".ai0-workspace-tab", { hasText: "指令与自动化" }).click();
+  await page.locator(".kernelbrand-workspace-tab", { hasText: "指令与自动化" }).click();
   await expect(page).toHaveURL(/\/capabilities\/extensions\/automation$/);
   await expect(page.getByRole("heading", { name: "指令与自动化", exact: true })).toBeVisible();
 

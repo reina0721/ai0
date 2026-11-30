@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cognitionContextContributorFacet } from "@ai0/sdk";
+import { cognitionContextContributorFacet } from "@kernelbrand/sdk";
 import {
   distillSillyTavernCard,
   LorebookMatcher,

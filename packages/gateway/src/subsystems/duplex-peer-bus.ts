@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
-import { VirtualClock, type IVirtualClock } from "@ai0/cognition-core";
-import { validateJsonSchemaStructural, type ExtensionCoreHost } from "@ai0/extension-core";
-import type { DebounceBatch } from "@ai0/perception-core";
+import { VirtualClock, type IVirtualClock } from "@kernelbrand/cognition-core";
+import { validateJsonSchemaStructural, type ExtensionCoreHost } from "@kernelbrand/extension-core";
+import type { DebounceBatch } from "@kernelbrand/perception-core";
 import {
   ControlSignalSchema,
   DeliveryReceiptSchema,
@@ -23,7 +23,7 @@ import {
   type RemoteKitInvokeParams,
   type RemoteKitRegistrationParams,
   type VenueType
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import { enforceAudienceScope } from "../kernel/audience-ceiling.js";
 import type { ChannelProtocolGateway, GatewayPerceptionEnvelope, InterruptionRecord } from "./channel-ws-server.js";
 import type { ScopedCapabilityClaims } from "../kernel/capability-token.js";
@@ -263,8 +263,8 @@ interface ActivePeerEntry {
 
 /**
  * Full-Duplex Peer Bus (`/protocol/v0/ws`, distilled from AIRI's `server-runtime` + `plugin-sdk` Kits):
- * Multiplexes `ai0.handshake`, `ai0.perception`, `ai0.receipt`, `ai0.control`, `ai0.kit_register`,
- * `ai0.kit_invoke`, `ai0.contract_announce`, and server-pushed `ai0.expression` / `ai0.stream_event`
+ * Multiplexes `kernelbrand.handshake`, `kernelbrand.perception`, `kernelbrand.receipt`, `kernelbrand.control`, `kernelbrand.kit_register`,
+ * `kernelbrand.kit_invoke`, `kernelbrand.contract_announce`, and server-pushed `kernelbrand.expression` / `kernelbrand.stream_event`
  * over WebSocket or IPC transports with ScopedCapabilityToken ceiling enforcement and automatic cleanup.
  */
 export class DuplexPeerBus {
@@ -382,7 +382,7 @@ export class DuplexPeerBus {
       peer.transport.send(
         JSON.stringify({
           jsonrpc: "2.0",
-          method: "ai0.expression",
+          method: "kernelbrand.expression",
           params: validated
         })
       );
@@ -393,7 +393,7 @@ export class DuplexPeerBus {
 
   broadcastStreamEvent(channelId: string | undefined, event: Readonly<Record<string, unknown>>): number {
     let sent = 0;
-    const serialized = JSON.stringify({ type: "ai0.stream_event", event });
+    const serialized = JSON.stringify({ type: "kernelbrand.stream_event", event });
     for (const peer of this.peers.values()) {
       if (!peer.info) continue;
       if (channelId && peer.info.channelId !== channelId) continue;
@@ -411,7 +411,7 @@ export class DuplexPeerBus {
       peer.transport.send(
         JSON.stringify({
           jsonrpc: "2.0",
-          method: "ai0.control",
+          method: "kernelbrand.control",
           params: validated
         })
       );
@@ -499,7 +499,7 @@ export class DuplexPeerBus {
     const reqId = "id" in msg ? msg.id : undefined;
 
     try {
-      if (msg.method === "ai0.handshake") {
+      if (msg.method === "kernelbrand.handshake") {
         const manifest = HandshakeManifestSchema.parse(msg.params);
         const claims = this.options.gateway.verifyScopedCapabilityToken(manifest.auth_token, this.options.secretKey);
         this.options.validateHandshake?.(claims);
@@ -520,12 +520,12 @@ export class DuplexPeerBus {
       }
 
       if (!peer.info) {
-        this.sendRpcError(peer, reqId, -32001, "HANDSHAKE_REQUIRED: send ai0.handshake first");
+        this.sendRpcError(peer, reqId, -32001, "HANDSHAKE_REQUIRED: send kernelbrand.handshake first");
         return;
       }
 
       switch (msg.method) {
-        case "ai0.perception": {
+        case "kernelbrand.perception": {
           const outcome = await this.options.gateway.handlePerceptionAsync(
             peer.info.sessionId,
             PerceptionEnvelopeSchema.parse(msg.params)
@@ -541,7 +541,7 @@ export class DuplexPeerBus {
           return;
         }
 
-        case "ai0.receipt": {
+        case "kernelbrand.receipt": {
           const interruption = this.options.gateway.handleDeliveryReceipt(DeliveryReceiptSchema.parse(msg.params));
           if (interruption) {
             this.options.onDeliveryInterruption?.(peer.info, interruption);
@@ -554,14 +554,14 @@ export class DuplexPeerBus {
           return;
         }
 
-        case "ai0.control": {
+        case "kernelbrand.control": {
           const signal = ControlSignalSchema.parse(msg.params);
           await this.options.onControlSignal?.(peer.info, signal);
           this.sendRpcResult(peer, reqId, { ok: true });
           return;
         }
 
-        case "ai0.kit_register": {
+        case "kernelbrand.kit_register": {
           const host = this.options.extensionHost;
           if (!host) {
             this.sendRpcError(peer, reqId, -32002, "ExtensionCoreHost is not attached to DuplexPeerBus");
@@ -581,7 +581,7 @@ export class DuplexPeerBus {
             },
             invoke: async (input, ctx) => {
               const clampedAudience = enforceAudienceScope(ctx.audience, peer.info!.maxAudienceCeiling);
-              return this.sendPeerRpcRequest(peer, "ai0.kit_invoke", {
+              return this.sendPeerRpcRequest(peer, "kernelbrand.kit_invoke", {
                 kit_id: spec.kit_id,
                 call_id: `kit_call_${randomUUID()}`,
                 input,
@@ -594,7 +594,7 @@ export class DuplexPeerBus {
           return;
         }
 
-        case "ai0.kit_invoke": {
+        case "kernelbrand.kit_invoke": {
           const host = this.options.extensionHost;
           if (!host) {
             this.sendRpcError(peer, reqId, -32002, "ExtensionCoreHost is not attached to DuplexPeerBus");
@@ -612,7 +612,7 @@ export class DuplexPeerBus {
           return;
         }
 
-        case "ai0.contract_announce": {
+        case "kernelbrand.contract_announce": {
           const host = this.options.extensionHost;
           if (!host) {
             this.sendRpcError(peer, reqId, -32002, "ExtensionCoreHost is not attached to DuplexPeerBus");

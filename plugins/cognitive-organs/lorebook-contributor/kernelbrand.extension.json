@@ -3,7 +3,7 @@
   "extension_id": "builtin.lorebook-contributor",
   "display_name": "设定集贡献器",
   "version": "1.0.0",
-  "author": "ai0-official",
+  "author": "kernelbrand-official",
   "carrier_kind": "native_code_plugin",
   "facets": [
     "cognition.context_contributor",

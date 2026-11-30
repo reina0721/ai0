@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { closeSync, fchmodSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { checkPrivateTree, resolveProductDataDirectory, validateDataDirectory } from "../../../../scripts/data-directory.mjs";
+import { loadProductConfig } from "../../../../scripts/product-config.mjs";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { sameAgentToolScope, type AgentToolScope } from "@ai0/protocol";
+import { sameAgentToolScope, type AgentToolScope } from "@kernelbrand/protocol";
 import { sha256Hex } from "./file-policy.js";
 import { readWorkspaceImage, resolveWorkspaceMutationPath, tryLstat, type FileImage, type FileOperation, type WorkspaceChangePlan } from "./workspace-change-plan.js";
 
@@ -102,16 +103,20 @@ export interface WorkspaceTransactionOptions {
 
 /** Uses the OS SQLite write lock to serialize workspace writers across extension instances and processes. */
 export class WorkspaceTransaction {
+  private readonly projectRoot = loadProductConfig().projectRoot;
   private readonly directory: string;
   private readonly journalPath: string;
 
   constructor(private readonly root: string, private readonly options: WorkspaceTransactionOptions = {}) {
-    const defaultRoot = process.env.AI0_WORKSPACE_STATE_DIR?.trim() || join(homedir(), ".ai0", "workspace-transactions");
-    this.directory = resolve(options.stateRoot ?? defaultRoot, sha256Hex(root));
+    const override = options.stateRoot ?? process.env.KERNELBRAND_WORKSPACE_STATE_DIR?.trim();
+    const stateRoot = override || join(resolveProductDataDirectory(), "workspace-transactions");
+    this.directory = resolve(stateRoot, sha256Hex(root));
     this.journalPath = join(this.directory, "journal.json");
   }
 
   private withLock<T>(run: (database: DatabaseSync) => T, recoverWorkspace = true): T {
+    validateDataDirectory(this.directory, this.projectRoot);
+    checkPrivateTree(this.directory);
     mkdirSync(this.directory, { recursive: true, mode: 0o700 });
     const database = new DatabaseSync(join(this.directory, "lock.sqlite"));
     try {
@@ -282,7 +287,7 @@ export class WorkspaceTransaction {
   }
 
   private stagedPath(journal: Journal, path: string): string {
-    return join(dirname(path), `.ai0-stage-${journal.id}-${sha256Hex(path).slice(0, 16)}.tmp`);
+    return join(dirname(path), `.kernelbrand-stage-${journal.id}-${sha256Hex(path).slice(0, 16)}.tmp`);
   }
 
   private clearJournal(): void {

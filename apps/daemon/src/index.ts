@@ -1,5 +1,5 @@
 export { createDefaultDaemonRuntime, type DefaultDaemonOptions } from "./compose-daemon.js";
-export { Ai0DaemonRuntime } from "./daemon-runtime.js";
+export { KernelBrandDaemonRuntime } from "./daemon-runtime.js";
 export { InstanceNotAwakenedError, type ChannelTurnExecutionOptions } from "./channel-turn-contracts.js";
 export * from "./admin-handlers.js";
 export * from "./studio-config.js";

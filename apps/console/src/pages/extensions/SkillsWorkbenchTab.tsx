@@ -1,4 +1,4 @@
-import { AudienceScopeSchema, type AgentSkillRecord, type CapabilityRisk } from "@ai0/protocol";
+import { AudienceScopeSchema, type AgentSkillRecord, type CapabilityRisk } from "@kernelbrand/protocol";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
@@ -237,8 +237,8 @@ export function SkillsWorkbenchTab(props: { snapshot?: ConsoleLiveSnapshot }): R
         </RippleButton>
       </WorkspaceHeader>
 
-      <div className="ai0-filter-bar">
-        <div className="ai0-filter-bar__search">
+      <div className="kernelbrand-filter-bar">
+        <div className="kernelbrand-filter-bar__search">
           <CompactInput
             type="search"
             ariaLabel="搜索技能"
@@ -247,7 +247,7 @@ export function SkillsWorkbenchTab(props: { snapshot?: ConsoleLiveSnapshot }): R
             onInput={setQuery}
           />
         </div>
-        <div className="ai0-workspace-actions">
+        <div className="kernelbrand-workspace-actions">
           {(
             [
               ["all", `全部 (${skills.length})`],
@@ -270,17 +270,17 @@ export function SkillsWorkbenchTab(props: { snapshot?: ConsoleLiveSnapshot }): R
       {!filtered.length ? (
         <small>当前筛选下暂无 SKILL.md 技能，点击右上角「新建技能」或「导入 SKILL.md」。</small>
       ) : (
-        <div className="ai0-card-grid">
+        <div className="kernelbrand-card-grid">
           {filtered.map((skill) => (
             <article
               key={skill.id}
-              className="ai0-entity-card"
+              className="kernelbrand-entity-card"
               data-skill-card={skill.id}
               data-disabled={!skill.enabled}
             >
-              <div className="ai0-entity-card__header">
-                <div className="ai0-entity-card__title">
-                  <div className="ai0-entity-card__title-row">
+              <div className="kernelbrand-entity-card__header">
+                <div className="kernelbrand-entity-card__title">
+                  <div className="kernelbrand-entity-card__title-row">
                     <strong>{skill.displayName}</strong>
                     <WorkspaceStatus data-tone={skill.source === "plugin_bundled" ? "info" : "live"}>
                       {skill.source === "plugin_bundled" ? "插件内置 · 只读" : "用户自定义"}
@@ -296,12 +296,12 @@ export function SkillsWorkbenchTab(props: { snapshot?: ConsoleLiveSnapshot }): R
                 />
               </div>
 
-              <div className="ai0-entity-card__body">
+              <div className="kernelbrand-entity-card__body">
                 <p>{skill.description || "声明式 Agent 行为与工具协作规范。"}</p>
                 {skill.inCharacterDemeanor ? (
                   <small>执行姿态：{skill.inCharacterDemeanor}</small>
                 ) : null}
-                <div className="ai0-entity-card__badges">
+                <div className="kernelbrand-entity-card__badges">
                   <WorkspaceTag>受众：{skill.maxAudienceScope}</WorkspaceTag>
                   <WorkspaceTag>{skill.capabilityRisk}</WorkspaceTag>
                   {skill.requiredMcpTools.map((tool) => (
@@ -310,8 +310,8 @@ export function SkillsWorkbenchTab(props: { snapshot?: ConsoleLiveSnapshot }): R
                 </div>
               </div>
 
-              <div className="ai0-entity-card__footer">
-                <div className="ai0-entity-card__actions">
+              <div className="kernelbrand-entity-card__footer">
+                <div className="kernelbrand-entity-card__actions">
                   <RippleButton
                     size="sm"
                     variant="secondary"
@@ -345,9 +345,9 @@ export function SkillsWorkbenchTab(props: { snapshot?: ConsoleLiveSnapshot }): R
         anchor="right"
         open={drawerOpen}
         onClose={() => !saving && setDrawerOpen(false)}
-        slotProps={{ paper: { className: "ai0-drawer-surface", "data-size": "wide" } as Record<string, unknown> }}
+        slotProps={{ paper: { className: "kernelbrand-drawer-surface", "data-size": "wide" } as Record<string, unknown> }}
       >
-        <header className="ai0-drawer-header">
+        <header className="kernelbrand-drawer-header">
           <div>
             <h2 style={{ margin: 0 }}>
               {isReadonlyEditing
@@ -367,7 +367,7 @@ export function SkillsWorkbenchTab(props: { snapshot?: ConsoleLiveSnapshot }): R
           </RippleButton>
         </header>
 
-        <div className="ai0-drawer-body">
+        <div className="kernelbrand-drawer-body">
           <WorkspaceGrid columns={2}>
             <WorkspaceField>
               <label>技能显示名称</label>
@@ -470,7 +470,7 @@ export function SkillsWorkbenchTab(props: { snapshot?: ConsoleLiveSnapshot }): R
           </WorkspaceField>
         </div>
 
-        <footer className="ai0-drawer-footer">
+        <footer className="kernelbrand-drawer-footer">
           {isReadonlyEditing ? (
             <RippleButton size="sm" variant="secondary" disabled={!canWrite} onClick={handleCloneBundledToUser}>
               {renderConsoleIcon("plus", 13)}
@@ -479,7 +479,7 @@ export function SkillsWorkbenchTab(props: { snapshot?: ConsoleLiveSnapshot }): R
           ) : (
             <small>保存后立即生效并同步至磁盘目录。</small>
           )}
-          <div className="ai0-workspace-actions">
+          <div className="kernelbrand-workspace-actions">
             <RippleButton size="sm" variant="ghost" disabled={saving} onClick={() => setDrawerOpen(false)}>关闭</RippleButton>
             {!isReadonlyEditing ? (
               <RippleButton
@@ -502,7 +502,7 @@ export function SkillsWorkbenchTab(props: { snapshot?: ConsoleLiveSnapshot }): R
       <Dialog open={importOpen} onClose={() => !importing && setImportOpen(false)} fullWidth maxWidth="sm">
         <DialogTitle>导入标准 SKILL.md 文件内容</DialogTitle>
         <DialogContent>
-          <div className="ai0-workspace-stack" style={{ paddingTop: 6 }}>
+          <div className="kernelbrand-workspace-stack" style={{ paddingTop: 6 }}>
             <small>支持粘贴带 YAML Frontmatter 的完整 <code>SKILL.md</code>，将自动解析并落盘至 <code>.soul/skills/</code>。</small>
             <CompactInput
               multiline

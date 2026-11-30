@@ -1,7 +1,7 @@
 import { crc32 } from "node:zlib";
 import { expect, it } from "vitest";
-import { blueprintFromCharacterCardV3, blueprintToCharacterCardV3, CharacterCardV3Schema } from "@ai0/character-card";
-import { parseCharacterCardV3, serializeCharacterCardPng } from "@ai0/character-card/node";
+import { blueprintFromCharacterCardV3, blueprintToCharacterCardV3, CharacterCardV3Schema } from "@kernelbrand/character-card";
+import { parseCharacterCardV3, serializeCharacterCardPng } from "@kernelbrand/character-card/node";
 import { pngChunks } from "./png-container.js";
 
 const card = CharacterCardV3Schema.parse({
@@ -15,7 +15,7 @@ const card = CharacterCardV3Schema.parse({
     extensions: {
       character_book: "vendor-owned field",
       ccv3_fields: { day: 1 },
-      "ai0.blueprint.v1": { future: "preserve" },
+      "kernelbrand.blueprint.v1": { future: "preserve" },
       "sample.vendor": { models: ["night"] }
     }
   }

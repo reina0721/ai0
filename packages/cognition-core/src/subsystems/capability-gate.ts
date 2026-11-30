@@ -1,5 +1,5 @@
-import { sortFacetsByPriority, type ExtensionHostView } from "@ai0/extension-core";
-import type { AudienceScope, CapabilityRisk, PrincipalTrust, TaintLevel } from "@ai0/protocol";
+import { sortFacetsByPriority, type ExtensionHostView } from "@kernelbrand/extension-core";
+import type { AudienceScope, CapabilityRisk, PrincipalTrust, TaintLevel } from "@kernelbrand/protocol";
 import { cognitionCapabilityPolicyFacet } from "./facets.js";
 
 export type PolicyDecision =

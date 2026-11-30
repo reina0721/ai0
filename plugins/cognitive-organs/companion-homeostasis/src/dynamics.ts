@@ -1,4 +1,4 @@
-import type { ContinuousStateDescriptor } from "@ai0/protocol";
+import type { ContinuousStateDescriptor } from "@kernelbrand/protocol";
 
 export const COMPANION_HOMEOSTASIS_DESCRIPTORS: readonly ContinuousStateDescriptor[] = Object.freeze([
   { id: "instant_valence", topology: "bipolar_tanh", baseline: 0, halfLifeMs: 30 * 60_000, wakeupThresholds: [] },

@@ -1,7 +1,7 @@
-import type { Ai0DaemonRuntime } from "../index.js";
+import type { KernelBrandDaemonRuntime } from "../index.js";
 import { updateStudioConfig } from "../studio-config.js";
 
-export function installStudioTestProfile(runtime: Ai0DaemonRuntime) {
+export function installStudioTestProfile(runtime: KernelBrandDaemonRuntime) {
   const agent = {
     name: "Reviewer",
     icon: "R",

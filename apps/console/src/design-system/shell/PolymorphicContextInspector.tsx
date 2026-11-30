@@ -2,7 +2,7 @@ import Accordion from "@mui/material/Accordion";
 import AccordionDetails from "@mui/material/AccordionDetails";
 import AccordionSummary from "@mui/material/AccordionSummary";
 import type { ReactElement } from "react";
-import type { VerifiableTurnTrace } from "@ai0/protocol";
+import type { VerifiableTurnTrace } from "@kernelbrand/protocol";
 
 import { RippleButton, SpoilerMask } from "../primitives/index.js";
 import { renderConsoleIcon } from "../tokens/index.js";
@@ -24,7 +24,7 @@ const receiptLabels: Record<string, string> = {
 };
 
 function TraceSections({ trace }: { trace?: VerifiableTurnTrace }): ReactElement {
-  if (!trace) return <p className="ai0-inspector-empty">暂无可用追踪。下一轮交互后可查看运行记录。</p>;
+  if (!trace) return <p className="kernelbrand-inspector-empty">暂无可用追踪。下一轮交互后可查看运行记录。</p>;
   const { step1_perception: input, step2_gate_safety: gate, step3_memory_recall: memory,
     step4_continuous_state: stateStep, step5_strategy_proposal: strategy, step6_tool_auth: tool,
     step7_emitted_intent: intent, step8_delivery_receipt: receipt } = trace.steps;
@@ -47,12 +47,12 @@ function TraceSections({ trace }: { trace?: VerifiableTurnTrace }): ReactElement
     { label: "送达回执", body: <p>{receipt ? (receiptLabels[receipt.status] ?? receipt.status) + " · " + receipt.spoken_char_offset + " 字" : "尚未收到送达回执。"}</p> }
   ];
   return (
-    <section className="ai0-inspector-trace">
-      <code className="ai0-inspector-trace-id">{trace.trace_id}</code>
+    <section className="kernelbrand-inspector-trace">
+      <code className="kernelbrand-inspector-trace-id">{trace.trace_id}</code>
       {cards.map(({ label, body }, index) => (
         <Accordion key={label} disableGutters elevation={0} square defaultExpanded={index < 1}>
           <AccordionSummary expandIcon={renderConsoleIcon("chevron-down", 14)}>
-            <span className="ai0-trace-step-card__num">{String(index + 1).padStart(2, "0")}</span>{label}
+            <span className="kernelbrand-trace-step-card__num">{String(index + 1).padStart(2, "0")}</span>{label}
           </AccordionSummary>
           <AccordionDetails>{body}</AccordionDetails>
         </Accordion>
@@ -64,15 +64,15 @@ function TraceSections({ trace }: { trace?: VerifiableTurnTrace }): ReactElement
 export function PolymorphicContextInspector(props: PolymorphicContextInspectorProps): ReactElement {
   if (props.mode === "mini") return <aside hidden data-mode="mini" />;
   return (
-    <aside data-mode={props.mode} className={"ai0-polymorphic-context-inspector ai0-inspector-surface " + (props.className ?? "")}>
-      <header className="ai0-drawer-title">
+    <aside data-mode={props.mode} className={"kernelbrand-polymorphic-context-inspector kernelbrand-inspector-surface " + (props.className ?? "")}>
+      <header className="kernelbrand-drawer-title">
         <h2>{props.mode === "trace" ? "运行追踪" : "沙盒 A/B 对照"}</h2>
-        <RippleButton variant="ghost" size="sm" ariaLabel="关闭运行检视" className="ai0-icon-button" onClick={() => props.onModeChange?.("mini")}>
+        <RippleButton variant="ghost" size="sm" ariaLabel="关闭运行检视" className="kernelbrand-icon-button" onClick={() => props.onModeChange?.("mini")}>
           {renderConsoleIcon("close", 14)}
         </RippleButton>
       </header>
       {props.mode === "trace" ? <TraceSections trace={props.trace} /> : (
-        <div className="ai0-context-inspector__diff">
+        <div className="kernelbrand-context-inspector__diff">
           <section><h3>LIVE</h3><TraceSections trace={props.baselineTrace} /></section>
           <section><h3>SANDBOX</h3><TraceSections trace={props.sandboxTrace} /></section>
         </div>

@@ -1,10 +1,10 @@
-import type { WorkspaceTerminalHandle, WorkspaceTerminalPage as TerminalPage } from "@ai0/protocol";
+import type { WorkspaceTerminalHandle, WorkspaceTerminalPage as TerminalPage } from "@kernelbrand/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { CompactInput, CompactSelect, RippleButton } from "../design-system/primitives/index.js";
 import { WorkspaceRow, WorkspaceSection } from "./workspace-layout.js";
-import type { WorkspaceChangePreview as ChangePreview } from "@ai0/protocol";
+import type { WorkspaceChangePreview as ChangePreview } from "@kernelbrand/protocol";
 import type { WorkspaceInvoke } from "./developer-workspace.js";
 
 interface Handle extends WorkspaceTerminalHandle { columns?: number; rows?: number }

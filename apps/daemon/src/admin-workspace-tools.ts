@@ -1,6 +1,6 @@
 import { invokeWorkspaceTool, workspaceTools } from "./workspace-tool-dispatch.js";
-import { AgentToolCallSchema, SuspendedTurnRecoveryContextSchema, sameAgentToolScope } from "@ai0/protocol";
-import { readInstanceArchiveConfig } from "@ai0/storage";
+import { AgentToolCallSchema, SuspendedTurnRecoveryContextSchema, sameAgentToolScope } from "@kernelbrand/protocol";
+import { readInstanceArchiveConfig } from "@kernelbrand/storage";
 import { bodyOf, selected, targetMode, type DaemonAdminHandlers } from "./admin-handler-context.js";
 
 // Only operations with an explicit Owner control in the developer workspace are exposed.

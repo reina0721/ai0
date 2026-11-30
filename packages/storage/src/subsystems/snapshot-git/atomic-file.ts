@@ -3,9 +3,9 @@ import { closeSync, mkdirSync, openSync, renameSync, unlinkSync, writeFileSync }
 import { dirname } from "node:path";
 
 export function atomicWriteText(filePath: string, content: string): void {
-  mkdirSync(dirname(filePath), { recursive: true });
+  mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
   const tempPath = `${filePath}.${randomUUID()}.tmp`;
-  const fd = openSync(tempPath, "wx");
+  const fd = openSync(tempPath, "wx", 0o600);
   try {
     try {
       writeFileSync(fd, content, "utf8");

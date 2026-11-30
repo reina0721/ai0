@@ -108,7 +108,7 @@ test("discovers a hosted catalog and uses saved model parameters for probe and W
       ownerToken: string;
       snapshot: { studioConfig: { agentStudio: { responseContract: string }; ecosystem: { plugins: Array<{ id: string; enabled: boolean }> } } };
     };
-    const headers = { "x-ai0-owner-token": ownerToken };
+    const headers = { "x-kernelbrand-owner-token": ownerToken };
     const { agentStudio, ecosystem } = snapshot.studioConfig;
     const studioConfigPath = "/api/studio/config";
     restoreResponseContract = () => page.request.post(studioConfigPath, { headers, data: {
@@ -145,7 +145,7 @@ test("discovers a hosted catalog and uses saved model parameters for probe and W
     deleteSource = () => page.request.delete(`/api/admin/v1/integrations/sources/${sourceId}?target_instance=live`, { headers });
     expect(new URL((await discoverRequest).url()).pathname).toBe(`/api/admin/v1/integrations/sources/${sourceId}/fetch-models`);
     await expect(page.getByRole("heading", { name: `模型目录 · ${sourceLabel}`, exact: true })).toBeVisible();
-    const catalog = page.locator(".ai0-drawer-surface");
+    const catalog = page.locator(".kernelbrand-drawer-surface");
     const retry = catalog.getByRole("button", { name: "重新拉取" });
     const add = catalog.getByRole("button", { name: "添加所选模型" });
     await expect(catalog.getByRole("status")).toContainText("HTTP 503");

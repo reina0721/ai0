@@ -5,7 +5,7 @@ import {
   type DeliveryReceipt,
   type HandshakeManifest,
   type PerceptionEnvelope
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
 import { RippleButton } from "../primitives/RippleButton.js";
 import { StatusBadge } from "../primitives/StatusBadge.js";
@@ -47,7 +47,7 @@ export function MockChannelSensorSimulator(props: MockChannelSensorSimulatorProp
     <header><div><strong>Protocol v0 simulator</strong><span>{channelId}</span></div><StatusBadge tone="sandbox">Sandbox only</StatusBadge></header>
     <p>Handshake and inject a committed perception without mounting a real channel.</p>
     <div className="mock-channel-sensor-simulator__actions">
-      <RippleButton onClick={handshake}>Send ai0.handshake</RippleButton>
+      <RippleButton onClick={handshake}>Send kernelbrand.handshake</RippleButton>
       <RippleButton onClick={inject}>Inject perception</RippleButton>
     </div>
     <div className="mock-channel-sensor-simulator__barge-in">

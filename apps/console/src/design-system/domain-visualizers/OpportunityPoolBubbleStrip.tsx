@@ -25,10 +25,10 @@ const defaultOpportunities: OpportunityPoolItem[] = [
 
 const priorityTint = (priority: OpportunityPoolItem["priority"]) =>
   priority === "critical"
-    ? "color-mix(in oklch, var(--ai0-accent) 82%, var(--ai0-surface-container-high))"
+    ? "color-mix(in oklch, var(--kernelbrand-accent) 82%, var(--kernelbrand-surface-container-high))"
     : priority === "high"
-      ? "color-mix(in oklch, var(--ai0-accent) 56%, var(--ai0-surface-container-low))"
-      : "var(--ai0-surface-container-high)";
+      ? "color-mix(in oklch, var(--kernelbrand-accent) 56%, var(--kernelbrand-surface-container-low))"
+      : "var(--kernelbrand-surface-container-high)";
 
 export function OpportunityPoolBubbleStrip({
   opportunities = defaultOpportunities,
@@ -38,14 +38,14 @@ export function OpportunityPoolBubbleStrip({
   return (
     <section
       aria-label="Coordinator opportunity pool"
-      style={{ background: "var(--ai0-surface-main-card)", color: "var(--ai0-on-surface)", padding: "16px" }}
+      style={{ background: "var(--kernelbrand-surface-main-card)", color: "var(--kernelbrand-on-surface)", padding: "16px" }}
     >
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: "14px" }}>
         <div>
           <strong>Opportunity pool</strong>
-          <span style={{ color: "var(--ai0-on-surface-muted)", marginLeft: "8px" }}>agency attention queue</span>
+          <span style={{ color: "var(--kernelbrand-on-surface-muted)", marginLeft: "8px" }}>agency attention queue</span>
         </div>
-        <span style={{ color: "var(--ai0-on-surface-muted)", fontSize: "12px" }}>
+        <span style={{ color: "var(--kernelbrand-on-surface-muted)", fontSize: "12px" }}>
           {opportunities.length} live signals
         </span>
       </header>
@@ -65,16 +65,16 @@ export function OpportunityPoolBubbleStrip({
                 minWidth: `${diameter}px`,
                 height: `${diameter}px`,
                 borderRadius: "999px",
-                border: active ? "2px solid var(--ai0-accent)" : "var(--ai0-border-subtle)",
+                border: active ? "2px solid var(--kernelbrand-accent)" : "var(--kernelbrand-border-subtle)",
                 background: priorityTint(opportunity.priority),
-                color: "var(--ai0-on-surface)",
+                color: "var(--kernelbrand-on-surface)",
                 display: "grid",
                 placeItems: "center",
                 padding: "8px",
                 textAlign: "center",
                 cursor: "pointer",
                 boxShadow: active
-                  ? "0 0 0 4px color-mix(in oklch, var(--ai0-accent), transparent 55%)"
+                  ? "0 0 0 4px color-mix(in oklch, var(--kernelbrand-accent), transparent 55%)"
                   : "none"
               }}
             >
@@ -89,10 +89,10 @@ export function OpportunityPoolBubbleStrip({
       </div>
       <div
         style={{
-          borderTop: "var(--ai0-border-subtle)",
+          borderTop: "var(--kernelbrand-border-subtle)",
           marginTop: "14px",
           paddingTop: "10px",
-          color: "var(--ai0-on-surface-muted)",
+          color: "var(--kernelbrand-on-surface-muted)",
           fontSize: "12px"
         }}
       >

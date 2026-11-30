@@ -1,12 +1,12 @@
 import { join } from "node:path";
 import { projectContinuousState } from "./state-observation.js";
-import type { InteractionOpportunityPool } from "@ai0/expression-core";
-import type { Ai0DaemonRuntime } from "./daemon-runtime.js";
-import type { SensoryCoverageUpdate } from "@ai0/perception-core";
-import { type BlackboardPolicy } from "@ai0/cognition-core";
+import type { InteractionOpportunityPool } from "@kernelbrand/expression-core";
+import type { KernelBrandDaemonRuntime } from "./daemon-runtime.js";
+import type { SensoryCoverageUpdate } from "@kernelbrand/perception-core";
+import { type BlackboardPolicy } from "@kernelbrand/cognition-core";
 import { decodeProfileCard } from "./asset-bundler.js";
-import { projectCharacterIdentitySegments, selectLorebookEntries, simulateLorebookEntries } from "@ai0/sdk/character-card";
-import { extractGistCardsBeforeUnmount, HardForgetEngine, InstanceConsoleStudioConfigSchema, prepareKnowledgeLibrary, readConsoleStudioConfig } from "@ai0/storage";
+import { projectCharacterIdentitySegments, selectLorebookEntries, simulateLorebookEntries } from "@kernelbrand/sdk/character-card";
+import { extractGistCardsBeforeUnmount, HardForgetEngine, InstanceConsoleStudioConfigSchema, prepareKnowledgeLibrary, readConsoleStudioConfig } from "@kernelbrand/storage";
 import { knowledgeAdmin } from "./knowledge-admin.js";
 import { channelDirectory } from "./channel-directory.js";
 import { type DaemonAdminHandlers, REGIONS, isRecord, bodyOf, strings, finite, rows, selected, selectKnowledgeTarget, targetMode, readRedactionLedgerCount } from "./admin-handler-context.js";
@@ -16,7 +16,7 @@ export interface InstanceAdminResources {
 }
 
 export function createInstanceAdminHandlers({ opportunities }: InstanceAdminResources): DaemonAdminHandlers {
-  function memoryTarget(runtime: Ai0DaemonRuntime, target: Parameters<typeof selected>[1]) {
+  function memoryTarget(runtime: KernelBrandDaemonRuntime, target: Parameters<typeof selected>[1]) {
     const backend = selected(runtime, target);
     return { ...backend, engine: backend.target === "live" ? runtime.hardForgetEngine : new HardForgetEngine(backend.storage.sqlite) };
   }

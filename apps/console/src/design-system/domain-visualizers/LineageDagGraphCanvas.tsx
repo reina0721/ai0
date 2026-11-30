@@ -31,26 +31,26 @@ export function LineageDagGraphCanvas({
 
   return (
     <section
-      className="ai0-lineage-dag-canvas"
+      className="kernelbrand-lineage-dag-canvas"
       aria-label="Memory lineage graph"
       style={{
         display: "grid",
         gap: "10px",
         padding: "12px",
-        borderBottom: "var(--ai0-border-subtle)",
-        background: "var(--ai0-surface-container-low)"
+        borderBottom: "var(--kernelbrand-border-subtle)",
+        background: "var(--kernelbrand-surface-container-low)"
       }}
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
         <div>
           <strong>Memory Lineage DAG & Cascade Radius</strong>
-          <div style={{ fontSize: "12px", color: "var(--ai0-on-surface-muted)" }}>
+          <div style={{ fontSize: "12px", color: "var(--kernelbrand-on-surface-muted)" }}>
             Topological targeted micro-reprojection follows every 5-table Hard Forget cascade.
           </div>
         </div>
         <StatusBadge tone="danger">5-Table Blast Radius</StatusBadge>
       </div>
-      <div className="ai0-lineage-viewport">
+      <div className="kernelbrand-lineage-viewport">
       <svg
         viewBox={`0 0 ${width} 170`}
         role="group"
@@ -60,8 +60,8 @@ export function LineageDagGraphCanvas({
           minWidth: width,
           height: "170px",
           borderRadius: "10px",
-          border: "var(--ai0-border-subtle)",
-          background: "var(--ai0-surface-main-card)"
+          border: "var(--kernelbrand-border-subtle)",
+          background: "var(--kernelbrand-surface-main-card)"
         }}
       >
         {nodes.flatMap((node, index) =>
@@ -74,7 +74,7 @@ export function LineageDagGraphCanvas({
                 y1={56}
                 x2={index * 136 + 64}
                 y2={116}
-                stroke="var(--ai0-accent)"
+                stroke="var(--kernelbrand-accent)"
                 strokeWidth="1.5"
                 opacity="0.55"
               />
@@ -105,14 +105,14 @@ export function LineageDagGraphCanvas({
                 width="108"
                 height="40"
                 rx="9"
-                fill={active ? "var(--ai0-accent-tint)" : "var(--ai0-surface-container-high)"}
-                stroke={node.sealed ? "#8B5CF6" : active ? "var(--ai0-accent)" : "var(--ai0-on-surface-muted)"}
+                fill={active ? "var(--kernelbrand-accent-tint)" : "var(--kernelbrand-surface-container-high)"}
+                stroke={node.sealed ? "#8B5CF6" : active ? "var(--kernelbrand-accent)" : "var(--kernelbrand-on-surface-muted)"}
               />
               <text
                 x={index * 136 + 64}
                 y={y + 24}
                 textAnchor="middle"
-                fill="var(--ai0-on-surface)"
+                fill="var(--kernelbrand-on-surface)"
                 fontSize="11"
               >
                 {node.sealed ? "◈ " : ""}
@@ -130,10 +130,10 @@ export function LineageDagGraphCanvas({
           alignItems: "center",
           gap: "8px",
           paddingTop: "8px",
-          borderTop: "var(--ai0-border-subtle)"
+          borderTop: "var(--kernelbrand-border-subtle)"
         }}
       >
-        <span style={{ fontSize: "11px", color: "var(--ai0-on-surface-muted)" }}>
+        <span style={{ fontSize: "11px", color: "var(--kernelbrand-on-surface-muted)" }}>
           Cascade: {cascadeTables.join(" → ")} + redaction_ledger.json
         </span>
         <div style={{ marginLeft: "auto", display: "flex", gap: "8px" }}>

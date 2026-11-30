@@ -1,10 +1,11 @@
-import { PendingExpressionDelivery } from "@ai0/expression-core";
-import { ModelContextLimitError, ProviderNotConfiguredError, UpstreamInferenceError } from "@ai0/model-providers";
-import { readInstanceArchiveConfig } from "@ai0/storage";
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { PendingExpressionDelivery } from "@kernelbrand/expression-core";
+import { ModelContextLimitError, ProviderNotConfiguredError, UpstreamInferenceError } from "@kernelbrand/model-providers";
+import { readInstanceArchiveConfig } from "@kernelbrand/storage";
+import { randomUUID } from "node:crypto";
+import { isOwnerCredential } from "./http-helpers.js";
 import { setTimeout as wait } from "node:timers/promises";
 
-import { CHANNEL_PROTOCOL_PATH } from "@ai0/gateway";
+import { CHANNEL_PROTOCOL_PATH } from "@kernelbrand/gateway";
 import type { Context, Hono } from "hono";
 
 import type {
@@ -15,13 +16,13 @@ import type {
   ChannelRunProcess,
   ChannelRunStage,
   VerifiableTurnTrace
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
-import { InstanceNotAwakenedError, type Ai0DaemonRuntime } from "./index.js";
+import { InstanceNotAwakenedError, type KernelBrandDaemonRuntime } from "./index.js";
 import { ChannelTurnSuspended } from "./channel-turn-contracts.js";
 import { deriveChannelSessionId } from "./channel-turn.js";
 import { readChannelGreetings } from "./channel-greeting.js";
-import { AgentScheduleInputSchema, sameAgentToolScope } from "@ai0/protocol";
+import { AgentScheduleInputSchema, sameAgentToolScope } from "@kernelbrand/protocol";
 
 type Mode = "live" | "sandbox";
 type Target = "live" | "sandbox:console";
@@ -54,7 +55,7 @@ interface RunStatus extends ChannelRunPresentation {
 }
 
 interface ActiveRun {
-  storage: Ai0DaemonRuntime["storage"];
+  storage: KernelBrandDaemonRuntime["storage"];
   principalId?: string;
   audience?: AudienceScope;
   thread?: string;
@@ -127,19 +128,13 @@ function displayedText(trace: VerifiableTurnTrace): string {
   return receipt?.status === "interrupted" ? Array.from(text).slice(0, receipt.spokenCharOffset).join("") : text;
 }
 
-function secureEquals(left: string, right: string): boolean {
-  const expected = Buffer.from(left);
-  const provided = Buffer.from(right);
-  return provided.length === expected.length && timingSafeEqual(provided, expected);
-}
-
-function authenticate(c: Context, runtime: Ai0DaemonRuntime): AuthResult {
-  const ownerHeader = c.req.header("x-ai0-owner-token") ?? "";
+function authenticate(c: Context, runtime: KernelBrandDaemonRuntime): AuthResult {
+  const ownerHeader = c.req.header("x-kernelbrand-owner-token") ?? "";
   const authHeader = c.req.header("authorization") ?? "";
   const bearer = authHeader.match(/^Bearer\s+(.+)$/i)?.[1] ?? "";
   const token = ownerHeader || bearer;
   if (!token) return { authorized: false, isOwner: false };
-  if (secureEquals(runtime.ownerMasterToken, token)) {
+  if (isOwnerCredential(runtime, token)) {
     return { authorized: true, isOwner: true, principalId: "owner:local" };
   }
   try {
@@ -221,12 +216,12 @@ function createSseResponse(
       "content-type": "text/event-stream; charset=utf-8",
       "cache-control": "no-store, no-transform",
       "x-accel-buffering": "no",
-      "x-ai0-protocol-stream": "v0"
+      "x-kernelbrand-protocol-stream": "v0"
     }
   });
 }
 
-export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRuntime): void {
+export function registerChannelProtocolRunRoutes(app: Hono, runtime: KernelBrandDaemonRuntime): void {
   const basePath = CHANNEL_PROTOCOL_PATH;
   const runPaths = (suffix = "") => [basePath + "/runs" + suffix, "/api/channel-runs" + suffix];
   const active = new Map<string, ActiveRun>();
@@ -374,7 +369,7 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     const mode = parseMode(c.req.query("mode"), "live");
     if (auth.target && auth.target !== mode) return c.json({ error: "TARGET_MISMATCH" }, 403);
     if (!mode) return c.json({ error: "INVALID_MODE" }, 400);
-    const channelId = resolveChannelId(auth, c.req.query("channelId") ?? c.req.header("x-ai0-channel-id"));
+    const channelId = resolveChannelId(auth, c.req.query("channelId") ?? c.req.header("x-kernelbrand-channel-id"));
     const storage = storageFor(mode);
     const events = storage.listChannelRunEvents(
       channelId,
@@ -423,7 +418,7 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     const id = requestIdOf(c.req.param("id"));
     if (auth.target && auth.target !== mode) return c.json({ error: "TARGET_MISMATCH" }, 403);
     if (!mode || !id) return c.json({ error: "INVALID_CHANNEL_RUN" }, 400);
-    const channelId = resolveChannelId(auth, c.req.query("channelId") ?? c.req.header("x-ai0-channel-id"));
+    const channelId = resolveChannelId(auth, c.req.query("channelId") ?? c.req.header("x-kernelbrand-channel-id"));
     if (!accessible(auth, channelId, mode, id)) return c.json({ error: "CHANNEL_RUN_NOT_FOUND" }, 404);
     const state = getStatus(channelId, mode, id);
     return state ? c.json(state) : c.json({ error: "CHANNEL_RUN_NOT_FOUND" }, 404);
@@ -436,7 +431,7 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     const id = requestIdOf(c.req.param("id"));
     if (auth.target && auth.target !== mode) return c.json({ error: "TARGET_MISMATCH" }, 403);
     if (!mode || !id) return c.json({ error: "INVALID_CHANNEL_RUN" }, 400);
-    const channelId = resolveChannelId(auth, c.req.query("channelId") ?? c.req.header("x-ai0-channel-id"));
+    const channelId = resolveChannelId(auth, c.req.query("channelId") ?? c.req.header("x-kernelbrand-channel-id"));
     if (active.has(runKeyOf(channelId, mode, id))) return c.json({ error: "CHANNEL_TRACE_IN_PROGRESS" }, 409);
     const trace = getTrace(channelId, mode, id);
     return trace ? c.json({ trace }) : c.json({ error: "CHANNEL_TRACE_NOT_FOUND" }, 404);
@@ -452,7 +447,7 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     if (!id || !mode || !input || input.length > MAX_TEXT_LENGTH) {
       return c.json({ error: "INVALID_CHANNEL_RUN" }, 400);
     }
-    const channelId = resolveChannelId(auth, body.channelId ?? c.req.header("x-ai0-channel-id"));
+    const channelId = resolveChannelId(auth, body.channelId ?? c.req.header("x-kernelbrand-channel-id"));
     if (auth.target && auth.target !== mode) return c.json({ error: "TARGET_MISMATCH" }, 403);
     if (mode === "live" && !runtime.hasActiveInstance) {
       return c.json({ error: "INSTANCE_NOT_AWAKENED", readiness: runtime.computeReadiness() }, 503);
@@ -720,7 +715,7 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     const text = typeof body.text === "string" ? body.text.trim() : "";
     if (!mode || !id || !text || text.length > 8000) return c.json({ error: "INVALID_CHANNEL_STEER" }, 400);
     if (auth.target && auth.target !== mode) return c.json({ error: "TARGET_MISMATCH" }, 403);
-    const channelId = resolveChannelId(auth, body.channelId ?? c.req.header("x-ai0-channel-id"));
+    const channelId = resolveChannelId(auth, body.channelId ?? c.req.header("x-kernelbrand-channel-id"));
     if (!accessible(auth, channelId, mode, id)) return c.json({ error: "CHANNEL_RUN_NOT_FOUND" }, 404);
     const run = active.get(runKeyOf(channelId, mode, id));
     if (!run || run.storage !== storageFor(mode) || run.controller.signal.aborted || run.state.status !== "generating" ||
@@ -747,7 +742,7 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     if (!id || !mode || !text || text.length > 8000 || body.sessionId !== undefined || body.thread !== undefined ||
       (action !== "steer" && action !== "followup" && action !== "inject")) return c.json({ error: "INVALID_CHANNEL_SESSION_INPUT" }, 400);
     if (auth.target && auth.target !== mode) return c.json({ error: "TARGET_MISMATCH" }, 403);
-    const channelId = resolveChannelId(auth, body.channelId ?? c.req.header("x-ai0-channel-id"));
+    const channelId = resolveChannelId(auth, body.channelId ?? c.req.header("x-kernelbrand-channel-id"));
     const resolved = ownerOrigin(auth, channelId, mode, id);
     if (!resolved) return c.json({ error: "CHANNEL_SESSION_NOT_FOUND" }, 404);
     const { scope, storage, agent, thread } = resolved;
@@ -783,7 +778,7 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
         signal.throwIfAborted();
         if (storageFor(mode) !== storage || !findStoredEvent(channelId, mode, id)) throw new Error("The source channel session changed");
         const response = await app.fetch(new Request(endpoint, {
-          method: "POST", headers: { "x-ai0-owner-token": runtime.ownerMasterToken, "content-type": "application/json" },
+          method: "POST", headers: { "x-kernelbrand-owner-token": runtime.ownerMasterToken, "content-type": "application/json" },
           body: JSON.stringify({ requestId, mode, channelId, thread, text }), signal
         }));
         if (!response.ok) throw new Error("The channel did not accept the new turn");
@@ -809,7 +804,7 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     const mode = parseMode(c.req.query("mode"));
     if (!id || !mode) return c.json({ error: "INVALID_SCHEDULE_REQUEST" }, 400);
     if (auth.target && auth.target !== mode) return c.json({ error: "TARGET_MISMATCH" }, 403);
-    const channelId = resolveChannelId(auth, c.req.query("channelId") ?? c.req.header("x-ai0-channel-id"));
+    const channelId = resolveChannelId(auth, c.req.query("channelId") ?? c.req.header("x-kernelbrand-channel-id"));
     const resolved = ownerOrigin(auth, channelId, mode, id);
     const scheduler = runtime.getHostScheduler(mode);
     if (!resolved || !scheduler) return c.json({ error: "CHANNEL_SCHEDULE_UNAVAILABLE" }, 404);
@@ -834,7 +829,7 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     const offset = body.spokenCharOffset ?? 0;
     if (auth.target && auth.target !== mode) return c.json({ error: "TARGET_MISMATCH" }, 403);
     if (!mode || !id || !validOffset(offset)) return c.json({ error: "INVALID_CHANNEL_RUN" }, 400);
-    const channelId = resolveChannelId(auth, body.channelId ?? c.req.header("x-ai0-channel-id"));
+    const channelId = resolveChannelId(auth, body.channelId ?? c.req.header("x-kernelbrand-channel-id"));
     if (!accessible(auth, channelId, mode, id)) return c.json({ error: "CHANNEL_RUN_NOT_FOUND" }, 404);
     const run = active.get(runKeyOf(channelId, mode, id));
     if (!run && !findStoredEvent(channelId, mode, id)) {
@@ -888,7 +883,7 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     const offset = body.spokenCharOffset;
     if (auth.target && auth.target !== mode) return c.json({ error: "TARGET_MISMATCH" }, 403);
     if (!mode || !id || !validOffset(offset)) return c.json({ error: "INVALID_CHANNEL_RECEIPT" }, 400);
-    const channelId = resolveChannelId(auth, body.channelId ?? c.req.header("x-ai0-channel-id"));
+    const channelId = resolveChannelId(auth, body.channelId ?? c.req.header("x-kernelbrand-channel-id"));
     if (!accessible(auth, channelId, mode, id)) return c.json({ error: "CHANNEL_RUN_NOT_FOUND" }, 404);
     const trace = getTrace(channelId, mode, id);
     if (!trace) return c.json({ error: "CHANNEL_TRACE_NOT_FOUND" }, 404);
@@ -913,7 +908,7 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     if (!auth.authorized) return c.json({ error: "UNAUTHORIZED" }, 401);
     const body = await readBody(c);
     const mode = parseMode(body.mode, "live") ?? "live";
-    const channelId = resolveChannelId(auth, body.channelId ?? c.req.header("x-ai0-channel-id"));
+    const channelId = resolveChannelId(auth, body.channelId ?? c.req.header("x-kernelbrand-channel-id"));
     return c.json(runtime.clearChannelTranscript(channelId, mode));
   });
 }

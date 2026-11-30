@@ -58,7 +58,7 @@ function LinkSafetyDialog({ isOpen, onClose, onConfirm, url }: LinkSafetyModalPr
     <Dialog open={isOpen} onClose={close} aria-labelledby={titleId} aria-describedby={urlId} fullWidth maxWidth="xs"
       transitionDuration={reduced ? 0 : 180} slotProps={{ transition: { onEntered: () => cancel.current?.focus() } }}>
       <DialogTitle id={titleId}>打开外部链接</DialogTitle>
-      <DialogContent><code className="ai0-chat-link-url" id={urlId}>{url}</code></DialogContent>
+      <DialogContent><code className="kernelbrand-chat-link-url" id={urlId}>{url}</code></DialogContent>
       <DialogActions>
         <Button ref={cancel} onClick={close}>取消</Button>
         <Button onClick={() => {
@@ -120,13 +120,13 @@ function MarkdownTable({ children, node: _node, ...props }: ComponentPropsWithou
   const actions = (
     <>
       <Tooltip describeChild title={<span>{copyLabel}</span>}>
-        <IconButton className="ai0-chat-icon-action" size="small" aria-label="复制表格" data-copied={copied || undefined}
+        <IconButton className="kernelbrand-chat-icon-action" size="small" aria-label="复制表格" data-copied={copied || undefined}
           aria-haspopup="menu" onClick={(event) => { setCopied(false); setMenu({ mode: "copy", anchor: event.currentTarget }); }}>
           <Copy size={14} aria-hidden="true" />
         </IconButton>
       </Tooltip>
       <Tooltip describeChild title={<span>下载表格</span>}>
-        <IconButton className="ai0-chat-icon-action" size="small" aria-label="下载表格"
+        <IconButton className="kernelbrand-chat-icon-action" size="small" aria-label="下载表格"
           aria-haspopup="menu" onClick={(event) => setMenu({ mode: "download", anchor: event.currentTarget })}>
           <Download size={14} aria-hidden="true" />
         </IconButton>
@@ -135,34 +135,34 @@ function MarkdownTable({ children, node: _node, ...props }: ComponentPropsWithou
   );
 
   return (
-    <section className="ai0-chat-table">
+    <section className="kernelbrand-chat-table">
       {!isAnimating ? (
-        <div className="ai0-chat-table__actions">
+        <div className="kernelbrand-chat-table__actions">
           {actions}
           <Tooltip describeChild title={<span>全屏查看表格</span>}>
-            <IconButton className="ai0-chat-icon-action" size="small" aria-label="全屏查看表格" onClick={() => setExpanded(true)}>
+            <IconButton className="kernelbrand-chat-icon-action" size="small" aria-label="全屏查看表格" onClick={() => setExpanded(true)}>
               <Maximize2 size={14} aria-hidden="true" />
             </IconButton>
           </Tooltip>
         </div>
       ) : null}
-      <div className="ai0-chat-table__scroll" tabIndex={0} role="region" aria-label="消息表格">
+      <div className="kernelbrand-chat-table__scroll" tabIndex={0} role="region" aria-label="消息表格">
         <Table ref={ref} size="small" {...props}>{children}</Table>
       </div>
       <Dialog open={expanded} fullScreen onClose={() => setExpanded(false)} aria-labelledby={titleId}
-        transitionDuration={reduced ? 0 : 180} slotProps={{ paper: { className: "ai0-chat-table-dialog" } }}>
-        <DialogTitle className="ai0-chat-table-dialog__title" component="div">
+        transitionDuration={reduced ? 0 : 180} slotProps={{ paper: { className: "kernelbrand-chat-table-dialog" } }}>
+        <DialogTitle className="kernelbrand-chat-table-dialog__title" component="div">
           <span id={titleId}>消息表格</span>
-          <div className="ai0-chat-table__actions">
+          <div className="kernelbrand-chat-table__actions">
             {actions}
             <Tooltip describeChild title={<span>关闭全屏表格</span>}>
-              <IconButton className="ai0-chat-icon-action" size="small" aria-label="关闭全屏表格" onClick={() => setExpanded(false)}>
+              <IconButton className="kernelbrand-chat-icon-action" size="small" aria-label="关闭全屏表格" onClick={() => setExpanded(false)}>
                 <X size={15} aria-hidden="true" />
               </IconButton>
             </Tooltip>
           </div>
         </DialogTitle>
-        <DialogContent className="ai0-chat-table-dialog__scroll">
+        <DialogContent className="kernelbrand-chat-table-dialog__scroll">
           <Table size="small" {...props}>{children}</Table>
         </DialogContent>
       </Dialog>
@@ -191,7 +191,7 @@ export const WebChatMarkdown = memo(function WebChatMarkdown({
 }) {
   return (
     <ToastContext.Provider value={onToast}>
-      <Streamdown className="ai0-chat-markdown" mode={streaming ? "streaming" : "static"} isAnimating={streaming}
+      <Streamdown className="kernelbrand-chat-markdown" mode={streaming ? "streaming" : "static"} isAnimating={streaming}
         plugins={MARKDOWN_PLUGINS} controls={MARKDOWN_CONTROLS} components={MARKDOWN_COMPONENTS}
         translations={TRANSLATIONS} disallowedElements={BLOCKED_MARKDOWN} urlTransform={safeMarkdownUrl}
         linkSafety={LINK_SAFETY} skipHtml>

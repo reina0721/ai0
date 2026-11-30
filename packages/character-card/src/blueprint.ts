@@ -3,7 +3,7 @@ import {
   CharacterCardV3Schema,
   type AgentBlueprintV1,
   type CharacterCardV3
-} from "@ai0/protocol/character-card";
+} from "@kernelbrand/protocol/character-card";
 
 const BlueprintCardExtensionSchema = AgentBlueprintV1Schema.pick({
   capability_slot_overrides: true,
@@ -47,7 +47,7 @@ export function blueprintFromCharacterCardV3(
 ): AgentBlueprintV1 {
   const card = CharacterCardV3Schema.parse(structuredClone(rawCard));
   const id = blueprintId ?? defaultBlueprintId(card.data.name);
-  const extension = BlueprintCardExtensionSchema.parse(card.data.extensions["ai0.blueprint.v1"] ?? {});
+  const extension = BlueprintCardExtensionSchema.parse(card.data.extensions["kernelbrand.blueprint.v1"] ?? {});
   const envelope = extraFields(card, CharacterCardV3Schema.shape);
   const data = extraFields(card.data, CharacterCardV3Schema.shape.data.shape);
   const { character_book: _book, ccv3_fields: _fields, ...extensions } = card.data.extensions;
@@ -101,9 +101,9 @@ export function blueprintToCharacterCardV3(blueprintInput: AgentBlueprintV1): Ch
   const instructionFields = blueprintInstructionFields(bp);
   const { character_version } = ccv3Fields;
 
-  const originalBinding = asRecord(rawExtensions["ai0.blueprint.v1"]);
-  if (Object.hasOwn(rawExtensions, "ai0.blueprint.v1") || Object.keys(bp.capability_slot_overrides).length || bp.state_descriptors.length) {
-    rawExtensions["ai0.blueprint.v1"] = {
+  const originalBinding = asRecord(rawExtensions["kernelbrand.blueprint.v1"]);
+  if (Object.hasOwn(rawExtensions, "kernelbrand.blueprint.v1") || Object.keys(bp.capability_slot_overrides).length || bp.state_descriptors.length) {
+    rawExtensions["kernelbrand.blueprint.v1"] = {
       ...originalBinding,
       ...(Object.hasOwn(originalBinding, "capability_slot_overrides") || Object.keys(bp.capability_slot_overrides).length
         ? { capability_slot_overrides: bp.capability_slot_overrides } : {}),

@@ -7,7 +7,7 @@ import {
   type ProviderApiKeyEntry,
   type ProviderHealth,
   type ProviderSource
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import {
   isPlaceholderSecret,
   parseEnvVarReference,

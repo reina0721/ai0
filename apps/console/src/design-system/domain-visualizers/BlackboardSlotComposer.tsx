@@ -34,7 +34,7 @@ export function BlackboardSlotComposer(props: BlackboardSlotComposerProps): Reac
   const budget = props.tokenBudget ?? 2_500;
   const used = slots.reduce((total, slot) => total + slot.tokenCount, 0);
   const selected = slots.find(({ id }) => id === props.selectedSlotId) ?? slots[0];
-  return <section className="ai0-blackboard-composer" aria-label="Blackboard slot composer"
+  return <section className="kernelbrand-blackboard-composer" aria-label="Blackboard slot composer"
     style={{ display: "grid", gap: "10px", padding: "12px" }}>
     <header style={{ display: "flex", alignItems: "center", gap: "8px" }}>
       <div><strong>Blackboard Slot Composer</strong><small style={{ display: "block" }}>
@@ -44,19 +44,19 @@ export function BlackboardSlotComposer(props: BlackboardSlotComposerProps): Reac
         onChange={props.onTierChange} />
     </header>
     <div role="meter" aria-valuemin={0} aria-valuemax={budget} aria-valuenow={used}
-      className="ai0-blackboard-composer__quota" style={{ height: "22px", display: "flex",
-        overflow: "hidden", borderRadius: "11px", background: "var(--ai0-surface-container-low)" }}>
+      className="kernelbrand-blackboard-composer__quota" style={{ height: "22px", display: "flex",
+        overflow: "hidden", borderRadius: "11px", background: "var(--kernelbrand-surface-container-low)" }}>
       {slots.map((slot) => (
         <Tooltip key={slot.id} title={<>{slot.label}: {slot.tokenCount} tokens</>}>
           <ButtonBase aria-pressed={slot.id === selected?.id}
             aria-label={`${slot.label}, ${slot.tokenCount} tokens`} onClick={() => props.onSelectSlot?.(slot.id)}
             style={{ width: `${Math.max(4, slot.tokenCount / budget * 100)}%`, border: 0,
-              borderRight: "var(--ai0-border-subtle)", background: "var(--ai0-accent-tint)" }} />
+              borderRight: "var(--kernelbrand-border-subtle)", background: "var(--kernelbrand-accent-tint)" }} />
         </Tooltip>
       ))}
     </div>
     <div style={{ display: "grid", gridTemplateColumns: "minmax(230px, 0.9fr) 1.1fr",
-      border: "var(--ai0-border-subtle)" }}>
+      border: "var(--kernelbrand-border-subtle)" }}>
       <ol style={{ margin: 0, padding: 0, listStyle: "none" }}>
         {slots.map((slot) => <li key={slot.id} draggable data-selected={slot.id === selected?.id}
           onDragStart={(event: SlotDragEvent) => event.dataTransfer?.setData("text/slot-id", slot.id)}
@@ -64,13 +64,13 @@ export function BlackboardSlotComposer(props: BlackboardSlotComposerProps): Reac
           onDrop={(event: SlotDragEvent) => props.onReorder?.(
             event.dataTransfer?.getData("text/slot-id") ?? "", slot.id)}
           style={{ display: "grid", gridTemplateColumns: "22px 1fr auto", gap: "7px",
-            padding: "8px", borderBottom: "var(--ai0-border-subtle)", cursor: "grab" }}>
+            padding: "8px", borderBottom: "var(--kernelbrand-border-subtle)", cursor: "grab" }}>
           <span aria-hidden="true">⠿</span><ButtonBase onClick={() => props.onSelectSlot?.(slot.id)}
             aria-pressed={slot.id === selected?.id} style={{ justifyContent: "start", textAlign: "left" }}>{slot.label}</ButtonBase>
           <StatusBadge tone="neutral">P{slot.priority} · {slot.tokenCount}</StatusBadge>
         </li>)}
       </ol>
-      <article style={{ padding: "12px", borderLeft: "var(--ai0-border-subtle)" }}>
+      <article style={{ padding: "12px", borderLeft: "var(--kernelbrand-border-subtle)" }}>
         <small>PRIORITY SLOT INSPECTOR</small>
         <h3>{selected?.label ?? "No slot selected"}</h3>
         <p>{selected?.summary ?? "Select a slot to inspect its compiled context contribution."}</p>

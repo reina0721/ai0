@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
-import type { SandboxClockSnapshot, VirtualClock } from "@ai0/cognition-core";
-import { readInstanceArchiveConfig, type CoordinatorStorageMutator } from "@ai0/storage";
+import type { SandboxClockSnapshot, VirtualClock } from "@kernelbrand/cognition-core";
+import { readInstanceArchiveConfig, type CoordinatorStorageMutator } from "@kernelbrand/storage";
 import { z } from "zod";
 
 const clockKey = "sandbox.virtual-clock.v1";

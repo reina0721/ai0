@@ -27,7 +27,7 @@
 {"title":"构建检查","prompt":"读取本次构建结果","rule":{"kind":"cron","expression":"0 9 * * 1-5","timeZone":"Asia/Shanghai"}}
 ```
 
-绝对本地时间落在夏令时缺口或重复小时，需要调整时间或提供明确 UTC 偏移。周期规则跳过缺失时刻，重复小时选择较早的一次。宿主重启后按 SQLite 记录领取到期任务，回复沿用原会话和线程。Webhook 使用 Owner 管理接口 `/api/admin/v1/runtime/webhooks` 配置来源、Vault 密钥、匹配字段和允许的工具。外部发送方对原始请求字节签名，将 `sha256=<hex>` 放入 `X-Ai0-Signature-256`，发送到 `POST /protocol/v0/webhooks/:sourceId`。验证通过的载荷进入独立会话，权限取允许清单中的只读工具，初始污点为 `untrusted_external`。[调度与重启](../../apps/daemon/src/schedule-restart.test.ts) · [Webhook 验收](../../apps/daemon/src/webhook-ingress.test.ts)
+绝对本地时间落在夏令时缺口或重复小时，需要调整时间或提供明确 UTC 偏移。周期规则跳过缺失时刻，重复小时选择较早的一次。宿主重启后按 SQLite 记录领取到期任务，回复沿用原会话和线程。Webhook 使用 Owner 管理接口 `/api/admin/v1/runtime/webhooks` 配置来源、Vault 密钥、匹配字段和允许的工具。外部发送方对原始请求字节签名，将 `sha256=<hex>` 放入 `X-KernelBrand-Signature-256`，发送到 `POST /protocol/v0/webhooks/:sourceId`。验证通过的载荷进入独立会话，权限取允许清单中的只读工具，初始污点为 `untrusted_external`。[调度与重启](../../apps/daemon/src/schedule-restart.test.ts) · [Webhook 验收](../../apps/daemon/src/webhook-ingress.test.ts)
 
 Owner 可以输入 `@relative/path#L10-L50`，含空格的路径用双引号包住。校验通过的 UTF-8 片段进入观察通道并携带来源与摘要。模型通过 `agent.present_deliverable` 登记现有文件。结算时复核文件，CLI 和 WebChat 显示相对路径、SHA-256 和实际工作树变更。Owner 在主控台「链路追踪与日志」中打开对应回合，也能核对相同的实耗和交付记录。统计比较话轮开始与结束时允许访问的内容，覆盖工作区中已有的未提交编辑。文件量、读取字节、二进制或计算上限影响统计时，界面标明部分覆盖。[工作区证据](../../plugins/agent-tools/workspace-tools/src/file-mentions.ts) · [生产入口验收](../../apps/daemon/src/workspace-turn-evidence.test.ts) · [浏览器核对交付记录](../../apps/console/tests/webchat.spec.ts)
 
@@ -49,7 +49,7 @@ Owner 可以输入 `@relative/path#L10-L50`，含空格的路径用双引号包�
 
 ### XI · Skills
 
-发现优先级为项目 `.ai0/skills`、项目 `.agents/skills`、用户 `.agents/skills`、实例及内置技能。支持开放标准的 `name + description`、多行 YAML、列表、元数据及原有 ai0 字段。项目级技能默认是外部观察。Owner 可通过 CLI 的 `--skill-grants` 提供按文件路径及 SHA-256 绑定的授权，Daemon 使用工作区扩展配置 `workspace_skill_grants_json`。修改正文后旧摘要失效。技能声明的工具限制与宿主权限取交集。[开放规范](https://agentskills.io/specification) · [加载与授信测试](../../packages/sdk/src/open-skill-compat.test.ts)
+发现优先级为项目 `.kernelbrand/skills`、项目 `.agents/skills`、用户 `.agents/skills`、实例及内置技能。支持开放标准的 `name + description`、多行 YAML、列表、元数据及原有 本项目 字段。项目级技能默认是外部观察。Owner 可通过 CLI 的 `--skill-grants` 提供按文件路径及 SHA-256 绑定的授权，Daemon 使用工作区扩展配置 `workspace_skill_grants_json`。修改正文后旧摘要失效。技能声明的工具限制与宿主权限取交集。[开放规范](https://agentskills.io/specification) · [加载与授信测试](../../packages/sdk/src/open-skill-compat.test.ts)
 
 CLI 和 Owner 私聊 WebChat 支持 `/<skill-name> 参数`。用户直调与模型激活分别受 `user-invocable` 和 `disable-model-invocation` 控制。激活结果列出可用的相对资源。通过 `agent.read_skill_resource({packageId,path})` 按需读取二级材料；读取时重查目录边界、可见性、激活状态和授权。七项通用技能覆盖代码工程、研究综合、架构审查、根因调试、并行规划、技能与扩展创作、核验交付。[技能目录](../../plugins/skills-and-mcp) · [CLI 联合验收](../../apps/daemon/src/open-skill-cli.test.ts) · [WebChat 验收](../../apps/daemon/src/webchat-skills.test.ts)
 
@@ -64,5 +64,5 @@ CLI 和 Owner 私聊 WebChat 支持 `/<skill-name> 参数`。用户直调与模�
 
 ## 放行与复验
 
-在仓库根目录运行 `pnpm verify:boundaries`、`pnpm build`、`pnpm typecheck`、`pnpm test:local` 及 `pnpm verify:composition-browser`。供应商公共入口使用 `pnpm --filter @ai0/model-providers test:entrypoints`。复验 Owner 场景时，可在已配置模型的 CLI 中输入 `/codebase-architecture-review @packages/agent-core/src/kernel/turn-runtime.ts`；浏览器场景验证定时投递、跨重启答复、Token 与交付物在刷新后的可见性。真实付费供应商的发布门禁与凭据要求沿用上一阶段的说明。
+在仓库根目录运行 `pnpm verify:boundaries`、`pnpm build`、`pnpm typecheck`、`pnpm test:local` 及 `pnpm verify:composition-browser`。供应商公共入口使用 `pnpm --filter @kernelbrand/model-providers test:entrypoints`。复验 Owner 场景时，可在已配置模型的 CLI 中输入 `/codebase-architecture-review @packages/agent-core/src/kernel/turn-runtime.ts`；浏览器场景验证定时投递、跨重启答复、Token 与交付物在刷新后的可见性。真实付费供应商的发布门禁与凭据要求沿用上一阶段的说明。
 

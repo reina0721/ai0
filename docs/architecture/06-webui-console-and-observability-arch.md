@@ -2,15 +2,15 @@
 
 > **项目阶段**：工程规格与控制平面架构规范（解法域工程规格 · 正交重构版）
 >
-> 本文档定义 `@ai0/console-webui` 的前端系统架构、五大正交平面路由树与四层配置解耦契约。借鉴 AstrBot v4 的清晰分层心智，同时保留 `ai0` 独有的无头认知微内核与 `.soul` 本地独立存档，严格遵循以下四大架构铁律：
+> 本文档定义 `@kernelbrand/console-webui` 的前端系统架构、五大正交平面路由树与四层配置解耦契约。借鉴 AstrBot v4 的清晰分层心智，同时保留 `kernelbrand` 独有的无头认知微内核与 `.soul` 本地独立存档，严格遵循以下四大架构铁律：
 > 1. **四层正交解耦铁律（接入是接入、通用能力是通用能力、配置是配置）**：
 >    - **外部接入层（Host Infrastructure Pool — `souls/host/infrastructure.json` + Secrets Vault）**管理上游模型服务和下游外部客户端配置。上游「服务提供商（`/integrations/providers`）」管理地址、密钥、模型目录与连通性。下游「消息平台与交互通道（`/integrations/platforms`）」读取当前目标已注册的渠道切面和已认证的会话，并为自定义 Protocol v0 客户端签发连接授权。
 >    - **横向通用能力层（General Capabilities — `/capabilities/*`）**：长期记忆、知识库 RAG（按 ID 引用 `embedding`/ `rerank` 服务商）、语音与多模态（按 ID 引用 `tts`/ `stt` 服务商）、插件/MCP/技能/子代理各自独立维护。
->    - **核心配置与路由层（Configuration Profiles & UMO Router — `.soul/config/profiles.json`）**：在「配置文件与路由（`/config/profiles`、`/config/routing`）」中通过 ID 引用接入池模型、设置上下文预算、私有上下文访问限制及挂载能力，默认极简展示主力对话模型，将 `W2/W3/W4/L0` 五脑区异构路由与算力代谢预算收于可折叠高级区，并通过 `UMO（平台:场合:会话）` 规则在运行期驱动五个正交核心协作执行话轮（`@ai0/agent-core` 编排、`@ai0/perception-core` 感知、`@ai0/cognition-core` 认知、`@ai0/expression-core` 表达、`@ai0/extension-core` 扩展治理）。
+>    - **核心配置与路由层（Configuration Profiles & UMO Router — `.soul/config/profiles.json`）**：在「配置文件与路由（`/config/profiles`、`/config/routing`）」中通过 ID 引用接入池模型、设置上下文预算、私有上下文访问限制及挂载能力，默认极简展示主力对话模型，将 `W2/W3/W4/L0` 五脑区异构路由与算力代谢预算收于可折叠高级区，并通过 `UMO（平台:场合:会话）` 规则在运行期驱动五个正交核心协作执行话轮（`@kernelbrand/agent-core` 编排、`@kernelbrand/perception-core` 感知、`@kernelbrand/cognition-core` 认知、`@kernelbrand/expression-core` 表达、`@kernelbrand/extension-core` 扩展治理）。
 >    - **灵魂存档底座（`.soul`）**：角色人格、世界书、记忆图谱与审计轨迹严格落盘本地。
 > 2. **常驻多态外壳 + `<main>` 一体式圆角卡片路由视口盒子（`MainRoundedCardOutlet`）+ 五大正交平面导航**：外围由混合顶栏 + 左侧可折叠路由导航栏 + 右侧上下文检视副栏构成常驻壳层；左侧导航收敛为 **5 大分组 × 11 项核心模块**（`概览与对话`/ `核心配置`/ `通用能力`/ `外部接入`/ `调试与系统`），携带 `channel_id` 的交互插件页（如 `WebChat`）由 Cordis 宿主按启用状态动态挂载至 `概览与对话` 分组，其余扩展页动态挂载至 `通用能力` 分组。
 > 3. **后端能力确定性投射与安全主权围栏（`LIVE` vs. `SANDBOX`）**：正式实例硬锁物理时钟与核心脑区消融，实验性时间拨快、感官注入与消融回放仅在隔离沙盒副本解锁。
-> 4. **第一方紧凑 MD3 设计语言（`ai0` Console Design System）**：5 子目录模块化组件（`tokens / primitives / shell / domain-visualizers / composites`）、动态灵魂色调表面与高密度紧凑表单。
+> 4. **第一方紧凑 MD3 设计语言（`kernelbrand` Console Design System）**：5 子目录模块化组件（`tokens / primitives / shell / domain-visualizers / composites`）、动态灵魂色调表面与高密度紧凑表单。
 
 ---
 
@@ -18,10 +18,10 @@
 
 ### 1.1 正本清源：还原 `InteractionChannel` 一等架构地位与顶栏纯粹的“二元实例运行环境隔离（`LIVE` vs. `SANDBOX`）”
 
-> **`WebUI 控制台（@ai0/console-webui）` 是官方随项目提供的浏览器管理、配置、创作、观测与实验操作系统界面（独立于后台 `@ai0/daemon` 内核守护进程运行；关闭浏览器后，数字生命及其已启用的后台扩展依然持续运转）。**
+> **`WebUI 控制台（@kernelbrand/console-webui）` 是官方随项目提供的浏览器管理、配置、创作、观测与实验操作系统界面（独立于后台 `@kernelbrand/daemon` 内核守护进程运行；关闭浏览器后，数字生命及其已启用的后台扩展依然持续运转）。**
 
 1. **独立检查通道端点与具身表现资源**：
-   * **`@ai0/console-webui`（特权控制平面）**：通过仅供所有者访问的 `Admin & Audit Telemetry Bus`（`/api/admin/v1/*` & `ws://.../telemetry`）管理内核全量状态；控制台拥有统一、自洽的 **第一方紧凑二次封装 MD3 多态视觉体系**，默认根路由首屏为 **`/dashboard`（数字生命全景态势与具身 `Channels` 总览大盘）**。
+   * **`@kernelbrand/console-webui`（特权控制平面）**：通过仅供所有者访问的 `Admin & Audit Telemetry Bus`（`/api/admin/v1/*` & `ws://.../telemetry`）管理内核全量状态；控制台拥有统一、自洽的 **第一方紧凑二次封装 MD3 多态视觉体系**，默认根路由首屏为 **`/dashboard`（数字生命全景态势与具身 `Channels` 总览大盘）**。
    * **交互通道接入**由网关管理。控制台从握手、租约及能力更新读取载体的连接、感知、表达和动作状态。
    * **WebChat** 在自己的清单中声明 `/webchat`、导航标题和模块入口。宿主确认资源可用且插件启用后才显示入口。
 2. **混合顶栏中央的全局实例环境状态机（`🟢 LIVE` vs. `🧪 SANDBOX:<fork_id>` 二元主权隔离）**：
@@ -47,7 +47,7 @@
      2. **中部独立滚动/无限画布主工作区（`MainScrollableBody`，`flex: 1, overflow-y: auto`）**：承载五大 UI/UX 视图结构母版，高内聚平铺分栏，严禁碎卡片套娃；
      3. **底部按需升起的内嵌粘性事务条（`FloatingDirtyDiffBar / SandboxTimeWarpLabBar`，`flex-shrink: 0`）**：当存在未保存修改或处于沙盒环境时在盒子底部平滑锁定。
 3. **Zero-Preset 首次启动与上线向导（`FirstBootOnboardingModal`）与全局非阻塞待审批快捷抽屉（`GlobalPendingApprovalDrawer`）**：
-   * `FirstBootOnboardingModal` 与 `@ai0/daemon` 权威无头就绪状态机逐级一一对应。启动、刷新、重连及每次提交后读取 `GET /readyz`，`localStorage` 不得持久化生命周期状态。`GET /healthz` 独立报告进程存活。
+   * `FirstBootOnboardingModal` 与 `@kernelbrand/daemon` 权威无头就绪状态机逐级一一对应。启动、刷新、重连及每次提交后读取 `GET /readyz`，`localStorage` 不得持久化生命周期状态。`GET /healthz` 独立报告进程存活。
      1. **`L0_UNCLAIMED`**：强制 Owner 认领主权、确认 `deployment_mode` 并初始化加密 Secrets Vault，通过 `POST /api/admin/v1/host/claim` 提交。
      2. **`L1_CLAIMED_NO_PROVIDER`**：在 Host Provider Pool 配置并在线实测至少一个真实 LLM 提供商（OpenCode Go `opencode_go`，如 `deepseek-v4.1-flash`，或 OpenAI-compatible、Anthropic、DeepSeek、Ollama）。设置 Global Module Defaults 的 `consciousness`（必需）、`vision`/ `speech`（可选）。探测失败仍停留在本级，禁止伪造离线回复兜底。
      3. **`L2_PROVIDER_READY_NO_SOUL`**：角色卡和 Soul 列表初始为空。Owner 可新建空白卡，或导入 CCv2/CCv3，经四步蒸馏（人格、示例、词书、确定性越狱与 PUA 清洗）并无损保留未知 `extensions.<namespace>` 嵌套结构。按模块配置 `Inherit`（空值默认，沿用宿主默认）或 `Override`（角色显式绑定），每轮解析且不改写全局存储。Owner 显式唤醒独立的 `<soul_id>.soul` 实例，记录 `origin_card_id`。
@@ -95,7 +95,7 @@ flowchart TB
         BottomOverlay["5. &lt;main&gt; 盒子底部内嵌粘性状态条 (Internal Sticky Action Bars)<br/>• 配置编辑脏状态栏 (FloatingDirtyDiffBar: 展示与当前 state_rev 的字段级 Diff / 一键撤销 / 原子提交 + 路由切换拦截守卫)<br/>• 沙盒时间拨快与消融控制条 (SandboxTimeWarpLabBar: 仅当顶栏处于 🧪 SANDBOX:<fork_id> 环境时激活)"]
     end
 
-    subgraph Backend["@ai0/daemon + @ai0/gateway (无头守护进程与五个正交核心)"]
+    subgraph Backend["@kernelbrand/daemon + @kernelbrand/gateway (无头守护进程与五个正交核心)"]
         PublicWS["通道协议入口<br/>/protocol/v0/channel · HTTP/SSE 部署桥"]
         AdminBus["Owner 特权管理与审计遥测端点 (面向控制台与本地 CLI)<br/>/api/admin/v1/* & ws://host:port/api/admin/v1/telemetry"]
     end
@@ -129,13 +129,13 @@ flowchart TB
 | **母版 II：高密度态势指标带与多轨实时流监控态**<br/>*(Telemetry Strip, Topology & Multi-Stream Terminal Archetype)* | `<main>` 圆角卡片盒子内部上方为紧凑水平态势指标带或拓扑连接矩阵，下方通过 `1px` 分割线无缝衔接高对比暗色等宽多轨实时流终端/状态机看板 | SSE 遥测流式推送、多维胶囊组合过滤（`Principal / Venue / StateDomain`）、流暂停/帧级 JSON Diff 比对、运行中任务就地暂停或急停 | • `/dashboard`（数字生命全景态势总览首屏）<br/>• `/integrations/platforms`（双向具身网关与在线 `InteractionChannel` 三平面星图）<br/>• `/runtime/coordinator-agency`（MVCC 五域水位、机会池与 `W2` 8步行动看板）<br/>• `/runtime/terminal`（四轨融合实时遥测与协议抓包终端） |
 | **母版 III：主从分节 Schema 配置器、降维曲线与版本 Diff 审批态**<br/>*(Master-Detail Configurator, Visual Curve & Diff Approval Archetype)* | `<main>` 圆角卡片盒子内部左侧为二级分类/Profile 锚点分栏（`190px`），右侧为主配置画布（顶部 `Tier-V1` 交互拖拽曲线/积木矩阵 + 中部 `Tier-V2` 紧凑 `32px` Schema 表单 + 右上角 `Tier-V3` YAML/JSON 源码切换），底部内嵌粘性 `FloatingDirtyDiffBar` | 零手写 JSON 的可视化拖拽与胶囊选择、确定性表单生命周期（`idle -> editing_dirty -> validating -> saving(expected_rev) -> saved_confirmed`）、路由离开脏状态拦截守卫（`beforeRouteLeave`）、待审批提案左右双栏 Diff `Approve / Reject`、一键在线拨测与试听 | • `/dashboard/blackboard`（认知黑板 `<2500 Token` 槽位积木编排器）<br/>• `/soul/persona` & `/soul/lorebooks` & `/soul/homeostasis`<br/>• `/models/providers` & `/models/routing`（五脑区算力代谢）<br/>• `/config/profiles` & `/capabilities/multimodal`<br/>• `/extensions/configurator` & `/extensions/cognitive-organs`<br/>• `/memory/retrieval-sleep` & `/system/safety-sb243` & `/system/settings-security` |
 | **母版 IV：交互式全幅拓扑画布与时间线资产治理态**<br/>*(Interactive Graph Canvas & Timeline Governance Archetype)* | `<main>` 圆角卡片盒子内部上方为多维检索、四级溯源筛选胶囊与视图模式切换栏，中央为全幅可无级缩放平移的 DAG 拓扑图谱画布（或时间轴/规则连线画布），右侧内嵌节点手术台抽屉 | 节点上下游血缘高亮追踪、双时态更替链（`supersedes`）折叠展开、可视化预览 **`Hard Forget`（五表级联擦除 + 拓扑序局部微重算 + `redaction_ledger` 墓碑写入）** 影响半径、拖拽积木拼装跨插件 ECA 规则流 | • `/memory/lineage`（四级溯源记忆血缘 DAG 与真遗忘手术台）<br/>• `/memory/relationship`（关系雷达、心结48h一键释怀、里程碑画廊与身份绑定图谱）<br/>• `/extensions/flows-eca`（跨插件 ECA 联动蓝图与后台认知流编排器）<br/>• `/system/instances-storage`（多 `.soul` 实例与 Git 快照回档时间线） |
-| **母版 V：多态扩展市场网格、四步料理流水线与沙盒消融实验室态**<br/>*(Polymorphic Registry Grid, Distiller Wizard & Sandbox Lab Archetype)* | `<main>` 圆角卡片盒子内部上方为五阶载体/能力切面分类胶囊栏（或沙盒时间拨快控制条），主区为紧凑平铺网格（Flat Tile Grid）、四步可视化分馏向导或 A/B 双轨消融对比矩阵 | 拖拽上传角色卡执行四路分馏与越狱清洗对比、在线编写 `SKILL.md` 并单步测试、插件“三段式安装—授权—启用/故障热重载”、一键脱敏导出 `.ai0pack` 社区分享包、沙盒副本虚拟时间拨快与 `.scenario.yaml` Fail-Closed 断言回放 | • `/soul/distiller`（可食用蒸馏角色四步料理工坊与脱敏打包台）<br/>• `/extensions/marketplace`（五阶多态扩展市场与打包中心）<br/>• `/extensions/skills-mcp`（`SKILL.md` 自然语言技能工坊与 MCP 调试台）<br/>• `/memory/knowledge-rag` & `/memory/events-media`<br/>• `/sandbox/lab`（隔离认知实验沙盒与消融回放实验室） |
+| **母版 V：多态扩展市场网格、四步料理流水线与沙盒消融实验室态**<br/>*(Polymorphic Registry Grid, Distiller Wizard & Sandbox Lab Archetype)* | `<main>` 圆角卡片盒子内部上方为五阶载体/能力切面分类胶囊栏（或沙盒时间拨快控制条），主区为紧凑平铺网格（Flat Tile Grid）、四步可视化分馏向导或 A/B 双轨消融对比矩阵 | 拖拽上传角色卡执行四路分馏与越狱清洗对比、在线编写 `SKILL.md` 并单步测试、插件“三段式安装—授权—启用/故障热重载”、一键脱敏导出 `.kernelbrandpack` 社区分享包、沙盒副本虚拟时间拨快与 `.scenario.yaml` Fail-Closed 断言回放 | • `/soul/distiller`（可食用蒸馏角色四步料理工坊与脱敏打包台）<br/>• `/extensions/marketplace`（五阶多态扩展市场与打包中心）<br/>• `/extensions/skills-mcp`（`SKILL.md` 自然语言技能工坊与 MCP 调试台）<br/>• `/memory/knowledge-rag` & `/memory/events-media`<br/>• `/sandbox/lab`（隔离认知实验沙盒与消融回放实验室） |
 
 ---
 
 ### 2.3 前端多级嵌套路由树与单页视图母版绑定规范（8 Primary Domains $\times$ 30 Dedicated Sub-Routes）
 
-`@ai0/console-webui/src/router/` 采用按路由级代码分割（Route-Level Code Splitting）与脏表单离开守卫（`DirtyFormNavigationGuard`）的嵌套路由树。**任意时刻，`<main>` 一体式圆角卡片路由视口盒子（`MainRoundedCardOutlet`）内仅渲染当前激活的那 1 条路由页面**：
+`@kernelbrand/console-webui/src/router/` 采用按路由级代码分割（Route-Level Code Splitting）与脏表单离开守卫（`DirtyFormNavigationGuard`）的嵌套路由树。**任意时刻，`<main>` 一体式圆角卡片路由视口盒子（`MainRoundedCardOutlet`）内仅渲染当前激活的那 1 条路由页面**：
 
 | 一级导航域 (Left Nav Rail) | 二级子路由路径 (`Route Path`) | 页面专职职责（每次在 `<main>` 圆角卡片盒子里仅渲染当前页） | 绑定的 UI/UX 视图母版 | 1:1 投射的后端架构模块 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -159,7 +159,7 @@ flowchart TB
 | **5. 大模型与五脑区算力代谢**<br/>*(Models & Compute)* | **`/models/providers`** | **大模型提供商（`agent.model_adapter`）、本地推理引擎与角色 LoRA 中心页**：管理 Host Provider Pool（含 OpenCode Go `opencode_go`、OpenAI-compatible、Anthropic、DeepSeek、Ollama、Embedding / Reranker 与 LoRA 适配器），配置 Global Module Defaults，在线探测与流式 TTFT 测速 | **母版 III** | `05` `agent.model_adapter` |
 | | **`/models/routing`** | **五脑区异构算力路由矩阵、双轨精力“犯困降级”与声线漂移校准页**：五脑区（`W1` 快对话 / `W2` 8步行动 / `W3` 睡眠与好奇心 / `W4` 多模态 / `L0` 危机分类器）独立连线路由矩阵 + 算力代谢活力环 $E_{\text{metabolic}}$（`<25%` 自动降级至 Flash/本地模型 + `5%` L0 危机豁免备用金锁）+ 换模型 5 场景声线漂移五维雷达图 | **母版 III** | `02-cognitive` 2.1.2/2.3.2 & `01` 路由器 |
 | **6. 五阶多态扩展生态与编排**<br/>*(Polymorphic Ecosystem)* | **`/extensions/marketplace`** | **五阶多态扩展生态市场、多源安装器与创作者打包发布中心页**：支持按 **“五阶扩展载体形态（零代码资产包 / `SKILL.md` 技能 / MCP·协议连接器 / `.flow.yaml` 认知蓝图 / 原生代码插件）”** 与 **“开放能力切面”** 双维度交叉浏览与安装（Registry / Git / NPM / 本地拖拽）；管理三段式生命周期与 `faulted_isolated` 报错一键热重载；内置 **Creator Asset Bundler 一键脱敏打包器** | **母版 V** | `05` 五阶多态扩展载体 × 能力切面 |
-| | **`/extensions/configurator`** | **已安装扩展动态 Schema 配置中心与双层权限围栏矩阵页**：自动解析任何已安装扩展的 `config_schema` 渲染 `Tier-V1/V2/V3` 专属配置表单（支持多 Profile、绑定 Vault 密钥、保存即触发单插件热重载）；提供 **双层权限围栏矩阵**（外部 `InteractionChannel` 的 `Scoped Capability Token` + 内部扩展对 `D1~D5` 五大黑板状态域的读写提案权限与网络开关） | **母版 III** | `05` `ai0.extension.json` & `04` 4.1 |
+| | **`/extensions/configurator`** | **已安装扩展动态 Schema 配置中心与双层权限围栏矩阵页**：自动解析任何已安装扩展的 `config_schema` 渲染 `Tier-V1/V2/V3` 专属配置表单（支持多 Profile、绑定 Vault 密钥、保存即触发单插件热重载）；提供 **双层权限围栏矩阵**（外部 `InteractionChannel` 的 `Scoped Capability Token` + 内部扩展对 `D1~D5` 五大黑板状态域的读写提案权限与网络开关） | **母版 III** | `05` `kernelbrand.extension.json` & `04` 4.1 |
 | | **`/extensions/skills-mcp`** | **载体形态 II & III 专属：Agent `SKILL.md` 自然语言技能工坊与 MCP / Webhook 工具中心页**：左栏管理挂载的 `stdio / SSE / Streamable HTTP` MCP Servers 与 HTTP Webhook/OpenAPI 桥接器；右栏提供 **在线 `SKILL.md` 技能手册可视化创作台**（直接编写任务步骤 Markdown、角色内执行姿态提示 `in_character_demeanor`、勾选绑定的工具与沙盒脚本），并提供**在线单步 Tool / Skill 调试沙盒** | **母版 III & V** | `05` 载体 II (`SKILL.md`) & 载体 III (MCP/Webhook) |
 | | **`/extensions/cognitive-organs`** | **认知器官切面工作台与消融实验页**：按扩展包配置与消融 `cognition.state_dynamics`、`cognition.context_contributor` 和 `cognition.sleep_organ`，预览状态描述符、黑板贡献与睡眠提案 | **母版 III & II** | `05` `cognition.*` |
 | | **`/extensions/flows-eca`** | **载体形态 IV 专属：跨插件 ECA 联动蓝图与后台 Sub-Agent 认知管线编排器页（`.flow.yaml` & `orchestration_rules.yaml`）**：以 `When (来源 InteractionChannel & 语义事件) -> If (条件表达式) -> Then (目标脑区器官 / 触发 SKILL.md / 注入情境提示)` 可视化积木编排跨插件协同（如桌面 InteractionChannel 检测到深夜写代码超 2 小时自动触发内稳态劝睡关怀）与后台反思子代理流，支持一键导出 `.flow.yaml` 分享 | **母版 IV & III** | `05` 4 & 载体 IV 可视化认知流 |
@@ -167,7 +167,7 @@ flowchart TB
 | **7. 并发监控、四轨终端与沙盒**<br/>*(Runtime, Terminal & Lab)* | **`/runtime/coordinator-agency`** | **MVCC 五域（`D1~D5`）并发水位、有界发言机会池与 8 步行动任务（`W2`）看板页**：实时监控全局 `state_rev`、五域独立 `domain_rev` 与四路 Worker（`W1~W4`）队列；通过 `OpportunityPoolBubbleStrip` 实时展示有界发言机会池（`InteractionOpportunity` 候选气口倒计时与过期作废动画）及 `unsaid_remainder` 未说完腹稿；监控运行中 `W2` 8 步行动认知状态机进度，支持就地审批、暂停或急停 | **母版 II** | `03-coordinator` 1~4 & `02-cognitive` 2.5.2/2.6 |
 | | **`/runtime/terminal`** | **四轨融合实时遥测与协议抓包终端页**：`<main>` 圆角卡片盒子内全幅展示高对比暗色等宽四轨终端（① Protocol v0 信封与打断回执抓包轨 / ② MVCC 五域提案与李群 $\tanh$ 冲量合成轨 / ③ 睡眠写入防火墙与玩笑语用结界拦截轨 / ④ SQL `WHERE audience_scope` 物理隔离证明与守护进程日志轨） | **母版 II** | `03-coordinator` 2.2 & `04-protocol` 1~4 |
 | | **`/sandbox/lab`**<br/>*(沙盒环境核心路由)* | **隔离认知实验沙盒与 `.scenario.yaml` 消融评测实验室页**：当顶栏切换至 `🧪 SANDBOX` 环境时，从任意快照秒级派生 `sandbox:<fork_id>`、提供 `SandboxTimeWarpLabBar`（`+30m/+6h/+24h/+7d` 虚拟时间拨快与静默/冬眠模式切换）、四元组感官事件模拟注入器、认知器官 A/B 消融对比矩阵与 `.scenario.yaml` Fail-Closed 断言回放报告 | **母版 V** | `03-coordinator` 3.1 & `06` 5.2 |
-| **8. 系统运维、安全合规与实例底座**<br/>*(System, Security & Daemon)* | **`/system/instances-storage`** | **多 `.soul` 灵魂存档实例生命周期、Git 快照时间线与 SQLite 存储健康中心页**：管理同一 `@ai0/daemon` 下的多个 `.soul` 实例（新建/切换/克隆/归档）、浏览 `.soul` 物理目录树、执行 Git 快照回档与三种断层弥合模式（强制自动重放 `redaction_ledger.json` 永久遗忘账本）、监控 SQLite WAL / JSON 向量/ FTS5 / `PRAGMA secure_delete` 状态、导出 `.soul.tar.zst` 迁移包 | **母版 IV & III** | `02-storage` 1~3 & `04-blindspots` 1.1 |
+| **8. 系统运维、安全合规与实例底座**<br/>*(System, Security & Daemon)* | **`/system/instances-storage`** | **多 `.soul` 灵魂存档实例生命周期、Git 快照时间线与 SQLite 存储健康中心页**：管理同一 `@kernelbrand/daemon` 下的多个 `.soul` 实例（新建/切换/克隆/归档）、浏览 `.soul` 物理目录树、执行 Git 快照回档与三种断层弥合模式（强制自动重放 `redaction_ledger.json` 永久遗忘账本）、监控 SQLite WAL / JSON 向量/ FTS5 / `PRAGMA secure_delete` 状态、导出 `.soul.tar.zst` 迁移包 | **母版 IV & III** | `02-storage` 1~3 & `04-blindspots` 1.1 |
 | | **`/system/safety-sb243`** | **三维权限审批矩阵、公私隐私墙、SB 243 合规与反操控宪章中心页**：配置 `Principal × Audience × CapabilityRisk` 三维授权矩阵、L0 危机拦截器本地词典与地区求助热线卡片（988 等）、3 小时连续陪伴休息提醒定时器、一键导出 `sb243_annual_metrics` 匿名年度报告，以及内置 `/safety-protocol` 公开协议声明页预览 | **母版 III** | `05-ethics-sb243` 1~3 & `02-cognitive` 2.6.2 |
 | | **`/system/settings-security`** | **控制台访问认证、密钥保险箱（Secrets Vault）、网络代理与动态灵魂外观中心页**：Owner 登录密码 / Passkey / TOTP 双因素认证与 `Owner Master Session Token` 会话管理；集中式 API Keys 与插件凭据加密保险箱（Secrets Vault）；全局与分插件 HTTP/SOCKS5 网络代理配置；动态灵魂主题色（`sakura-pink`/ `astral-blue`/ `cyber-emerald`）、浅/深色外观切换、快捷键与 CLI 接入凭据生成 | **母版 III** | `01-overview` 控制面安全 & 工业级控制台基建 |
 
@@ -200,7 +200,7 @@ flowchart TB
      * **平面 3：`Actuators` 运行期动态动作热更新流**：实时反映交互通道通过 `ControlSignal(capabilities_updated)` 随场景切换动态增删的端侧动作集合与 `requires_local_user_consent` 端侧确认锁，并显示发往已协商动作能力的 `actuation_cue`。
 2. **会话路由（`/config/routing`）**：用通道、场合和会话标识匹配 Profile，并以通道授权校验有效受众。渠道扩展负责提及唤醒、回复选择和限频。
 
-   AIRI 的 Telegram bot 在自己的注意力处理器中判断提及、触发词、冷却和随机回复，Discord 适配器则判断私信或提及。ai0 沿用这条职责边界。宿主验证扩展提交事件的主体与受众，Console 依据注册的渠道和已认证的连接展示可用性。[Telegram 注意力处理器](https://github.com/moeru-ai/airi/blob/3c360cbd6226907e05f183e3c5e962557fd41dbe/integrations/telegram-bot/src/bots/telegram/agent/attention-handler.ts) · [Discord 适配器](https://github.com/moeru-ai/airi/blob/3c360cbd6226907e05f183e3c5e962557fd41dbe/integrations/discord-bot/src/adapters/airi-adapter.ts#L211-L222)
+   AIRI 的 Telegram bot 在自己的注意力处理器中判断提及、触发词、冷却和随机回复，Discord 适配器则判断私信或提及。本项目 沿用这条职责边界。宿主验证扩展提交事件的主体与受众，Console 依据注册的渠道和已认证的连接展示可用性。[Telegram 注意力处理器](https://github.com/moeru-ai/airi/blob/3c360cbd6226907e05f183e3c5e962557fd41dbe/integrations/telegram-bot/src/bots/telegram/agent/attention-handler.ts) · [Discord 适配器](https://github.com/moeru-ai/airi/blob/3c360cbd6226907e05f183e3c5e962557fd41dbe/integrations/discord-bot/src/adapters/airi-adapter.ts#L211-L222)
 3. **感知门控扩展**：启用对话感知门控插件后，按插件配置处理合并时间窗、撤回事件和环境感知置信度。
 4. **多模态音视频媒体管线与三锚点具身演出调音台（`/capabilities/multimodal` — `EmbodiedKeyframeTimeline`）**：
    * DAW 式可视化串联 `onUpstreamMediaFrame`（流式 ASR / 语气识别 / 视觉提取）与 `onDownstreamExpression`（GPT-SoVITS / FishAudio 情感 TTS + 口型同步 `Visemes`）；
@@ -306,7 +306,7 @@ flowchart LR
    * 支持按 **“五阶载体形态（零代码资产包 / `SKILL.md` 技能 / MCP·协议连接器 / `.flow.yaml` 认知蓝图 / 原生代码插件）”** 与 **“开放能力切面”** 交叉检索、一键安装（Registry / Git / NPM / 本地拖拽包）、版本升级与 `faulted_isolated` 报错一键热重载；
    * 内置 **一键脱敏社区打包器**：勾选本地调教好的人设、词书、`SKILL.md` 或 `.flow.yaml`，由后端代码强制物理剥离一切个人聊天日志、私密记忆与 Vault 密钥，生成纯净分享包。
 2. **已安装扩展动态 Schema 配置中心与双层权限围栏矩阵（`/extensions/configurator` — `ExtensionDynamicSchemaDrawer` & `BlackboardDomainPermissionMatrix`）**：
-   * 自动读取任何已安装扩展 `ai0.extension.json` 中的 `config_schema`，渲染 `Tier-V1/V2/V3` 专属配置表单（支持切换 `default_config_profiles` 预设、绑定 Secrets Vault 密钥变量、保存即触发**单插件独立热重载**）；
+   * 自动读取任何已安装扩展 `kernelbrand.extension.json` 中的 `config_schema`，渲染 `Tier-V1/V2/V3` 专属配置表单（支持切换 `default_config_profiles` 预设、绑定 Secrets Vault 密钥变量、保存即触发**单插件独立热重载**）；
    * **双层权限围栏矩阵**：既管理外部 `InteractionChannel` 的 `Scoped Capability Token`，又可视化管控声明认知域权限的扩展包对 **`D1~D5` 五大认知黑板状态域的 `read_blackboard_domains`/ `propose_mutation_domains` 读写提案权限**、`max_audience_scope` 与 `network_access` 网络开关！
 3. **载体形态 II & III 专属：Agent `SKILL.md` 自然语言技能创作工坊与 MCP / Webhook 调试台（`/extensions/skills-mcp` — `SkillMarkdownStudio` & `McpSkillSandboxTester`）**：
    * 左栏可视化挂载 `stdio / SSE / Streamable HTTP` MCP Servers 与 HTTP Webhook/OpenAPI 工具桥接器，自动拉取 Tool Schema 树并标记三维风险等级；
@@ -329,7 +329,7 @@ flowchart LR
 3. **隔离认知实验沙盒与 `.scenario.yaml` 消融评测实验室（`/sandbox/lab` — `SandboxTimeWarpLabBar`）**：
    * 顶栏切入 `🧪 SANDBOX` 环境后，支持从任意快照秒级派生 `sandbox:<fork_id>`，执行 `+30m/+6h/+24h/+7d` 虚拟时间拨快（支持切换 `active_unattended` 运行静默 vs `hibernation` 关机冬眠模式）、注入模拟四元组感官事件、开启 A/B 脑区消融对比矩阵并一键回放 `.scenario.yaml` 回归剧本。
 4. **工业级控制台系统运维、多 `.soul` 实例、密钥保险箱（Secrets Vault）与 SB 243 合规底座（`/system/*`）**：
-   * **`/system/instances-storage`**：管理同一 `@ai0/daemon` 下的多个 `.soul` 实例（新建/切换/克隆/归档）、浏览 `.soul` 物理目录文件树、管理 Git 快照分支与三种回档断层弥合模式（`silent_hard | meta_reconciled | dream_bridge`，恢复时**强制自动重放 `redaction_ledger.json` 永久遗忘墓碑账本**）、监控 SQLite WAL / JSON 向量/ FTS5 / `PRAGMA secure_delete` 状态并导出 `.soul.tar.zst` 整包；
+   * **`/system/instances-storage`**：管理同一 `@kernelbrand/daemon` 下的多个 `.soul` 实例（新建/切换/克隆/归档）、浏览 `.soul` 物理目录文件树、管理 Git 快照分支与三种回档断层弥合模式（`silent_hard | meta_reconciled | dream_bridge`，恢复时**强制自动重放 `redaction_ledger.json` 永久遗忘墓碑账本**）、监控 SQLite WAL / JSON 向量/ FTS5 / `PRAGMA secure_delete` 状态并导出 `.soul.tar.zst` 整包；
    * **`/system/safety-sb243`**：配置 `Principal × Audience × CapabilityRisk` 三维权限矩阵、SB 243 本地危机词典与 988 求助热线卡片、3 小时连续陪伴休息提醒阈值、一键导出 `sb243_annual_metrics` 匿名年度报告、预览内置 `/safety-protocol` 公开合规声明页；
    * **`/system/settings-security`**：Owner 强密码 / Passkey / TOTP 双因素认证与 `Owner Master Session Token` 会话管理、集中式 API Keys 与插件凭据加密保险箱（**Secrets Vault**）、全局与分插件 **HTTP/SOCKS5 网络代理配置**、动态灵魂主题色（`sakura-pink`/ `astral-blue`/ `cyber-emerald`）与全局快捷键设置。
 
@@ -439,7 +439,7 @@ flowchart LR
    * `slot.ecosystem.plugin_config`：在 `/extensions/configurator` 中由 `ExtensionDynamicSchemaDrawer` 自动渲染该插件的 `Tier-V1/V2/V3` 配置表单；
    * `slot.studio.voice_tuner`：在 `/capabilities/multimodal` 多模态媒体管线调音台中挂载专属声线试听控件。
 2. **安全渲染机制**：
-   * **模式 A（推荐，90% 插件配置与监控适用：声明式 Schema 原生渲染）**：插件在 `ai0.extension.json` 中仅声明 JSON Schema 与数据绑定端点（支持 `timeseries_chart`、`kv_badges`、`markdown_card_list`、`json_schema_form`），由控制台第一方紧凑 MD3 组件安全渲染；
+   * **模式 A（推荐，90% 插件配置与监控适用：声明式 Schema 原生渲染）**：插件在 `kernelbrand.extension.json` 中仅声明 JSON Schema 与数据绑定端点（支持 `timeseries_chart`、`kv_badges`、`markdown_card_list`、`json_schema_form`），由控制台第一方紧凑 MD3 组件安全渲染；
    * **沙盒 iframe 页面**。`console.surface` 可声明自定义 iframe 页面，由沙盒承载，宿主通过消息桥接同步状态。
 
 ### 5.2 可脚本化场景回归回放与消融评测引擎（`.scenario.yaml`）
@@ -532,7 +532,7 @@ steps:
 
 | API 路由 | 类型 | 允许的目标环境 (`target_instance`) | 绑定的控制台路由页面与核心职责 |
 | :--- | :--- | :--- | :--- |
-| `GET /healthz` | REST 探针 | 宿主 | 仅报告 `@ai0/daemon` 进程存活。 |
+| `GET /healthz` | REST 探针 | 宿主 | 仅报告 `@kernelbrand/daemon` 进程存活。 |
 | `GET /readyz` | REST 探针 | 宿主 | 返回守护进程权威就绪级别 `L0_UNCLAIMED` 至 `L5_LIVE_READY`，仅 `L5_LIVE_READY` 返回 `200 OK`。 |
 | `POST /api/admin/v1/host/claim` | REST | 宿主 | 首次启动 Owner 主权认领，确认 `deployment_mode` 并初始化加密 Secrets Vault。 |
 | `GET/POST /api/admin/v1/integrations/providers` | REST | 宿主 | 列出或配置 Host Provider Pool，执行真实连通性探测并设置 Global Module Defaults。凭据写入 Vault，读取仅返回引用及配置状态。 |
@@ -541,7 +541,7 @@ steps:
 | `GET /api/admin/v1/telemetry/stream` | SSE | `live` \| `sandbox:*` | `/dashboard`、`/runtime/terminal`、右侧检视副栏：实时推送 `VerifiableTurnTrace`（8步轨迹）、四轨遥测终端流、视神经感官覆盖桶 TTL、发言机会池 `InteractionOpportunity` 与 `W2` 行动进度 |
 | `POST /api/admin/v1/blackboard/compile-preview` | REST | `live` \| `sandbox:*` | `/dashboard/blackboard`：读写 `blackboard_policy.yaml` 槽位预算配比与语境预设，并请求指定 `Audience`（`only_owner` 和 `public_all` 的受众隔离）下的实时黑板编译预览 |
 | `GET /api/admin/v1/channels/topology` | REST | `live` \| `sandbox:*` | `/integrations/platforms`、`/config/profiles`、`/capabilities/multimodal`：管理 Inbound/Outbound `Channels` 连接与三平面能力（含 `expression_vocabulary` 表现力词典）、签发 `Scoped Capability Token`、配置多端注意力仲裁、丘脑门控与媒体管线 |
-| `POST /api/admin/v1/soul/distill` | REST | `live` \| `sandbox:*` | `/soul/distiller`、`/extensions/marketplace`：上传解析 SillyTavern V2/V3 角色卡返回四路分馏与越狱清洗红绿 Diff 预览；或执行代码级强制脱敏打包导出 `.soul-template / .ai0-skill / .ai0-flow` 社区分享包 |
+| `POST /api/admin/v1/soul/distill` | REST | `live` \| `sandbox:*` | `/soul/distiller`、`/extensions/marketplace`：上传解析 SillyTavern V2/V3 角色卡返回四路分馏与越狱清洗红绿 Diff 预览；或执行代码级强制脱敏打包导出 `.soul-template / .kernelbrand-skill / .kernelbrand-flow` 社区分享包 |
 | `GET/PATCH /api/admin/v1/soul/homeostasis` | REST | `live` \| `sandbox:*` | `/soul/homeostasis`：配置 24h 作息生物钟锚点、快慢情绪二阶耦合参数（$\lambda_{\text{emo}}, \lambda_{\text{mood}}, v_{\text{base}}$）、主动搭话配额/退避策略，查询 `next_wakeup_ts_ms` 与冬眠扣除记录 |
 | `GET /api/admin/v1/memory/lineage` | REST | `live` \| `sandbox:*` | `/memory/lineage`：查询四级溯源记忆节点、完整上下游血缘 DAG、双时态 `supersedes` 历史演进链及 `CommonGround` 共同默契状态 |
 | `POST /api/admin/v1/memory/hard-forget`、`POST /api/admin/v1/memory/topic-seal` | REST | `live` \| `sandbox:*` | `/memory/lineage`：预览或执行 `Hard Forget`（五表全受管副本擦除 + 拓扑序局部微重算 + 写入 `redaction_ledger.json` 永久墓碑账本）或 `Topic Seal`（痛点避雷封印） |
@@ -557,25 +557,25 @@ steps:
 
 ---
 
-## 七、`ai0` 控制台第一方设计语言（Refined Compact MD3）与四层 45 项组件体系规范
+## 七、`kernelbrand` 控制台第一方设计语言（Refined Compact MD3）与四层 45 项组件体系规范
 
 ### 7.1 五大自包含设计支柱（零外部先验知识可独立复现）
 
-传统企业后台虽信息密度高但冰冷机械，消费级原生 Material Design 3 虽具亲和力但留白松散、难以承载科研级参数观测。`ai0` 控制台第一方设计系统（**`ai0` Console Design System / Refined Compact MD3**，统一收口于 `apps/console/src/design-system/tokens/console-theme.css` 与 `--ai0-*`/ `.ai0-*` 命名空间）以**“科研级白盒认知治理的高密度精密感 × 数字生命长期陪伴的通透呼吸感”**为设计哲学，确立以下五大可量化、可验证的自包含设计支柱：
+传统企业后台虽信息密度高但冰冷机械，消费级原生 Material Design 3 虽具亲和力但留白松散、难以承载科研级参数观测。`kernelbrand` 控制台第一方设计系统（**`kernelbrand` Console Design System / Refined Compact MD3**，统一收口于 `apps/console/src/design-system/tokens/console-theme.css` 与 `--kernelbrand-*`/ `.kernelbrand-*` 命名空间）以**“科研级白盒认知治理的高密度精密感 × 数字生命长期陪伴的通透呼吸感”**为设计哲学，确立以下五大可量化、可验证的自包含设计支柱：
 
 1. **空间拓扑文法（Frameless L-Chrome + Single Elevated Canvas）**：
-   * 混合顶栏（`HybridTopBar`，`48px`）与左侧导航栏（`PolymorphicNavRail`）直接融入全局底板环境色（`--ai0-surface-frame-base`），**无独立外围卡片边框与冗余背景框**；
-   * 中央 `<main>` 路由视口容器（`MainRoundedCardOutlet`）作为全屏唯一一张完整抬升的大圆角画布卡片（`--ai0-surface-main-card`，`--ai0-main-card-radius: 16px`，`1px` 柔和边界描边与轻柔环境阴影，`overflow: hidden`），外围功能栏与主画布保持紧凑咬合间距；页面内部采用高内聚平铺分栏，严禁把 `<main>` 拆成满屏碎卡片套娃。
+   * 混合顶栏（`HybridTopBar`，`48px`）与左侧导航栏（`PolymorphicNavRail`）直接融入全局底板环境色（`--kernelbrand-surface-frame-base`），**无独立外围卡片边框与冗余背景框**；
+   * 中央 `<main>` 路由视口容器（`MainRoundedCardOutlet`）作为全屏唯一一张完整抬升的大圆角画布卡片（`--kernelbrand-surface-main-card`，`--kernelbrand-main-card-radius: 16px`，`1px` 柔和边界描边与轻柔环境阴影，`overflow: hidden`），外围功能栏与主画布保持紧凑咬合间距；页面内部采用高内聚平铺分栏，严禁把 `<main>` 拆成满屏碎卡片套娃。
 2. **灵魂驱动的 5 级动态色调表面与主权安全硬锁色（Soul-Driven 5-Level Tonal Surfaces & Locked Sovereignty Colors）**：
-   * 支持**浅色通透默认态**与**深色模式（`[data-appearance="dark"]`）**双态完备；默认内置三套由当前 `.soul` 灵魂主色派生的语义主题预设——**樱粉（`sakura-pink`）**、**星蓝（`astral-blue`）**与**翠绿（`cyber-emerald`）**（在感知均匀色彩空间中平滑派生五级低饱和带色相表面阶梯：`--ai0-surface-frame-base`、`--ai0-surface-main-card`、`--ai0-surface-container-low`、`--ai0-surface-container-high`、`--ai0-accent-tint`），**代码级严禁死黑 `#000`/ `#000000` 与死灰 `#333`/ `#333333`**；
+   * 支持**浅色通透默认态**与**深色模式（`[data-appearance="dark"]`）**双态完备；默认内置三套由当前 `.soul` 灵魂主色派生的语义主题预设——**樱粉（`sakura-pink`）**、**星蓝（`astral-blue`）**与**翠绿（`cyber-emerald`）**（在感知均匀色彩空间中平滑派生五级低饱和带色相表面阶梯：`--kernelbrand-surface-frame-base`、`--kernelbrand-surface-main-card`、`--kernelbrand-surface-container-low`、`--kernelbrand-surface-container-high`、`--kernelbrand-accent-tint`），**代码级严禁死黑 `#000`/ `#000000` 与死灰 `#333`/ `#333333`**；
    * **主权安全语义硬锁色**：`🟢 LIVE` 正式实例围栏锁定翡翠绿（`--sovereignty-live-emerald: #10B981`），`🧪 SANDBOX` 隔离实验沙盒围栏锁定琥珀/紫罗兰（`--sovereignty-sandbox-amber: #F59E0B`/ `--sovereignty-sandbox-violet: #8B5CF6`），绝不随灵魂换肤妥协安全辨识度。
 3. **桌面高密度紧凑标尺与克制单色符号学（Compact Desktop Density & Monochrome Iconography）**：
-   * 标准输入框/下拉框/按钮高度严格锁定 `--ai0-ctrl-height-md: 32px`（迷你态 `28px`/ `26px`、胶囊 `22px~24px`、正文 `12.5px~13px`）；所有 `ULID`、`state_rev`、时间戳、公式参数、表格数值与 SQL/JSON 强制使用等宽字族（`--ai0-font-mono`）与等宽数字对齐（`tabular-nums`）；
+   * 标准输入框/下拉框/按钮高度严格锁定 `--kernelbrand-ctrl-height-md: 32px`（迷你态 `28px`/ `26px`、胶囊 `22px~24px`、正文 `12.5px~13px`）；所有 `ULID`、`state_rev`、时间戳、公式参数、表格数值与 SQL/JSON 强制使用等宽字族（`--kernelbrand-font-mono`）与等宽数字对齐（`tabular-nums`）；
    * 控制台 UI Chrome（顶栏、导航栏、按钮、面板标题、徽标）**全面禁用彩色系统 Emoji 噪音**，统一采用继承 `currentColor` 的单色 SVG 矢量图标系统（`tokens/icons.ts` → `renderConsoleIcon`）。
 4. **二次封装 MD3 触觉与物理微交互文法（Refined MD3 Tactile & Spring Physics）**：
-   * **指针坐标真实水波纹（Pointer-Origin Ripple）**：按钮点击时依据真实指针坐标计算扩散原点与最大半径（`--ai0-ripple-x / y / radius`），配合细腻低透明扩散反馈；
+   * **指针坐标真实水波纹（Pointer-Origin Ripple）**：按钮点击时依据真实指针坐标计算扩散原点与最大半径（`--kernelbrand-ripple-x / y / radius`），配合细腻低透明扩散反馈；
    * **居中展开底部聚焦墨水线（Bottom Ink Bar）**：填充式输入框与下拉框在聚焦时自底边中央平滑展开 `2px` 主题色墨水线，替代生硬的原生外发光框；
-   * **左侧激活竖条与果冻弹性反馈（Left Active Indicator & Spring/Jelly Easing）**：左侧导航激活项配备 `3px × 16px` 主题色圆角竖条指示器；开关、滑块、胶囊分段与抽屉折叠统一由弹簧阻尼（`--ai0-spring-easing: cubic-bezier(0.22, 1, 0.36, 1)`）与果冻回弹曲线（`--ai0-jelly-easing: cubic-bezier(0.34, 1.56, 0.64, 1)`）驱动；内心潜台词使用毛玻璃剧透遮罩层（`backdrop-filter: blur(8px)`）按点击平滑揭开。
+   * **左侧激活竖条与果冻弹性反馈（Left Active Indicator & Spring/Jelly Easing）**：左侧导航激活项配备 `3px × 16px` 主题色圆角竖条指示器；开关、滑块、胶囊分段与抽屉折叠统一由弹簧阻尼（`--kernelbrand-spring-easing: cubic-bezier(0.22, 1, 0.36, 1)`）与果冻回弹曲线（`--kernelbrand-jelly-easing: cubic-bezier(0.34, 1.56, 0.64, 1)`）驱动；内心潜台词使用毛玻璃剧透遮罩层（`backdrop-filter: blur(8px)`）按点击平滑揭开。
 5. **五子目录 45 项纯语义模块化架构（5-Subdirectory Modularity）**：
    * `apps/console/src/design-system/` 严格拆分为 `tokens/`、`primitives/`（10 项）、`shell/`（7 项）、`domain-visualizers/`（16 项）与 `composites/`（12 项），全部 45 项组件统一采用无外部前缀的纯语义自描述命名，受编译期边界守卫（Invariant 5）禁止单体文件堆砌。
 
@@ -583,7 +583,7 @@ steps:
 
 ### 7.2 四层 45 项前端基础与领域组件库完整契约（4-Layer 45-Component Architecture）
 
-`@ai0/console-webui/src/design-system/` 完整实现以下 **4 层 45 项标准化纯语义组件**，确保前端基础组件零缺失、命名正交一致、功能层次清晰：
+`@kernelbrand/console-webui/src/design-system/` 完整实现以下 **4 层 45 项标准化纯语义组件**，确保前端基础组件零缺失、命名正交一致、功能层次清晰：
 
 | 组件分层 | 组件编号与名称 | 核心视觉特征与交互职责契约 |
 | :--- | :--- | :--- |
@@ -602,7 +602,7 @@ steps:
 | | **13. `PolymorphicNavRail`** | 左侧三态可折叠路由导航栏容器（`56px` 迷你图标栏 $\leftrightarrow$ `220px` 精炼 8 大一级域零滚动条导航栏 $\leftrightarrow$ `56px+190px` 一二级双轨），支持 `Ctrl+B` 切换 |
 | | **14. `MainRoundedCardOutlet` & `InternalStickySubNav`** | **包裹整个 `<main>` `<RouterOutlet />` 路由视口的一体式大圆角悬浮卡片容器盒子（`border-radius: 16px`，`overflow: hidden`）** + 盒子内部顶端 `40px` 粘性水平二级子路由胶囊栏与高内聚平铺主从分节组件（**严禁把 `<main>` 拆成满屏零碎小悬浮卡片**） |
 | | **15. `PolymorphicContextInspector`** | 右侧三态可折叠上下文检视副栏（`48px` 迷你工具栏 $\leftrightarrow$ `400px` 单栏白盒检视抽屉 $\leftrightarrow$ `540px` 沙盒 A/B 双栏并列对比抽屉） |
-| | **16. `TelemetryMetricStrip` & `FirstBootOnboardingModal`** | 位于 `<main>` 圆角卡片盒子内部顶端的紧凑水平态势指标带 + Zero-Preset 上线引导弹窗，通过 `GET /readyz` 一一呈现 §1.2 的 `L0_UNCLAIMED` 至 `L5_LIVE_READY`，每次提交后从 `@ai0/daemon` 重新读取。`GET /healthz` 独立表示进程存活，`localStorage` 不保存生命周期状态 |
+| | **16. `TelemetryMetricStrip` & `FirstBootOnboardingModal`** | 位于 `<main>` 圆角卡片盒子内部顶端的紧凑水平态势指标带 + Zero-Preset 上线引导弹窗，通过 `GET /readyz` 一一呈现 §1.2 的 `L0_UNCLAIMED` 至 `L5_LIVE_READY`，每次提交后从 `@kernelbrand/daemon` 重新读取。`GET /healthz` 独立表示进程存活，`localStorage` 不保存生命周期状态 |
 | | **17. `CommandPaletteModal`** | `Ctrl+K / ⌘K` 全局命令面板，支持秒级路由跳转全部 30 条页面、检索记忆血缘节点、切换 `.soul` 实例或一键派生沙盒副本 |
 | **Layer 3**<br/>**复杂参数降维可视化与数字生命领域组件**<br/>*(16 项)* | **18. `BlackboardSlotComposer`** | `<2500 Token` 认知状态黑板槽位积木拖拽编排器、场景语境预设切换器与 `only_owner` 和 `public_all` 的受众隔离实时对比模拟器 |
 | | **19. `EmbodimentStarMapCard`** | 双向 `InteractionChannel` 连接星图 + `Sensors`（视神经感官覆盖桶 `live_foveal/stale` 与 TTL 倒计时）/ `Realizers`（含动态表现力词典） / `Actuators`（动态动作热更新）三平面透视器 |
@@ -620,13 +620,13 @@ steps:
 | | **31. `MilestoneRitualTimeline`** | 绑定 `soul_milestones_ledger` 账本表的共同经历里程碑画廊、源事件点击溯源、纪念日日历与 `milestones_and_rituals.yaml` 正向剧情触发规则编辑器（内置反操控零惩罚锁） |
 | | **32. `BrainRegionRoutingMatrix`** | 五脑区（`W1~W4` + `L0`）异构模型连线路由矩阵 + 双轨精力算力代谢环形液位计（含犯困降级线与 `5%` 危机备用金锁） + 5 场景声线漂移雷达图 |
 | | **33. `OpportunityPoolBubbleStrip`** | 有界发言机会池（`InteractionOpportunity`）微时序气泡槽：实时展示等待话轮气口的候选槽点、有效期倒计时及话题翻篇时的 `withdrawn/expired` 作废动画 |
-| **Layer 4**<br/>**五阶扩展配置、确定性事务与多轨终端复合组件**<br/>*(12 项)* | **34. `ExtensionDynamicSchemaDrawer`** | 统一解析全部五阶多态扩展（`ai0.extension.json`/ `SKILL.md` Frontmatter / `.flow.yaml`/ MCP 连接器）的 `config_schema` 渲染 `Tier-V1/V2/V3` 配置表单，持久化至 `.soul/config/extensions_state.json` 并触发**单扩展毫秒级热重载** |
+| **Layer 4**<br/>**五阶扩展配置、确定性事务与多轨终端复合组件**<br/>*(12 项)* | **34. `ExtensionDynamicSchemaDrawer`** | 统一解析全部五阶多态扩展（`kernelbrand.extension.json`/ `SKILL.md` Frontmatter / `.flow.yaml`/ MCP 连接器）的 `config_schema` 渲染 `Tier-V1/V2/V3` 配置表单，持久化至 `.soul/config/extensions_state.json` 并触发**单扩展毫秒级热重载** |
 | | **35. `BlackboardDomainPermissionMatrix`** | 双层权限围栏矩阵：管理外部 `InteractionChannel` 的 `Scoped Capability Token` + 管控内部扩展对 `D1~D5` 五大黑板状态域的读写提案权限与网络开关 |
 | | **36. `SkillMarkdownStudio` & `McpSkillSandboxTester`** | 载体形态 II & III 专属：在线 `SKILL.md` 自然语言技能手册可视化创作台（含角色内姿态 `in_character_demeanor`）+ MCP Server 工具树与在线单步调试沙盒 |
 | | **37. `CognitiveOrganHookBench`** | 认知器官切面配置与预览台，展示 `cognition.state_dynamics` 状态描述符、`cognition.context_contributor` 黑板文本与 `cognition.sleep_organ` 睡眠提案 |
 | | **38. `CrossPluginEcaRuleBuilder`** | 载体形态 IV 专属：`orchestration_rules.yaml` 与 `.flow.yaml` 可视化编排器（`When -> If -> Then` 跨插件事件联动积木与一键导出分享） |
-| | **39. `CreatorAssetBundlerModal`** | 代码级强制脱敏的一键社区资产打包器（物理剥离私人 `event_log`、私密记忆与 Vault 密钥，打包导出纯净 `.soul-template / .ai0-skill / .ai0-flow`） |
-| | **40. `CompactSchemaConfigurator`** | 通用 `@ai0/protocol` Zod Schema 驱动的 `Tier-V1/V2/V3` 渐进式配置器，右上角支持一键在“图形表单”与“YAML/JSON 权威源码”间无损切换 |
+| | **39. `CreatorAssetBundlerModal`** | 代码级强制脱敏的一键社区资产打包器（物理剥离私人 `event_log`、私密记忆与 Vault 密钥，打包导出纯净 `.soul-template / .kernelbrand-skill / .kernelbrand-flow`） |
+| | **40. `CompactSchemaConfigurator`** | 通用 `@kernelbrand/protocol` Zod Schema 驱动的 `Tier-V1/V2/V3` 渐进式配置器，右上角支持一键在“图形表单”与“YAML/JSON 权威源码”间无损切换 |
 | | **41. `FloatingDirtyDiffBar` & `DirtyRouteGuard`** | `<main>` 盒子底部内嵌粘性脏状态事务栏（展示与当前 `state_rev` 的字段级 Diff、一键撤销、携带 `expected_rev` 原子提交）及未保存切换路由拦截弹窗 |
 | | **42. `DualColumnNarrativeApproval`** | Tier 1 核心 DNA 提案与 Tier 2 自我叙事（`narrative.md` 带受众隐私染色段落）左右双栏高亮 Diff 审批器，附带源事件证据链点击溯源与 `routine_append` 一键回退 |
 | | **43. `VerifiableTraceAccordion`** | 8 步可验证系统决策轨迹手风琴组件：严格映射 `step1` 至 `step8`，内置 `[模型自述推演 · 非权威记录]` 警示章、`SpoilerMask` 潜台词遮罩与打断字符偏移标尺 |

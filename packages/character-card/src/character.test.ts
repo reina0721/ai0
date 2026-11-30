@@ -1,4 +1,4 @@
-import { AgentBlueprintV1Schema, CharacterCardV3Schema } from "@ai0/protocol/character-card";
+import { AgentBlueprintV1Schema, CharacterCardV3Schema } from "@kernelbrand/protocol/character-card";
 import { expect, it } from "vitest";
 import { blueprintFromCharacterCardV3, blueprintToCharacterCardV3 } from "./blueprint.js";
 import {

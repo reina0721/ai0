@@ -9,7 +9,7 @@ import {
   type ExtensionPermissions,
   type ExtensionPersistentState,
   type ExtensionsStateJson
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
 export function getExtensionsStateFilePath(instanceDirPath: string): string {
   return join(resolve(instanceDirPath), "config", "extensions_state.json");

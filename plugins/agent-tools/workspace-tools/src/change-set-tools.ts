@@ -1,4 +1,4 @@
-import type { AgentToolDefinition, AgentToolScope, WorkspaceChangePreview } from "@ai0/protocol";
+import type { AgentToolDefinition, AgentToolScope, WorkspaceChangePreview } from "@kernelbrand/protocol";
 import { z } from "zod";
 import { scopedWorkspaceTool } from "./scoped-workspace-tool.js";
 import { buildWorkspaceChangePlan, WorkspaceChangesSchema, type WorkspaceChange } from "./workspace-change-plan.js";

@@ -4,7 +4,7 @@ import {
   projectCharacterIdentity,
   type CharacterCardV3,
   type CharacterIdentity
-} from "@ai0/sdk/character-card";
+} from "@kernelbrand/sdk/character-card";
 import { useEffect, useId, useRef, useState } from "react";
 import { useConsole } from "../context/ConsoleContext.js";
 import { CompactInput, CompactSelect, RippleButton } from "../design-system/primitives/index.js";
@@ -68,29 +68,29 @@ export function CharacterCardEditor({ draft, onChange, disabled, readOnly }: {
       <CompactInput id={id + name} ariaLabel={label} value={String(data[name] ?? "")} disabled={disabled}
         ariaDescribedBy={id + name + "-help"} readOnly={readOnly} multiline={rows !== undefined} rows={rows}
         onInput={(value) => changeField(name, value)} />
-      <small id={id + name + "-help"} className="ai0-character-field-help">{help}</small>
+      <small id={id + name + "-help"} className="kernelbrand-character-field-help">{help}</small>
     </WorkspaceField>
   );
 
   return (
-    <div className="ai0-character-editor" data-character-card-editor="true">
+    <div className="kernelbrand-character-editor" data-character-card-editor="true">
       <WorkspaceField as="label">
         <span>角色名称</span>
         <CompactInput ariaLabel="角色名称" data-character-name="true" value={draft.name}
           ariaDescribedBy={id + "name-help"} disabled={disabled} readOnly={readOnly} required onInput={(name) => onChange?.({ ...draft, name })} />
-        <small id={id + "name-help"} className="ai0-character-field-help">填写交谈时使用的名称。同名角色仍可保存在不同的卡片中。</small>
+        <small id={id + "name-help"} className="kernelbrand-character-field-help">填写交谈时使用的名称。同名角色仍可保存在不同的卡片中。</small>
       </WorkspaceField>
       {field("system_prompt", "系统提示词", "写清目标、工作方式和持续遵守的边界。这段文本排在身份提示最前面。", 4)}
       {field("description", "角色描述", "填写稳定的身份事实，例如职责、背景或擅长的领域。", 3)}
       {field("personality", "性格", "描述可观察的表达习惯，例如遇到不确定时如何回答。", 3)}
       {field("scenario", "场景", "交代这张卡适用的情境，以及角色与交谈者的关系。", 3)}
-      <details className="ai0-workspace-inset">
+      <details className="kernelbrand-workspace-inset">
         <summary>高级角色卡字段</summary>
-        <div className="ai0-character-editor">
+        <div className="kernelbrand-character-editor">
           {field("first_mes", "开场白", "写一句适合开始对话的话，用于 WebChat 新会话的开场展示。", 3)}
           <WorkspaceField>
             <span>备选开场白</span>
-            <small id={id + "alternate-help"} className="ai0-character-field-help">每条保存一个备选问候，可以写多行。</small>
+            <small id={id + "alternate-help"} className="kernelbrand-character-field-help">每条保存一个备选问候，可以写多行。</small>
             {data.alternate_greetings.map((text, index) => (
               <WorkspaceField key={index}>
                 <CompactInput ariaLabel={`备选开场白 ${index + 1}`} ariaDescribedBy={id + "alternate-help"} multiline rows={2} disabled={disabled} readOnly={readOnly}
@@ -118,21 +118,21 @@ export function CharacterCardEditor({ draft, onChange, disabled, readOnly }: {
             <span>标签（每行一个）</span>
             <CompactInput ariaLabel="标签（每行一个）" ariaDescribedBy={id + "tags-help"} multiline rows={2} disabled={disabled} readOnly={readOnly}
               value={data.tags.join("\n")} onInput={(value) => changeField("tags", value.split(/\r?\n/u))} />
-            <small id={id + "tags-help"} className="ai0-character-field-help">给角色库添加分类标记，例如研究、写作或中文。</small>
+            <small id={id + "tags-help"} className="kernelbrand-character-field-help">给角色库添加分类标记，例如研究、写作或中文。</small>
           </WorkspaceField>
           <WorkspaceField as="label">
             <span>世界书（JSON）</span>
             <CompactInput ariaLabel="世界书（JSON）" ariaDescribedBy={id + "book-help"} multiline rows={5} disabled={disabled} readOnly={readOnly}
               value={draft.worldBook ?? (data.character_book ? JSON.stringify(data.character_book, null, 2) : "")}
               onInput={(worldBook) => onChange?.({ ...draft, worldBook })} />
-            <small id={id + "book-help"} className="ai0-character-field-help">填写带有 entries 数组的对象。每条词条至少包含 content 文本。</small>
+            <small id={id + "book-help"} className="kernelbrand-character-field-help">填写带有 entries 数组的对象。每条词条至少包含 content 文本。</small>
           </WorkspaceField>
           {Object.keys(data.extensions).length > 0 && (
             <small>保留卡片扩展 {Object.keys(data.extensions).join("、")}</small>
           )}
         </div>
       </details>
-      <WorkspaceItem className="ai0-workspace-inset ai0-character-preview" data-character-preview="true">
+      <WorkspaceItem className="kernelbrand-workspace-inset kernelbrand-character-preview" data-character-preview="true">
         <strong>角色身份预览</strong>
         <div>{preview.identity?.displayName ?? "等待角色名称"}</div>
         <pre>{preview.identity?.coreSystemPrompt || "未设置核心提示。"}</pre>
@@ -195,7 +195,7 @@ export function CharacterCardImport({ disabled, onReview }: {
   }
 
   return (
-    <div className="ai0-character-editor">
+    <div className="kernelbrand-character-editor">
       <WorkspaceField as="label">
         <span>角色卡内容（JSON 或 Markdown）</span>
         <CompactInput id={id + "-content"} ariaLabel="角色卡内容（JSON 或 Markdown）"
@@ -254,7 +254,7 @@ export function CharacterSourcePicker({ source, onChange, cards, initialDraft, d
   const cardId = source.kind === "library" ? source.cardId : "";
   const libraryCard = useAdminResource<{ card: CharacterCardV3 }>(cardId ? "cards/" + encodeURIComponent(cardId) : undefined);
   return (
-    <div className="ai0-character-editor">
+    <div className="kernelbrand-character-editor">
       <WorkspaceField>
         <span>角色来源</span>
         <CompactSelect ariaLabel="角色来源" value={source.kind} disabled={disabled}

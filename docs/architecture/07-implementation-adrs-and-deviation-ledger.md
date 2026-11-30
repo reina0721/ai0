@@ -27,7 +27,7 @@
 | --- | --- |
 | `integrations/minecraft/src/cognitive/` 下的 `perception/pipeline.ts`、`reflex/reflex-manager.ts`、`conscious/brain.ts` | `perception → reflex → conscious` 写在 Minecraft 集成中，依赖 Mineflayer 的 HP 和战斗语义，Web、桌面和 IM 无法复用。V1 将感知、认知、表达提取为与执行核并列的无头包，由插件提供领域观测和实现能力。 |
 | `packages/stage-ui/src/stores/modules/airi-card.ts`、`packages/stage-ui/src/types/airiCard.ts` | ReLU → Iru 内置卡迁移依赖 `preIruBuiltInDescriptionHashes` 和旧 `localStorage` 适配判断用户是否编辑过默认卡。SHA-256 表覆盖 `en, es, fr, ja, ko, ru, th, vi, zh-Hans, zh-Hant` 十种语言。`AiriExtension` 还固化了 `vrm / live2d`。V1 默认卡为零，交互通道资产由插件命名空间持有。 |
-| `packages/stage-ui/src/stores/onboarding.ts` 与角色卡 Pinia store | `onboarding/steps` 和激活卡状态依托浏览器 `localStorage` / Pinia，无法作为无头服务的生命周期权威。V1 由 `@ai0/daemon` 判定 L0～L5，借 `/healthz`、`/readyz` 对外报告。 |
+| `packages/stage-ui/src/stores/onboarding.ts` 与角色卡 Pinia store | `onboarding/steps` 和激活卡状态依托浏览器 `localStorage` / Pinia，无法作为无头服务的生命周期权威。V1 由 `@kernelbrand/daemon` 判定 L0～L5，借 `/healthz`、`/readyz` 对外报告。 |
 
 ## 3. 权威架构决断
 
@@ -52,7 +52,7 @@
 ### ADR-004 · 零预设主权与就绪门禁
 
 - **背景**　空卷可启动，实际陪伴话轮还依赖 Owner、模型、实例、配置和交互通道。
-- **决策**　`@ai0/daemon` 从持久事实和在线握手重算 L0～L5，最早缺项决定阶段。控制台消费同一就绪响应，Channel A 接纳话轮前使用同一门禁。
+- **决策**　`@kernelbrand/daemon` 从持久事实和在线握手重算 L0～L5，最早缺项决定阶段。控制台消费同一就绪响应，Channel A 接纳话轮前使用同一门禁。
 - **后果与验证**　空卷没有角色和实例。撤销有效 Provider 或卸载最后合规 InteractionChannel 后，探针、控制台和话轮接纳同步降级。
 
 ### ADR-005 · 六元组、感知失明与内生时感

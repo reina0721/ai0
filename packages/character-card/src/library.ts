@@ -1,4 +1,4 @@
-import { CharacterCardV3Schema, type CharacterCardV3 } from "@ai0/protocol/character-card";
+import { CharacterCardV3Schema, type CharacterCardV3 } from "@kernelbrand/protocol/character-card";
 
 /** An adapter operates on one collection. Writes replace a complete card under its stable ID. */
 export interface CharacterCardStore {

@@ -1,11 +1,11 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { zodValueSchema } from "@ai0/sdk";
+import { zodValueSchema } from "@kernelbrand/sdk";
 import { z } from "zod";
 import { resolveSandboxedWorkspacePath } from "./sandbox-path.js";
 import { IGNORED_SEARCH_DIRS, sha256Hex } from "./file-policy.js";
 import { searchWorkspaceFiles } from "./workspace-search.js";
-import type { AgentToolDefinition } from "@ai0/protocol";
+import type { AgentToolDefinition } from "@kernelbrand/protocol";
 
 const ListDirectoryInputSchema = z.object({
   path: z.string().optional(),

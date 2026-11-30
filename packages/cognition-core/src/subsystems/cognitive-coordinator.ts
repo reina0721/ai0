@@ -1,4 +1,4 @@
-import type { ExtensionActivationScope, ExtensionCoreHost, ExtensionHostView } from "@ai0/extension-core";
+import type { ExtensionActivationScope, ExtensionCoreHost, ExtensionHostView } from "@kernelbrand/extension-core";
 import type {
   AudienceScope,
   CognitionMemoryRevisionOutcome,
@@ -7,7 +7,7 @@ import type {
   StateDomain,
   TaintLevel,
   WellKnownStateDomain
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import { StateDomainArbiter, type StateAccess } from "../kernel/state-domain-arbiter.js";
 import type { IVirtualClock } from "../kernel/virtual-clock.js";
 import { MountedContinuousStates, type StateAttribution } from "./continuous-domain.js";

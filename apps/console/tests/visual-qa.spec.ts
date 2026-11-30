@@ -24,9 +24,9 @@ test("console styles stay within the workspace and dark Material overlays retain
   const root = page.locator("[data-console-root]");
   await expect(root).toHaveAttribute("data-appearance", "dark");
   await expect(root).toHaveAttribute("data-accent-theme", "astral-blue");
-  const mainSurface = await themeColor(root, "--ai0-surface-main-card");
-  const tooltipSurface = await themeColor(root, "--ai0-surface-container-high");
-  const ink = await themeColor(root, "--ai0-on-surface");
+  const mainSurface = await themeColor(root, "--kernelbrand-surface-main-card");
+  const tooltipSurface = await themeColor(root, "--kernelbrand-surface-container-high");
+  const ink = await themeColor(root, "--kernelbrand-on-surface");
 
   const { external, unstyled } = await page.evaluate(() => {
     const clearFrame = document.createElement("iframe");
@@ -88,7 +88,7 @@ test("console styles stay within the workspace and dark Material overlays retain
   await expect(palette).toBeVisible();
   await expect(palette).toHaveCSS("background-color", mainSurface);
   await expect(palette).toHaveCSS("color", ink);
-  await expect(root.locator(".MuiDialog-root .MuiBackdrop-root")).toHaveCSS("background-color", await themeColor(root, "--ai0-overlay"));
+  await expect(root.locator(".MuiDialog-root .MuiBackdrop-root")).toHaveCSS("background-color", await themeColor(root, "--kernelbrand-overlay"));
   await expect(palette.getByRole("combobox", { name: "搜索页面与扩展" })).toBeFocused();
   await attachView("dark-command-palette", palette);
   await page.keyboard.press("Escape");
@@ -104,7 +104,7 @@ test("provider controls and memory rows stay compact and closing the confirmatio
   await expect(providerDialog.locator('[data-vendor-template="tpl_openai"]')).toBeVisible();
   const model = providerDialog.getByRole("textbox", { name: "新增来源 Base URL" });
   await expect(model).toBeEnabled();
-  const field = providerDialog.locator(".ai0-compact-input").filter({
+  const field = providerDialog.locator(".kernelbrand-compact-input").filter({
     has: page.getByRole("textbox", { name: "新增来源 Base URL" })
   });
   await expect(field).toHaveCSS("height", "32px");
@@ -137,7 +137,7 @@ test("provider controls and memory rows stay compact and closing the confirmatio
   await erase.click();
   const confirm = root.getByRole("dialog", { name: "彻底遗忘记录" });
   await expect(confirm).toBeVisible();
-  await expect(confirm).toHaveCSS("background-color", await themeColor(root, "--ai0-surface-main-card"));
+  await expect(confirm).toHaveCSS("background-color", await themeColor(root, "--kernelbrand-surface-main-card"));
   await expect(confirm.getByRole("button", { name: "取消", exact: true })).toBeFocused();
   await attachView("dark-memory-confirmation", confirm);
   await page.keyboard.press("Escape");
@@ -184,7 +184,7 @@ test("a narrow reduced-motion console keeps focus and the WebChat composer usabl
   await expect(composer).toHaveValue(prompt);
   await expect(composer).toBeFocused();
   const channelBounds = await root.evaluate((element) => {
-    const topBar = element.querySelector(".ai0-hybrid-top-bar")!;
+    const topBar = element.querySelector(".kernelbrand-hybrid-top-bar")!;
     const main = element.querySelector("main")!;
     return { topBar: topBar.scrollWidth - topBar.clientWidth, main: main.scrollWidth - main.clientWidth };
   });
@@ -214,7 +214,7 @@ test("a disconnected WebChat leaves suggestion drafts available with one focus s
   await expect(composer).toBeFocused();
   await expect(composer).toHaveCSS("outline-style", "none");
   await expect(composer).toHaveCSS("box-shadow", "none");
-  await expect(thread.locator(".ai0-chat-composer")).toHaveCSS("border-top-width", "1px");
+  await expect(thread.locator(".kernelbrand-chat-composer")).toHaveCSS("border-top-width", "1px");
   await expect(thread.getByRole("button", { name: "发送", exact: true })).toBeDisabled();
   await attachView("offline-webchat-focused-draft", thread);
   await page.context().setOffline(false);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HandshakeManifestSchema, PerceptionEnvelopeSchema } from "@ai0/protocol";
+import { HandshakeManifestSchema, PerceptionEnvelopeSchema } from "@kernelbrand/protocol";
 import {
   ChronoceptiveSignalSynthesizer,
   EmbodimentAffordanceRegistry,
@@ -18,7 +18,7 @@ import {
 const revise: HypothesisRevisionPolicy = (update, hypotheses) =>
   update.perception_confidence === 0.9 ? hypotheses.find(item => item.text !== update.summary_text) : undefined;
 
-describe("@ai0/perception-core universal observation & sensory self-knowledge", () => {
+describe("@kernelbrand/perception-core universal observation & sensory self-knowledge", () => {
   it("returns structured revisions and formats a directive only when configured", () => {
     const buckets = new SensoryCoverageBucketManager({ nowMs: () => 100 }, revise);
     const observation = {

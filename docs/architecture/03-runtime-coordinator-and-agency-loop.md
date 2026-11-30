@@ -2,7 +2,7 @@
 
 > **项目阶段**：架构研究与工程规格设计阶段（解法域工程规格）
 >
-> 本文描述 `@ai0/cognition-core` 双层微内核（`./kernel` 与 `./subsystems`）以及 `apps/daemon` 宿主如何组装并发协调与工作者环。五域协调器、认识论防火墙、共同默契状态机、黑板编译器与 W1–W4 通用调度器沉淀于 `@ai0/cognition-core/subsystems`；陪伴稳态与世界书等策略下沉至 `plugins/`，`apps/daemon` 仅保留纯宿主装配。
+> 本文描述 `@kernelbrand/cognition-core` 双层微内核（`./kernel` 与 `./subsystems`）以及 `apps/daemon` 宿主如何组装并发协调与工作者环。五域协调器、认识论防火墙、共同默契状态机、黑板编译器与 W1–W4 通用调度器沉淀于 `@kernelbrand/cognition-core/subsystems`；陪伴稳态与世界书等策略下沉至 `plugins/`，`apps/daemon` 仅保留纯宿主装配。
 
 ---
 
@@ -14,11 +14,11 @@
 
 | 核 | 运行契约 |
 | :--- | :--- |
-| **`@ai0/agent-core`** | 通用机械 `Turn / Round` 执行引擎，负责流式模型轮次、多步工具调用、轮次预算与传输。陪伴、情绪、记忆与化身均在引擎边界之外。 |
-| **`@ai0/perception-core`** | 接纳并解释结构化观测，维护来源级能力、可用性与新鲜度，输出 `UniversalObservationFrame` 和 `system_chronoception`。 |
-| **`@ai0/cognition-core`** | `StateDomainArbiter` 为宿主注册的域检查版本与权限。daemon 的数字生命配置在此基础上组合五域、黑板与四路工作者。 |
-| **`@ai0/expression-core`** | 将认知意图协商为合规端侧表达，管理交付、打断与共同默契所需的回执证据。 |
-| **`@ai0/extension-core`** | `ExtensionCoreHost` 负责扩展包级治理，`defineFacetPoint` 定义并校验切面契约，`ExtensionComposition` 管理 Fiber 生命周期并在故障时以 `faulted_isolated` 熔断隔离。 |
+| **`@kernelbrand/agent-core`** | 通用机械 `Turn / Round` 执行引擎，负责流式模型轮次、多步工具调用、轮次预算与传输。陪伴、情绪、记忆与化身均在引擎边界之外。 |
+| **`@kernelbrand/perception-core`** | 接纳并解释结构化观测，维护来源级能力、可用性与新鲜度，输出 `UniversalObservationFrame` 和 `system_chronoception`。 |
+| **`@kernelbrand/cognition-core`** | `StateDomainArbiter` 为宿主注册的域检查版本与权限。daemon 的数字生命配置在此基础上组合五域、黑板与四路工作者。 |
+| **`@kernelbrand/expression-core`** | 将认知意图协商为合规端侧表达，管理交付、打断与共同默契所需的回执证据。 |
+| **`@kernelbrand/extension-core`** | `ExtensionCoreHost` 负责扩展包级治理，`defineFacetPoint` 定义并校验切面契约，`ExtensionComposition` 管理 Fiber 生命周期并在故障时以 `faulted_isolated` 熔断隔离。 |
 
 `agent-core` 将 `AuthorityRole` 投影到独立的 `system_invariant`、`developer_frame` 与 `untrusted_observation` 通道。角色由宿主入口赋予，观测载荷及其中自称的角色始终保留为不可信数据，模型适配器也必须保持隔离。每个 `Round` 流式读取模型输出并按权限执行工具链。到达 `maxSteps` 时仍须结算最后一个允许的轮次及其已授权结果，并结束当前 `Turn`。`goalVerification: "verified" | "unverified" | "not_applicable"` 中，有验证目标且证据满足才可标记 `verified`，证据不足为 `unverified`，无验证目标才使用 `not_applicable`。瞬态 HTTP 408、429、5xx 仅可在首次文本增量与首次工具副作用均未发生时重试，任一发生即关闭重试窗口。上游传输支持 `opencode_go`（`deepseek-v4.1-flash`）、OpenAI-compatible、Anthropic、DeepSeek 与 Ollama。
 
@@ -87,7 +87,7 @@ sequenceDiagram
 
 ### 2.2 协调器内置的四大确定性防火墙
 
-在任何 `StateMutationProposal` 落入 `@ai0/storage` 事务之前，协调器串联执行四道代码级硬校验：
+在任何 `StateMutationProposal` 落入 `@kernelbrand/storage` 事务之前，协调器串联执行四道代码级硬校验：
 1. **`EpistemicMemoryFirewall`**：
    * 校验提案引用的 `source_event_ids` 是否真实存在；只要任一源事件的 `principal_trust != 'owner_verified'`，强制将该记忆的 `taint_level` 锁死为 `'untrusted_external'`，禁止其修改核心主人画像或关系信任度；
    * **四级认识论溯源**按证据区分直接观测（`observed_firsthand`）、他方陈述、推理所得与虚构内容，保留证据事件 ID，禁止通过摘要或重复陈述提升等级。
@@ -123,7 +123,7 @@ sequenceDiagram
 
 认知时间统一由注入的 `IVirtualClock` 提供。`LIVE` 锁定 `1x`，拒绝拨快、合成感官注入及实验性认知消融。`SANDBOX:<fork_id>` 使用隔离检查点，允许 `VirtualClock.advanceBy()`、感官模拟与回放，出站表达和工具调用流向 `MockSandboxSink`。
 
-运行时每 60 秒记录 `last_alive_heartbeat_ts`，重启或导入存档时将超过 5 分钟的心跳缺口记为 `HibernationIntervals`。`@ai0/perception-core` 的 `ChronoceptiveSignalSynthesizer` 基于同一时钟计算 `system_chronoception`，从距上次互动的时长中扣除该区间与所有 `HibernationIntervals` 并集的交长，得到有效无人值守时长。重叠区间只扣一次。
+运行时每 60 秒记录 `last_alive_heartbeat_ts`，重启或导入存档时将超过 5 分钟的心跳缺口记为 `HibernationIntervals`。`@kernelbrand/perception-core` 的 `ChronoceptiveSignalSynthesizer` 基于同一时钟计算 `system_chronoception`，从距上次互动的时长中扣除该区间与所有 `HibernationIntervals` 并集的交长，得到有效无人值守时长。重叠区间只扣一次。
 
 ### 3.2 声明式连续状态与时间演进三分法
 

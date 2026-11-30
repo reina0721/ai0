@@ -33,14 +33,14 @@ describe("architecture boundaries", () => {
 
     sources["helpers.ts"] = [
       'export * from "./nested.js";',
-      'export type { ProviderAdapterType } from "@ai0/protocol";',
+      'export type { ProviderAdapterType } from "@kernelbrand/protocol";',
       'export type { Config } from "@ai-sdk/anthropic";',
       'export * from "../upstream-model-client.js";',
       'export * from "undeclared-metadata-helper";'
     ].join("\n");
     sources["nested.ts"] = 'export { createHash } from "node:crypto";';
     expect(await check()).toEqual(expect.arrayContaining([
-      expect.stringContaining('src/metadata/helpers.ts uses dependency "@ai0/protocol"'),
+      expect.stringContaining('src/metadata/helpers.ts uses dependency "@kernelbrand/protocol"'),
       expect.stringContaining('src/metadata/helpers.ts uses dependency "@ai-sdk/anthropic"'),
       expect.stringContaining('src/metadata/helpers.ts uses dependency "../upstream-model-client.js"'),
       expect.stringContaining('src/metadata/helpers.ts uses dependency "undeclared-metadata-helper"'),
@@ -51,7 +51,7 @@ describe("architecture boundaries", () => {
     expect(await check()).toEqual([expect.stringContaining("package.json must expose ./metadata")]);
   });
 
-  it("rejects model package dependencies and API that would require the ai0 workspace", async () => {
+  it("rejects model package dependencies and API that would require the kernelbrand workspace", async () => {
     const packageBoundary = new URL("../../../scripts/architecture/model-providers-boundaries.mjs", import.meta.url);
     const { modelProvidersImportViolation, modelProvidersManifestViolations } = await import(/* @vite-ignore */ packageBoundary.href);
     const ownership = new URL("../../../scripts/architecture/ownership.mjs", import.meta.url);
@@ -62,16 +62,16 @@ describe("architecture boundaries", () => {
     expect(modelProvidersManifestViolations(manifest)).toEqual([]);
     expect(modelProvidersManifestViolations({
       ...manifest,
-      devDependencies: { "@ai0/protocol": "0.1.0", "hidden-local-dependency": "file:../other" }
+      devDependencies: { "@kernelbrand/protocol": "0.1.0", "hidden-local-dependency": "file:../other" }
     })).toHaveLength(2);
     expect(modelProvidersImportViolation(directory, file, "ai", manifest, true)).toBeUndefined();
     expect(modelProvidersImportViolation(directory, file, "node:crypto", manifest, true)).toBeUndefined();
     expect(modelProvidersImportViolation(directory, file, "../metadata/index.js", manifest, true)).toBeUndefined();
-    expect(modelProvidersImportViolation(directory, file, "@ai0/protocol", manifest, true)).toContain("workspace package");
+    expect(modelProvidersImportViolation(directory, file, "@kernelbrand/protocol", manifest, true)).toContain("workspace package");
     expect(modelProvidersImportViolation(directory, file, "../../protocol/src/index.js", manifest, true)).toContain("outside");
     expect(modelProvidersImportViolation(directory, file, "undeclared-sdk", manifest, true)).toContain("published dependency");
     expect(findOwnershipViolations(file, "export interface Client { asModelAdapter(): AgentModelAdapter }")).toEqual([
-      "includes an ai0 Agent transport type or adapter in model-providers"
+      "includes an kernelbrand Agent transport type or adapter in model-providers"
     ]);
   });
 });

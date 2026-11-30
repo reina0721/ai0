@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { sameAgentToolScope, type AgentBackgroundJobSpec, type AgentToolScope, type TaintLevel } from "@ai0/protocol";
+import { sameAgentToolScope, type AgentBackgroundJobSpec, type AgentToolScope, type TaintLevel } from "@kernelbrand/protocol";
 
 export interface BackgroundJobRecord {
   jobId: string;

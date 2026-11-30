@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { HostInfrastructureConfig } from "@ai0/protocol";
+import type { HostInfrastructureConfig } from "@kernelbrand/protocol";
 import {
   findModelReferences,
   getInstanceProfilesFilePath,
@@ -9,8 +9,8 @@ import {
   readConsoleStudioConfig,
   readInstanceProfileConfig,
   type ProviderReferenceUsage
-} from "@ai0/storage";
-import type { Ai0DaemonRuntime } from "./daemon-runtime.js";
+} from "@kernelbrand/storage";
+import type { KernelBrandDaemonRuntime } from "./daemon-runtime.js";
 import { discoverInstanceDirectories } from "./studio-instance.js";
 
 interface InstanceModelUsage {
@@ -24,7 +24,7 @@ export function sourceModelIds(infrastructure: HostInfrastructureConfig, sourceI
   return infrastructure.modelInstances.filter(model => model.sourceId === sourceId).map(model => model.id);
 }
 
-export function readModelUsage(runtime: Ai0DaemonRuntime) {
+export function readModelUsage(runtime: KernelBrandDaemonRuntime) {
   const directories = new Set(discoverInstanceDirectories(runtime.instancesRoot).map(id => join(runtime.instancesRoot, id)));
   if (runtime.hasActiveInstance) directories.add(runtime.instanceDir);
   const failures: string[] = [];
@@ -74,7 +74,7 @@ export function readModelUsage(runtime: Ai0DaemonRuntime) {
   return { failures, references };
 }
 
-export function projectModelUsages(runtime: Ai0DaemonRuntime, infrastructure: HostInfrastructureConfig) {
+export function projectModelUsages(runtime: KernelBrandDaemonRuntime, infrastructure: HostInfrastructureConfig) {
   const { references } = readModelUsage(runtime);
   return {
     sourceUsages: Object.fromEntries(infrastructure.providerSources.map(source =>

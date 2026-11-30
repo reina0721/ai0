@@ -33,14 +33,14 @@ export function MultiTrackTelemetryTerminal({
 }: MultiTrackTelemetryTerminalProps): ReactElement {
   const visible = rows.filter((row) => activeTracks.includes(row.track));
   return (
-    <section className="ai0-telemetry-terminal" aria-label="Multi-track telemetry terminal">
-      <header className="ai0-telemetry-terminal__header">
+    <section className="kernelbrand-telemetry-terminal" aria-label="Multi-track telemetry terminal">
+      <header className="kernelbrand-telemetry-terminal__header">
         <div>
           <strong>Telemetry terminal</strong>
           <span> streaming</span>
         </div>
         <ToggleButtonGroup size="small" aria-label="筛选日志轨道" value={activeTracks}
-          className="ai0-telemetry-terminal__filters" data-telemetry-filters="true"
+          className="kernelbrand-telemetry-terminal__filters" data-telemetry-filters="true"
           onChange={(_, next: TelemetryTrack[]) => onTracksChange?.(next)}>
           {tracks.map((track) => (
             <ToggleButton
@@ -53,11 +53,11 @@ export function MultiTrackTelemetryTerminal({
           ))}
         </ToggleButtonGroup>
       </header>
-      <div className="ai0-telemetry-terminal__stream" role="log" aria-live="polite">
+      <div className="kernelbrand-telemetry-terminal__stream" role="log" aria-live="polite">
         {visible.map((row, index) => (
           <div
             key={`${row.time}-${row.track}-${index}`}
-            className="ai0-telemetry-terminal__row"
+            className="kernelbrand-telemetry-terminal__row"
             data-track={row.track}
             data-tone={row.tone ?? "calm"}
           >
@@ -67,7 +67,7 @@ export function MultiTrackTelemetryTerminal({
           </div>
         ))}
         {!visible.length ? (
-          <p className="ai0-telemetry-terminal__empty">No selected telemetry tracks.</p>
+          <p className="kernelbrand-telemetry-terminal__empty">No selected telemetry tracks.</p>
         ) : null}
       </div>
     </section>

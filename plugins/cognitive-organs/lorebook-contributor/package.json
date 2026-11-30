@@ -1,5 +1,5 @@
 {
-  "name": "@ai0/plugin-lorebook-contributor",
+  "name": "@kernelbrand/plugin-lorebook-contributor",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -10,7 +10,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@ai0/protocol": "workspace:*",
-    "@ai0/sdk": "workspace:*"
+    "@kernelbrand/protocol": "workspace:*",
+    "@kernelbrand/sdk": "workspace:*"
   }
 }

@@ -114,9 +114,9 @@ Not the description
 
   it("normalizes older published templates and keeps their studio fields in a named extension", () => {
     const legacy = {
-      schema: "ai0.agent_blueprint.v1", display_name: "Legacy Role", description: "Legacy system.",
+      schema: "kernelbrand.agent_blueprint.v1", display_name: "Legacy Role", description: "Legacy system.",
       core_system_prompt: "Legacy system.", primary_role: "assistant", signature_phrases: ["Verified."],
-      extensions: { "ai0.studio.v1": { future: true }, "third_party.voice": { speed: 1 } },
+      extensions: { "kernelbrand.studio.v1": { future: true }, "third_party.voice": { speed: 1 } },
       private_memories: ["this field never formed part of a role template"]
     };
     const blueprint = parseAgentBlueprint(JSON.stringify(legacy));
@@ -124,7 +124,7 @@ Not the description
       spec: "agent_blueprint_v1", spec_version: "1.0", blueprint_id: "bp_legacy_role",
       display_name: "Legacy Role", description: "", system_instructions: "Legacy system.",
       extensions: {
-        "ai0.studio.v1": { primary_role: "assistant", signature_phrases: ["Verified."], future: true },
+        "kernelbrand.studio.v1": { primary_role: "assistant", signature_phrases: ["Verified."], future: true },
         "third_party.voice": { speed: 1 }
       }
     });

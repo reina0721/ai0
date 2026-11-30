@@ -6,7 +6,7 @@ import type {
   ResolvedSessionRoute,
   UmoRoutingRule,
   VenueType
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import type { BrainRegionModelConfig } from "../kernel/brain-region-router.js";
 import type { StandardComputeRegion } from "./compute-qos-router.js";
 

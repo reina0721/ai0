@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { AudienceScopeSchema } from "@ai0/protocol";
+import { AudienceScopeSchema } from "@kernelbrand/protocol";
 import {
   listKnowledgeCollections,
   listKnowledgeDocuments,
   readInstanceProfileConfig,
   removeDocumentSlices,
   writeInstanceProfileConfig
-} from "@ai0/storage";
+} from "@kernelbrand/storage";
 import { type DaemonAdminHandler, selectKnowledgeTarget, targetMode } from "./admin-handler-context.js";
 import {
   importKnowledge,

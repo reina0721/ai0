@@ -28,19 +28,19 @@ export function InternalStickySubNav(props: InternalStickySubNavProps): ReactEle
   };
 
   return (
-    <nav aria-label="当前工作区" className="ai0-internal-sticky-sub-nav">
-      <div className="ai0-workspace-heading">
-        <div className="ai0-breadcrumb">
+    <nav aria-label="当前工作区" className="kernelbrand-internal-sticky-sub-nav">
+      <div className="kernelbrand-workspace-heading">
+        <div className="kernelbrand-breadcrumb">
           {group ? renderConsoleIcon(group.item.icon, 14) : null}
           <span>{group?.groupTitle ?? "控制台"}</span>
           {siblings.length <= 1 ? <>
-            <span className="ai0-breadcrumb__sep" aria-hidden="true">/</span>
-            <span className="ai0-breadcrumb__current">{active?.label ?? "系统概览"}</span>
+            <span className="kernelbrand-breadcrumb__sep" aria-hidden="true">/</span>
+            <span className="kernelbrand-breadcrumb__current">{active?.label ?? "系统概览"}</span>
           </> : null}
         </div>
         {siblings.length > 1 ? (
           <>
-            <div className="ai0-workspace-tabs" aria-label="相关页面">
+            <div className="kernelbrand-workspace-tabs" aria-label="相关页面">
               {siblings.map((route) => {
                 const url = route.defaultConcretePath ?? route.path;
                 return (
@@ -49,7 +49,7 @@ export function InternalStickySubNav(props: InternalStickySubNavProps): ReactEle
                     component="a"
                     href={ctx?.getConsoleHref(url) ?? url}
                     aria-current={route.id === active?.id ? "page" : undefined}
-                    className="ai0-workspace-tab"
+                    className="kernelbrand-workspace-tab"
                     onClick={(event: MouseEvent<HTMLAnchorElement>) => {
                       if ((!props.onNavigate && !ctx) || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                       event.preventDefault();
@@ -62,7 +62,7 @@ export function InternalStickySubNav(props: InternalStickySubNavProps): ReactEle
               })}
             </div>
             <CompactSelect
-              className="ai0-workspace-select"
+              className="kernelbrand-workspace-select"
               ariaLabel="相关页面"
               value={active?.id ?? siblings[0]!.id}
               options={siblings.map((route) => ({ value: route.id, label: route.label }))}
@@ -75,7 +75,7 @@ export function InternalStickySubNav(props: InternalStickySubNavProps): ReactEle
         ) : null}
       </div>
       {<HoverTooltip content="运行检视" interactiveChild>
-        <RippleButton variant="ghost" size="sm" className="ai0-workspace-inspector-button"
+        <RippleButton variant="ghost" size="sm" className="kernelbrand-workspace-inspector-button"
           data-open-inspector={ctx?.inspectorView ?? "trace"} ariaLabel="打开或关闭运行检视"
           ariaExpanded={ctx ? ctx.inspectorMode !== "mini" : undefined}
           onClick={props.onToggleInspector ?? ctx?.toggleInspector}>
@@ -107,7 +107,7 @@ export function MainScrollableBody({ children, className, pathname }: MainScroll
   }, [animate, pathname, reduced, scope]);
 
   return (
-    <section ref={scope} className={"ai0-main-scrollable-body " + (className ?? "")}>
+    <section ref={scope} className={"kernelbrand-main-scrollable-body " + (className ?? "")}>
       {children}
     </section>
   );
@@ -123,13 +123,13 @@ export function MainRoundedCardOutlet(props: MainRoundedCardOutletProps): ReactE
   const route = resolveConsoleRoute(props.activePath);
   return (
     <main
-      className={"ai0-main-rounded-card-outlet " + (props.className ?? "")}
+      className={"kernelbrand-main-rounded-card-outlet " + (props.className ?? "")}
       data-domain-id={props.domainId}
       data-workspace-id={route?.id}
     >
       <InternalStickySubNav {...props} />
       <MainScrollableBody pathname={props.activePath}>{props.children}</MainScrollableBody>
-      {props.footer ? <footer className="ai0-main-rounded-card-outlet__footer">{props.footer}</footer> : null}
+      {props.footer ? <footer className="kernelbrand-main-rounded-card-outlet__footer">{props.footer}</footer> : null}
     </main>
   );
 }

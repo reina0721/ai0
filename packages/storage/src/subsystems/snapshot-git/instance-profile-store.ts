@@ -6,7 +6,7 @@ import {
   InstanceProfileAndCapabilitiesConfigSchema,
   type HostInfrastructureConfig,
   type InstanceProfileAndCapabilitiesConfig
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import { resolveHostInfrastructureDir, readHostInfrastructureConfig } from "./host-infrastructure-store.js";
 import { resolveHostChatConnection } from "./instance-capability-binding.js";
 

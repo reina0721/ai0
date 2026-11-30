@@ -1,4 +1,4 @@
-import { defineFacetPoint, sortFacetsByPriority, type ExtensionHostView } from "@ai0/extension-core";
+import { defineFacetPoint, sortFacetsByPriority, type ExtensionHostView } from "@kernelbrand/extension-core";
 import {
   InteractionChannelSchema,
   perceptionExtractorContract,
@@ -10,7 +10,7 @@ import {
   type PrincipalTrust,
   type TaintLevel,
   type UniversalObservationFrame
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import { normalizePerceptionEnvelopeToFrame, type ObservationAdmission } from "../kernel/observation-grammar.js";
 import type { DebounceInputEvent, PerceptionClockPort } from "../kernel/sensory.js";
 
@@ -289,7 +289,7 @@ export class ObservationNormalizer {
     let dynamicContractId = admission.dynamicContractId;
     let effectiveEnvelope = envelope;
     const host = this.host;
-    const dynamicExt = envelope.extensions["ai0.dynamic_event"] as
+    const dynamicExt = envelope.extensions["kernelbrand.dynamic_event"] as
       | {
           namespace?: string;
           name?: string;
@@ -328,7 +328,7 @@ export class ObservationNormalizer {
           ...envelope,
           extensions: {
             ...envelope.extensions,
-            "ai0.dynamic_event": {
+            "kernelbrand.dynamic_event": {
               ...dynamicExt,
               version: resolvedTargetVersion,
               payload: coercedPayload

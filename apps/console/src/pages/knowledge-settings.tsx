@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowLeft } from "lucide-react";
-import type { KnowledgeCapabilityConfig } from "@ai0/protocol";
+import type { KnowledgeCapabilityConfig } from "@kernelbrand/protocol";
 import {
   WorkspaceField,
   WorkspaceGrid,

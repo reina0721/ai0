@@ -48,7 +48,7 @@ test("shared controls persist without presentation parameters and remain read-on
   const session = await browser.newContext({ baseURL: new URL(page.url()).origin });
   try {
     const sandbox = await session.newPage();
-    await sandbox.addInitScript(() => localStorage.setItem("ai0_appearance", "light"));
+    await sandbox.addInitScript(() => localStorage.setItem("kernelbrand_appearance", "light"));
     await sandbox.goto("/system/security?mode=sandbox&trace=example&conversation=recent&theme=sakura-pink" +
       "&soulTheme=cerasus-pink&appearance=light&rail=mini&navRailMode=expanded&inspector=trace&inspectorMode=trace#details");
     await expect(sandbox).toHaveURL(/\/system\/security\?mode=sandbox&trace=example&conversation=recent#details$/u);
@@ -115,7 +115,7 @@ test("rapid changes save in order and a failed change rolls back only its own fi
     releaseFirst();
   }
 
-  await expect(page.locator(".ai0-console-notification")).toContainText("保存控制台偏好失败");
+  await expect(page.locator(".kernelbrand-console-notification")).toContainText("保存控制台偏好失败");
   await expect(root).toHaveAttribute("data-appearance", "light");
   await expect(root).toHaveAttribute("data-nav-rail-mode", "mini");
   await expect.poll(() => consolePreferences.read()).toEqual({ ...initialPreferences, navRailMode: "mini" });

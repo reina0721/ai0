@@ -1,6 +1,6 @@
-import { resolveSessionProfile } from "@ai0/cognition-core";
-import { AudienceScopeSchema, VenueTypeSchema, type InstanceProfileAndCapabilitiesConfig } from "@ai0/protocol";
-import { type CoordinatorStorageMutator } from "@ai0/storage";
+import { resolveSessionProfile } from "@kernelbrand/cognition-core";
+import { AudienceScopeSchema, VenueTypeSchema, type InstanceProfileAndCapabilitiesConfig } from "@kernelbrand/protocol";
+import { type CoordinatorStorageMutator } from "@kernelbrand/storage";
 
 const conversationMessages = `WITH turns AS (
   SELECT e.event_id, e.event_seq, e.wall_ts_ms, e.source_channel_id, e.venue_type, e.audience_scope, e.principal_id,

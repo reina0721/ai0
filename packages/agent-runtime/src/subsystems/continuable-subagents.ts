@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { agentSkillManualFacet, agentSubagentProfileFacet, agentToolProviderFacet, runAgentTurn, selectAgentModel, type AgentBindings, type AgentCore, type AgentOptions } from "@ai0/agent-core";
-import type { CapabilityPolicyGate, SessionGraphEngine } from "@ai0/cognition-core";
-import { validateJsonSchemaStructural, type ExtensionHostView } from "@ai0/extension-core";
+import { agentSkillManualFacet, agentSubagentProfileFacet, agentToolProviderFacet, runAgentTurn, selectAgentModel, type AgentBindings, type AgentCore, type AgentOptions } from "@kernelbrand/agent-core";
+import type { CapabilityPolicyGate, SessionGraphEngine } from "@kernelbrand/cognition-core";
+import { validateJsonSchemaStructural, type ExtensionHostView } from "@kernelbrand/extension-core";
 import {
   sameAgentToolScope, TaintLevelSchema, type AgentModelAdapter, type AgentOutputProfile, type AgentReplayTurn,
   type AgentSubagentProfile, type AgentToolScope, type AgentUsageLedger, type BackgroundSubagentRecord,
   type SubagentDelegationParams, type SubagentDelegationResult, type SubagentMailboxMessage, type TaintLevel
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import type { ToolRoutingMode } from "../kernel/agent-loop.js";
 import { INTRINSIC_TOOLS_PACKAGE_ID, type AgentActivePlan, type AgentPlanStep } from "./intrinsic-tools.js";
 

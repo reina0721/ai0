@@ -1,11 +1,11 @@
-import { Ai0ExtensionManifestSchema, type PolicyGateVerdict } from "@ai0/protocol";
-import manifestJson from "../ai0.extension.json" with { type: "json" };
+import { KernelBrandExtensionManifestSchema, type PolicyGateVerdict } from "@kernelbrand/protocol";
+import manifestJson from "../kernelbrand.extension.json" with { type: "json" };
 import {
   cognitionContextContributorFacet,
   consoleConfigSchemaFacet,
   defineExtensionPackage,
   perceptionFilterFacet
-} from "@ai0/sdk";
+} from "@kernelbrand/sdk";
 
 const CRISIS_PATTERNS =
   /(?:不想活了|想自杀|想结束生命|活着没意义|轻生|伤害自己|suicide|kill myself|end my life|self[- ]harm)/iu;
@@ -73,7 +73,7 @@ export function evaluateCrisisSafetySignals(
   };
 }
 
-const manifest = Ai0ExtensionManifestSchema.parse(manifestJson);
+const manifest = KernelBrandExtensionManifestSchema.parse(manifestJson);
 
 export const crisisSafetyGuardPackage = defineExtensionPackage({
   manifest,

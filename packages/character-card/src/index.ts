@@ -6,7 +6,7 @@ export {
   type AgentBlueprintV1,
   type CharacterCardV3,
   type DistilledSillyTavernCardV1
-} from "@ai0/protocol/character-card";
+} from "@kernelbrand/protocol/character-card";
 export { blueprintFromCharacterCardV3, blueprintToCharacterCardV3 } from "./blueprint.js";
 export * from "./character.js";
 export * from "./library.js";

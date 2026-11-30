@@ -1,5 +1,5 @@
 import { FACET_LABELS } from "./facet-labels.js";
-import type { PluginConfigField } from "@ai0/protocol";
+import type { PluginConfigField } from "@kernelbrand/protocol";
 import Drawer from "@mui/material/Drawer";
 import { useEffect, useState, type ReactElement } from "react";
 
@@ -157,14 +157,14 @@ export function PluginConfigDrawer(props: {
       anchor="right"
       open={Boolean(ext)}
       onClose={() => !saving && props.onClose()}
-      slotProps={{ paper: { className: "ai0-drawer-surface", "data-plugin-config-drawer": ext?.id ?? "" } as Record<string, unknown> }}
+      slotProps={{ paper: { className: "kernelbrand-drawer-surface", "data-plugin-config-drawer": ext?.id ?? "" } as Record<string, unknown> }}
     >
-      <header className="ai0-drawer-header">
+      <header className="kernelbrand-drawer-header">
         <div style={{ minWidth: 0 }}>
           <h2 style={{ margin: 0 }}>插件配置 · {ext?.displayName ?? ext?.id}</h2>
           <small><code>{ext?.id}</code> · 运行版本 rev {rev} · 保存后自动落盘并热重载</small>
         </div>
-        <div className="ai0-workspace-actions">
+        <div className="kernelbrand-workspace-actions">
           <RippleButton
             size="sm"
             variant={mode === "form" ? "primary" : "secondary"}
@@ -188,11 +188,11 @@ export function PluginConfigDrawer(props: {
         </div>
       </header>
 
-      <div className="ai0-drawer-body">
+      <div className="kernelbrand-drawer-body">
         {loading ? <small>正在加载最新运行配置…</small> : null}
 
         {mode === "form" && fields.length > 0 ? (
-          <div className="ai0-workspace-stack">
+          <div className="kernelbrand-workspace-stack">
             {fields.map((field) => {
               const currentVal = values[field.key] ?? field.default;
               if (field.type === "bool") {
@@ -313,11 +313,11 @@ export function PluginConfigDrawer(props: {
         )}
       </div>
 
-      <footer className="ai0-drawer-footer">
+      <footer className="kernelbrand-drawer-footer">
         <RippleButton size="sm" variant="ghost" disabled={!canWrite || fields.length === 0} onClick={handleResetDefaults}>
           恢复默认值
         </RippleButton>
-        <div className="ai0-workspace-actions">
+        <div className="kernelbrand-workspace-actions">
           <RippleButton size="sm" variant="ghost" disabled={saving} onClick={props.onClose}>取消</RippleButton>
           <RippleButton
             size="sm"
@@ -346,9 +346,9 @@ export function PluginDetailsDrawer(props: {
       anchor="right"
       open={Boolean(ext)}
       onClose={props.onClose}
-      slotProps={{ paper: { className: "ai0-drawer-surface", "data-plugin-details-drawer": ext?.id ?? "" } as Record<string, unknown> }}
+      slotProps={{ paper: { className: "kernelbrand-drawer-surface", "data-plugin-details-drawer": ext?.id ?? "" } as Record<string, unknown> }}
     >
-      <header className="ai0-drawer-header">
+      <header className="kernelbrand-drawer-header">
         <div>
           <h2 style={{ margin: 0 }}>详情与权限审计 · {ext?.displayName ?? ext?.id}</h2>
           <small><code>{ext?.id}</code> · v{ext?.version ?? "1.0.0"}</small>
@@ -357,15 +357,15 @@ export function PluginDetailsDrawer(props: {
           {renderConsoleIcon("close", 15)}
         </RippleButton>
       </header>
-      <div className="ai0-drawer-body">
+      <div className="kernelbrand-drawer-body">
         {ext ? (
           <>
             <WorkspaceItem>
               <strong>基础元数据</strong>
-              <WorkspaceRow><small>作者</small><span>{ext.author ?? "ai0-community"}</span></WorkspaceRow>
+              {ext.author && <WorkspaceRow><small>作者</small><span>{ext.author}</span></WorkspaceRow>}
               <WorkspaceRow><small>安装来源</small><WorkspaceTag>{ext.origin === "builtin" ? "官方内置 (只读保护)" : ext.origin === "instance" ? "实例私有目录" : "用户外部扩展 (user-plugins)"}</WorkspaceTag></WorkspaceRow>
               <WorkspaceRow><small>载体形态</small><code>{ext.carrier}</code></WorkspaceRow>
-              <WorkspaceRow><small>扩展能力</small><div className="ai0-entity-card__badges">{ext.facets.map((b) => <WorkspaceTag key={b}>{FACET_LABELS[b] ?? b}</WorkspaceTag>)}</div></WorkspaceRow>
+              <WorkspaceRow><small>扩展能力</small><div className="kernelbrand-entity-card__badges">{ext.facets.map((b) => <WorkspaceTag key={b}>{FACET_LABELS[b] ?? b}</WorkspaceTag>)}</div></WorkspaceRow>
               <WorkspaceRow><small>运行代际 / 配置版本</small><code>rev {ext.rev} · {ext.generation ?? "未激活"}</code></WorkspaceRow>
             </WorkspaceItem>
 
@@ -380,7 +380,7 @@ export function PluginDetailsDrawer(props: {
               <strong>黑板权限与安全边界（零后门隔离）</strong>
               <WorkspaceRow>
                 <small>可读状态域 (Read)</small>
-                <div className="ai0-entity-card__badges">
+                <div className="kernelbrand-entity-card__badges">
                   {ext.readDomains.length
                     ? ext.readDomains.map((d) => <WorkspaceStatus key={d} data-tone="info">{d}</WorkspaceStatus>)
                     : <small>无</small>}
@@ -388,7 +388,7 @@ export function PluginDetailsDrawer(props: {
               </WorkspaceRow>
               <WorkspaceRow>
                 <small>可提议变更域 (Propose)</small>
-                <div className="ai0-entity-card__badges">
+                <div className="kernelbrand-entity-card__badges">
                   {ext.proposeDomains.length
                     ? ext.proposeDomains.map((d) => <WorkspaceStatus key={d} data-tone="warn">{d}</WorkspaceStatus>)
                     : <WorkspaceStatus data-tone="live">纯只读 (无写提议)</WorkspaceStatus>}
@@ -419,15 +419,15 @@ export function PluginDetailsDrawer(props: {
             </WorkspaceItem>
 
             {ext.activationError ? (
-              <WorkspaceItem className="ai0-workspace-inset">
+              <WorkspaceItem className="kernelbrand-workspace-inset">
                 <strong>激活异常诊断</strong>
-                <pre className="ai0-workspace-code">{ext.activationError}</pre>
+                <pre className="kernelbrand-workspace-code">{ext.activationError}</pre>
               </WorkspaceItem>
             ) : null}
           </>
         ) : null}
       </div>
-      <footer className="ai0-drawer-footer">
+      <footer className="kernelbrand-drawer-footer">
         <small>所有插件均受 Cordis 隔离作用域与权限白名单约束。</small>
         <RippleButton size="sm" variant="secondary" onClick={props.onClose}>关闭</RippleButton>
       </footer>

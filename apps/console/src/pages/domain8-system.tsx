@@ -4,7 +4,7 @@ import {
   WorkspaceTableCell, WorkspaceTableHead, WorkspaceTableRow
 } from "./workspace-layout.js";
 import { useState, type ReactElement } from "react";
-import { serializeCharacterCard, type CharacterCardV3 } from "@ai0/sdk/character-card";
+import { serializeCharacterCard, type CharacterCardV3 } from "@kernelbrand/sdk/character-card";
 
 import { useConsole } from "../context/ConsoleContext.js";
 import {
@@ -119,9 +119,9 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
                 <CompactInput id="sys-hotline" type="text" value={compliance.value.safetyContactInfo}
                   disabled={!canWrite} onInput={(safetyContactInfo) => compliance.setValue((prior) => ({ ...prior, safetyContactInfo }))} />
               </WorkspaceField>
-              <WorkspaceItem className="ai0-workspace-inset">
+              <WorkspaceItem className="kernelbrand-workspace-inset">
                 <strong>SQLite 存储引擎安全状态</strong>
-                <small className="ai0-workspace-mono">
+                <small className="kernelbrand-workspace-mono">
                   journal_mode={snap?.pragmaStatus.journal_mode ?? "—"} · foreign_keys={snap?.pragmaStatus.foreign_keys ?? "—"} · secure_delete={snap?.pragmaStatus.secure_delete ?? "—"}
                 </small>
               </WorkspaceItem>
@@ -182,7 +182,7 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
             </WorkspaceSection>
             <WorkspaceSection>
               <h2>控制台偏好</h2>
-              <div className="ai0-workspace-actions" role="group" aria-label="外观模式">
+              <div className="kernelbrand-workspace-actions" role="group" aria-label="外观模式">
                 <RippleButton
                   variant={ctx?.appearance === "light" ? "primary" : "secondary"}
                   data-set-appearance="light"
@@ -237,7 +237,7 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
   }
 
   // Export Packages & Multi-Instance Storage
-  const handleExportPack = async (packageType: "blueprint-template" | "ai0pack") => {
+  const handleExportPack = async (packageType: "blueprint-template" | "kernelbrandpack") => {
     if (!ctx || !canWrite || operating) return;
     setOperating(true);
     try {
@@ -338,7 +338,7 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
           </WorkspaceRow>
 
           <WorkspaceGrid columns={2}>
-            <div className="ai0-workspace-stack">
+            <div className="kernelbrand-workspace-stack">
               <strong>包含资产模块：</strong>
               <JellySwitch
                 id="pub-inc-bricks"
@@ -358,7 +358,7 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
                 onChange={setIncSkills}
                 label="声明式 SKILL.md 技能集与 ECA 自动化规则 (.flow.yaml)"
               />
-              <div className="ai0-workspace-actions">
+              <div className="kernelbrand-workspace-actions">
                 <RippleButton
                   variant="primary"
                   data-export-pack="blueprint-template"
@@ -370,17 +370,17 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
                 </RippleButton>
                 <RippleButton
                   variant="secondary"
-                  data-export-pack="ai0pack"
+                  data-export-pack="kernelbrandpack"
                   disabled={!canWrite || operating}
-                  onClick={() => void handleExportPack("ai0pack")}
+                  onClick={() => void handleExportPack("kernelbrandpack")}
                 >
                   {renderConsoleIcon("export", 14)}
-                  <span>导出完整资产包 (.ai0pack.json)</span>
+                  <span>导出完整资产包 (.kernelbrandpack.json)</span>
                 </RippleButton>
               </div>
             </div>
 
-            <WorkspaceItem id="publish-audit-report" className="ai0-workspace-inset">
+            <WorkspaceItem id="publish-audit-report" className="kernelbrand-workspace-inset">
               {publishReport ? (
                 <>
                   <strong>脱敏资产包已生成：{publishReport.filename}</strong>
@@ -410,14 +410,14 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
               <h2>多 .agent 存档实例</h2>
               <WorkspaceStatus data-tone="info">{instances.length} 个存档实例</WorkspaceStatus>
             </WorkspaceRow>
-            <div className="ai0-workspace-stack">
+            <div className="kernelbrand-workspace-stack">
               {instances.map((item) => (
-                <WorkspaceRow key={item.id} className="ai0-workspace-instance" data-active={item.active} data-character-instance={item.id}>
+                <WorkspaceRow key={item.id} className="kernelbrand-workspace-instance" data-active={item.active} data-character-instance={item.id}>
                   <div>
                     <strong>{item.name}</strong>
-                    <div className="ai0-workspace-mono">{item.path}</div>
+                    <div className="kernelbrand-workspace-mono">{item.path}</div>
                   </div>
-                  <div className="ai0-workspace-actions">
+                  <div className="kernelbrand-workspace-actions">
                     <WorkspaceStatus data-tone={item.active ? "live" : "info"}>{item.active ? "运行中" : "已就绪"}</WorkspaceStatus>
                     <RippleButton variant="secondary" size="sm" disabled={!canWrite || operating}
                       onClick={() => void exportCurrentCharacter(item.id)}>导出当前角色卡</RippleButton>
@@ -425,7 +425,7 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
                 </WorkspaceRow>
               ))}
             </div>
-            <div className="ai0-character-editor ai0-workspace-divided">
+            <div className="kernelbrand-character-editor kernelbrand-workspace-divided">
               <WorkspaceField>
                 <label htmlFor="new-instance-slug">实例目录名</label>
                 <CompactInput
@@ -438,7 +438,7 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
                 />
               </WorkspaceField>
               <CharacterSourcePicker source={character} onChange={setCharacter} cards={snap?.hostCards} disabled={!canWrite || operating} />
-              <div className="ai0-workspace-actions">
+              <div className="kernelbrand-workspace-actions">
                 <RippleButton variant="primary" data-create-new-soul="true"
                   disabled={!canWrite || operating || !newInstanceSlug.trim() || !characterPayload} onClick={() => void handleCreateSoul()}>
                   {renderConsoleIcon("plus", 14)}新建实例
@@ -449,7 +449,7 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
 
           <WorkspaceSection>
             <h2>Git 快照回滚与墓碑重放</h2>
-            <p className="ai0-workspace-muted">
+            <p className="kernelbrand-workspace-muted">
               回滚至任意历史快照时，存储引擎会强制重放 <code>redaction_ledger.json</code> 防复活账本，确保已物理擦除的隐私记录不会随旧快照恢复。
             </p>
             <WorkspaceGrid columns={2}>
@@ -473,7 +473,7 @@ export function Domain8SystemPage(props: Domain8SystemPageProps): ReactElement {
             {confirmRollback ? <WorkspaceConfirm title="回滚正式存档"
               description={<p>将 LIVE 回滚到 <code>{snapshotId.trim()}</code>。服务端会先保存当前存档快照。</p>}
               busy={operating} onCancel={() => setConfirmRollback(false)} onConfirm={() => void handleRollback()} /> : null}
-            <WorkspaceItem className="ai0-workspace-inset">
+            <WorkspaceItem className="kernelbrand-workspace-inset">
               <strong>容器化自托管部署</strong>
               <WorkspaceCode>docker compose up -d{"\n"}# Healthcheck: GET http://127.0.0.1:4173/healthz</WorkspaceCode>
             </WorkspaceItem>

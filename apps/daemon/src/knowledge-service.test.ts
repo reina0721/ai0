@@ -13,7 +13,7 @@ import {
   readInstanceProfileConfig,
   writeHostInfrastructureConfig,
   writeInstanceProfileConfig
-} from "@ai0/storage";
+} from "@kernelbrand/storage";
 import { createDefaultDaemonRuntime, createUnifiedDaemonHttpServer } from "./index.js";
 import { pdfFixture } from "./test-support/pdf-fixture.js";
 import {
@@ -28,7 +28,7 @@ afterEach(() => {
   while (cleanups.length) cleanups.pop()!();
 });
 function setup(allowDeterministicSandbox = false) {
-  const root = mkdtempSync(join(tmpdir(), "ai0-rag-test-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-rag-test-"));
   const runtime = createDefaultDaemonRuntime({
     instanceDir: join(root, "owner.agent"),
     ownerMasterToken: "owner-test",
@@ -103,7 +103,7 @@ it("persists originals, atomically replaces revisions and searches beyond the fi
 });
 
 it("preserves old chunk IDs and separates previous counts on an idempotent upgrade", () => {
-  const dir = mkdtempSync(join(tmpdir(), "ai0-legacy-rag-")),
+  const dir = mkdtempSync(join(tmpdir(), "kernelbrand-legacy-rag-")),
     path = join(dir, "old.sqlite");
   const old = new CoordinatorStorageMutator(path);
   old.insertKnowledgeChunk({
@@ -135,7 +135,7 @@ it("preserves old chunk IDs and separates previous counts on an idempotent upgra
 });
 
 it("reopens a V1 knowledge archive without reactivating retired chunks or resetting citation counts", () => {
-  const dir = mkdtempSync(join(tmpdir(), "ai0-indexed-reopen-"));
+  const dir = mkdtempSync(join(tmpdir(), "kernelbrand-indexed-reopen-"));
   const path = join(dir, "agent_core.sqlite");
   try {
     const previous = new CoordinatorStorageMutator(path);
@@ -307,8 +307,8 @@ it("uses bound HTTP models, checks evidence in both channel requests and counts 
         windowsHide: true,
         env: {
           ...process.env,
-          AI0_URL: "http://127.0.0.1:" + (daemon.address() as AddressInfo).port,
-          AI0_CHANNEL_TOKEN: token
+          KERNELBRAND_URL: "http://127.0.0.1:" + (daemon.address() as AddressInfo).port,
+          KERNELBRAND_CHANNEL_TOKEN: token
         }
       });
       let output = "",
@@ -355,7 +355,7 @@ it("keeps sandbox uploads, profile mounts and source inspection local to their t
     return rt.adminServer.handleRequest({
       method,
       path: path + suffix,
-      headers: { "x-ai0-owner-token": "owner-test" },
+      headers: { "x-kernelbrand-owner-token": "owner-test" },
       query: { target_instance: target },
       body
     });

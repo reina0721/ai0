@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { expect, it } from "vitest";
 import { WorkspaceInstructions } from "./workspace-instructions.js";
 import { createMediaTool } from "./read-media.js";
-import type { AgentToolScope } from "@ai0/protocol";
+import type { AgentToolScope } from "@kernelbrand/protocol";
 const scope: AgentToolScope = { instanceId:"i",target:"local",sessionId:"s",principalId:"owner",principalTrust:"owner_verified",audience:"only_owner" };
 it("requires entry of scoped nested instructions before the first mutation and invalidates an edited file", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(),"ai0-instructions-")));
+  const root = realpathSync(mkdtempSync(join(tmpdir(),"kernelbrand-instructions-")));
   try {
     mkdirSync(join(root,"lib")); writeFileSync(join(root,"AGENTS.md"),"root"); writeFileSync(join(root,"CLAUDE.md"),"lower priority");
     writeFileSync(join(root,"lib","AGENTS.md"),"nested");
@@ -29,7 +29,7 @@ it("requires entry of scoped nested instructions before the first mutation and i
   } finally { rmSync(root,{recursive:true,force:true}); }
 });
 it("validates file format, size and scope before writing binary content to the media vault", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(),"ai0-media-")));
+  const root = realpathSync(mkdtempSync(join(tmpdir(),"kernelbrand-media-")));
   try {
     const bytes=Buffer.from("%PDF-1.4\n%%EOF");writeFileSync(join(root,"x.pdf"),bytes);writeFileSync(join(root,"fake.png"),bytes);
     const tool=createMediaTool(root);const signal=new AbortController().signal;

@@ -81,7 +81,7 @@ export async function startDockerTerminal(config: WorkspaceDockerConfig, options
   const imageId = await client.run(["image", "inspect", "--format", "{{.Id}}", image], options.signal);
   if (!/^sha256:[a-f0-9]{64}$/u.test(imageId)) throw new Error("Docker returned an invalid local image ID");
   const copy = new IsolatedWorkspaceCopy(options.root);
-  const name = `ai0-workspace-${options.sessionId}`;
+  const name = `kernelbrand-workspace-${options.sessionId}`;
   let connection: TerminalProcess | undefined;
   let created = false;
   let disposed: Promise<void> | undefined;
@@ -107,13 +107,13 @@ export async function startDockerTerminal(config: WorkspaceDockerConfig, options
     const shellArgs = options.command ? ["-c", options.command] : [];
     const create = [
       "create", "--interactive", ...(options.mode === "pty" ? ["--tty"] : []),
-      "--pull", "never", "--name", name, "--label", "ai0.workspace-terminal=true",
+      "--pull", "never", "--name", name, "--label", "kernelbrand.workspace-terminal=true",
       "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
       "--pids-limit", "128", "--memory", "512m", "--cpus", "2",
       "--workdir", cwd, "--env", "TERM=xterm-256color",
       "--entrypoint", "/bin/sh", imageId, "-c",
       'case "$(timeout --help 2>&1)" in *--foreground*) exec timeout --foreground -k 3 "$@";; esac; exec timeout -k 3 "$@"',
-      "ai0-terminal", String(leaseSeconds), "/bin/sh", ...shellArgs
+      "kernelbrand-terminal", String(leaseSeconds), "/bin/sh", ...shellArgs
     ];
     // Do not interrupt create after issuing it. Cleanup needs to know whether Docker retained the container.
     options.signal.throwIfAborted();

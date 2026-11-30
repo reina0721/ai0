@@ -1,5 +1,5 @@
-import { PROVIDER_VENDOR_TEMPLATES } from "@ai0/model-providers/metadata";
-import type { ProviderCapabilityKind, ProviderSource, ProviderVendorTemplate } from "@ai0/protocol";
+import { PROVIDER_VENDOR_TEMPLATES } from "@kernelbrand/model-providers/metadata";
+import type { ProviderCapabilityKind, ProviderSource, ProviderVendorTemplate } from "@kernelbrand/protocol";
 import ButtonBase from "@mui/material/ButtonBase";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
@@ -73,15 +73,15 @@ export function ProviderSourceDialog({ open, onClose, onCreated }: {
     <Dialog open={open} onClose={() => !creatingSource && onClose()} fullWidth maxWidth="md">
       <DialogTitle>新增服务提供商来源</DialogTitle>
       <DialogContent>
-        <div className="ai0-workspace-stack" style={{ paddingTop: 6 }}>
+        <div className="kernelbrand-workspace-stack" style={{ paddingTop: 6 }}>
           <div>
             <small>选择厂商模板（也可自由修改 Base URL 接入任意兼容代理）：</small>
-            <div className="ai0-vendor-grid" style={{ marginTop: 8 }}>
+            <div className="kernelbrand-vendor-grid" style={{ marginTop: 8 }}>
               {templates.map((tpl) => (
                 <ButtonBase
                   key={tpl.id}
                   type="button"
-                  className="ai0-vendor-tile"
+                  className="kernelbrand-vendor-tile"
                   data-vendor-template={tpl.id}
                   aria-pressed={draft?.template.id === tpl.id}
                   onClick={() => setDraft((previous) => ({ template: tpl, apiKey: previous?.apiKey }))}

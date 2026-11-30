@@ -4,13 +4,13 @@ import { createServer } from "node:http";
 import test from "node:test";
 import {
   ModelContextLimitError, ModelRequestJournal, UpstreamModelClient, fetchUpstreamProviderModels, probeUpstreamModelInstance
-} from "@ai0/model-providers";
-import { inferDiscoveredCapability } from "@ai0/model-providers/metadata";
+} from "@kernelbrand/model-providers";
+import { inferDiscoveredCapability } from "@kernelbrand/model-providers/metadata";
 
 test("resolves the package and metadata entry points by name", () => {
   const development = process.execArgv.includes("--conditions=development");
   for (const subpath of ["", "/metadata"]) {
-    const name = "@ai0/model-providers" + subpath;
+    const name = "@kernelbrand/model-providers" + subpath;
     const relative = development ? `../src${subpath}/index.ts` : `../dist${subpath}/index.js`;
     assert.equal(import.meta.resolve(name), new URL(relative, import.meta.url).href);
   }

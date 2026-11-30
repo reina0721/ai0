@@ -1,4 +1,4 @@
-import type { AudienceScope } from "@ai0/protocol";
+import type { AudienceScope } from "@kernelbrand/protocol";
 import type { SensoryCoverage as Coverage } from "./sensory.js";
 
 export interface ContextEntry {

@@ -1,11 +1,11 @@
-import { ExtensionMarketEntrySchema, type ExtensionMarketEntry, type PluginOrigin } from "@ai0/protocol";
+import { ExtensionMarketEntrySchema, type ExtensionMarketEntry, type PluginOrigin } from "@kernelbrand/protocol";
 
 const BUILTIN_EXTENSION_MARKET_CATALOG: readonly ExtensionMarketEntry[] = Object.freeze([
   ExtensionMarketEntrySchema.parse({
     id: "community.organ.dream-journal",
     displayName: "Dream Journal（梦境手记）",
     version: "1.0.0",
-    author: "ai0-community",
+    author: "kernelbrand-community",
     description: "在 W3 睡眠反思期间将对话余温整理为诗意梦境片段并注入意识黑板第 9 槽位。",
     facets: ["cognition.context_contributor"],
     carrierKind: "native_code_plugin",
@@ -22,7 +22,7 @@ const BUILTIN_EXTENSION_MARKET_CATALOG: readonly ExtensionMarketEntry[] = Object
     id: "community.organ.pomodoro-companion",
     displayName: "番茄钟专注陪伴器官",
     version: "1.1.0",
-    author: "ai0-ecosystem",
+    author: "kernelbrand-ecosystem",
     description: "在主人编码或学习专注周期结束时，结合 D2 疲劳度发出温和的休息提醒与小段复盘提议。",
     facets: ["cognition.context_contributor"],
     carrierKind: "declarative_blueprint_asset",
@@ -44,7 +44,7 @@ const BUILTIN_EXTENSION_MARKET_CATALOG: readonly ExtensionMarketEntry[] = Object
     id: "community.media.live2d-viseme-bridge",
     displayName: "Live2D 三锚点口型表情桥",
     version: "1.0.4",
-    author: "ai0-media-lab",
+    author: "kernelbrand-media-lab",
     description: "将 W1 伴生情感标签与 TTS Viseme 流映射为 Live2D Cubism 参数与眼神先行微表情。",
     facets: ["expression.media_transcoder"],
     carrierKind: "zero_code_protocol_bridge",
@@ -65,7 +65,7 @@ const BUILTIN_EXTENSION_MARKET_CATALOG: readonly ExtensionMarketEntry[] = Object
     id: "community.organ.ambient-weather-diary",
     displayName: "环境天气与节气感知包",
     version: "1.0.2",
-    author: "ai0-community",
+    author: "kernelbrand-community",
     description: "将所在城市天气与日出日落节律转化为低噪声情境线索，让早晚问候贴合真实季节。",
     facets: ["extension.asset_codec"],
     carrierKind: "declarative_blueprint_asset",
@@ -86,7 +86,7 @@ const BUILTIN_EXTENSION_MARKET_CATALOG: readonly ExtensionMarketEntry[] = Object
     id: "community.action.web-search-bridge",
     displayName: "联网检索与摘要工具桥",
     version: "1.3.0",
-    author: "ai0-ecosystem",
+    author: "kernelbrand-ecosystem",
     description: "对接 SearXNG / Tavily / Brave 检索接口，向 W2 规划器提供标记为 untrusted_external 的只读网页摘要。",
     facets: ["agent.tool_provider"],
     carrierKind: "zero_code_protocol_bridge",

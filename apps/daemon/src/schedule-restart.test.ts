@@ -1,22 +1,22 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HostScheduler } from "@ai0/agent-runtime";
-import type { AgentToolScope } from "@ai0/protocol";
-import { agentModelAdapterFacet } from "@ai0/sdk";
-import { CoordinatorStorageMutator } from "@ai0/storage";
+import { HostScheduler } from "@kernelbrand/agent-runtime";
+import type { AgentToolScope } from "@kernelbrand/protocol";
+import { agentModelAdapterFacet } from "@kernelbrand/sdk";
+import { CoordinatorStorageMutator } from "@kernelbrand/storage";
 import { expect, it, vi } from "vitest";
 import { createDefaultDaemonRuntime, createUnifiedDaemonHttpApp } from "./index.js";
 
 it("restarts a due schedule and delivers its occurrence into the same private channel thread once", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-schedule-resume-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-schedule-resume-"));
   const packageId = "fixture.scheduling";
   const ownerMasterToken = "schedule-integration-owner";
   const channelId = "test.scheduling";
   const requestId = "b071d3b3-af9f-45ba-af9b-cefb5c95000e";
   const thread = "scheduling-thread";
   const headlessSession = "session:headless-schedule-restart";
-  const headers = { "x-ai0-owner-token": ownerMasterToken, "x-ai0-channel-id": channelId, "content-type": "application/json" };
+  const headers = { "x-kernelbrand-owner-token": ownerMasterToken, "x-kernelbrand-channel-id": channelId, "content-type": "application/json" };
   let wakes = 0;
   let headlessWakes = 0;
   const startup = () => {
@@ -102,7 +102,7 @@ it("restarts a due schedule and delivers its occurrence into the same private ch
 }, 15000);
 
 it("coalesces missed intervals across SQLite restart and claims each occurrence from one scheduler", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-schedule-claim-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-schedule-claim-"));
   const database = join(root, "schedules.db");
   const scope: AgentToolScope = { instanceId: "test", target: "live", sessionId: "session:original", principalId: "owner:local",
     principalTrust: "owner_verified", audience: "only_owner" };

@@ -2,7 +2,7 @@ import {
   WorkspaceCode, WorkspaceGrid, WorkspaceItem, WorkspacePage, WorkspaceRow, WorkspaceSection,
   WorkspaceStatus
 } from "./workspace-layout.js";
-import type { ChannelRunProcess, VerifiableTurnTrace } from "@ai0/protocol";
+import type { ChannelRunProcess, VerifiableTurnTrace } from "@kernelbrand/protocol";
 import { useState } from "react";
 import { useInRouterContext, useLocation } from "react-router";
 
@@ -82,7 +82,7 @@ export function SandboxLabWorkspace({ snapshot }: { snapshot?: ConsoleLiveSnapsh
             偏移 {snapshot.virtualOffsetHours.toFixed(1)}h
           </WorkspaceStatus> : null}
         </WorkspaceRow>
-        <div className="ai0-workspace-actions">
+        <div className="kernelbrand-workspace-actions">
           {[{ hours: 0.5, label: "推进 30 分钟" }, { hours: 6, label: "推进 6 小时" },
           { hours: 24, label: "推进 1 天" }, { hours: 168, label: "推进 7 天" }].map(({ hours, label }) => (
             <RippleButton key={hours} size="sm" disabled={!canRun || busy}
@@ -92,7 +92,7 @@ export function SandboxLabWorkspace({ snapshot }: { snapshot?: ConsoleLiveSnapsh
       </WorkspaceSection>
       <WorkspaceSection>
         <h2>回归与隔离验证</h2>
-        <div className="ai0-workspace-actions">
+        <div className="kernelbrand-workspace-actions">
           <RippleButton disabled={!canRun || busy} onClick={() => void fork()}>创建隔离分支</RippleButton>
           <RippleButton disabled={!canRun || busy} onClick={() => void inject()}>运行公开受众探针</RippleButton>
           <RippleButton variant="primary" disabled={!canRun || busy} onClick={() => void evaluate()}>运行回归剧本</RippleButton>
@@ -138,9 +138,9 @@ function TraceEvidence({ eventId, instanceId }: { eventId: string; instanceId?: 
   const { turnUsage, usageCoverage, budgetExceeded, deliverables } = resource.data ?? {};
   return (
     <CompactDisclosure defaultExpanded summary="回合用量与交付物">
-      <section aria-label="回合用量与交付物" className="ai0-workspace-stack">
+      <section aria-label="回合用量与交付物" className="kernelbrand-workspace-stack">
         {budgetExceeded && <WorkspaceStatus data-tone="warn">已达到 Token 预算</WorkspaceStatus>}
-        {turnUsage && <dl className="ai0-workspace-grid" data-columns={2}>
+        {turnUsage && <dl className="kernelbrand-workspace-grid" data-columns={2}>
           <dt>输入 Token</dt><dd>{count(turnUsage.inputTokens)}</dd>
           <dt>输出 Token</dt><dd>{count(turnUsage.outputTokens)}</dd>
           <dt>缓存命中 Token</dt><dd>{count(turnUsage.cachedInputTokens)}</dd>
@@ -202,7 +202,7 @@ function Terminal({ snapshot, linkedTrace }: { snapshot?: ConsoleLiveSnapshot; l
           <h2>可验证回合记录</h2>
           <CompactInput type="search" value={filter} onInput={setFilter} ariaLabel="搜索轨迹" placeholder="按摘要或追踪 ID 查找" />
           {linkedTrace && !selected && !resource.loading ? <small>当前实例未找到关联追踪。</small> : null}
-          <div className="ai0-workspace-trace-list">
+          <div className="kernelbrand-workspace-trace-list">
             {visible.map((trace) => (
               <RippleButton key={trace.trace_id} size="sm" variant={activeId === trace.trace_id ? "tonal" : "ghost"}
                 data-trace-row={trace.trace_id} onClick={() => setSelectedId(trace.trace_id)}>
@@ -235,7 +235,7 @@ function Terminal({ snapshot, linkedTrace }: { snapshot?: ConsoleLiveSnapshot; l
         </WorkspaceSection>
         <WorkspaceSection>
           <h2>四轨实时运行日志</h2>
-          <div className="ai0-workspace-telemetry">
+          <div className="kernelbrand-workspace-telemetry">
             <MultiTrackTelemetryTerminal rows={rows} activeTracks={tracks} onTracksChange={setTracks} />
           </div>
         </WorkspaceSection>

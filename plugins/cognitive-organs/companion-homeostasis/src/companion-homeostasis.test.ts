@@ -1,4 +1,4 @@
-import { ExtensionCoreHost, stateObservationContract } from "@ai0/sdk";
+import { ExtensionCoreHost, stateObservationContract } from "@kernelbrand/sdk";
 import companion from "./index.js";
 import { describe, expect, it } from "vitest";
 import {

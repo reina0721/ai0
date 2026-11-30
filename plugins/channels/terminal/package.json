@@ -1,5 +1,5 @@
 {
-  "name": "@ai0/plugin-channel-terminal",
+  "name": "@kernelbrand/plugin-channel-terminal",
   "version": "1.0.0",
   "type": "module",
   "private": true,
@@ -8,7 +8,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@ai0/protocol": "workspace:*",
-    "@ai0/sdk": "workspace:*"
+    "@kernelbrand/protocol": "workspace:*",
+    "@kernelbrand/sdk": "workspace:*"
   }
 }

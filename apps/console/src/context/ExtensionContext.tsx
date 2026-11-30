@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { consoleNavigation, type ConsoleNavigationItem, ExtensionComposition, type ExtensionScope } from "@ai0/sdk";
+import { consoleNavigation, type ConsoleNavigationItem, ExtensionComposition, type ExtensionScope } from "@kernelbrand/sdk";
 import type { ConsoleLiveSnapshot } from "../live-snapshot.js";
 
 const Composition = createContext<ExtensionComposition | null>(null);

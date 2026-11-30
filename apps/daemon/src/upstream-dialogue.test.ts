@@ -3,14 +3,14 @@ import type {
   CognitionResponseContract,
   StructuredModelRequest,
   StructuredModelTransport
-} from "@ai0/protocol";
-import type { DiscoveredRemoteModel, ProviderAdapterType, ReasoningEffort } from "@ai0/model-providers/metadata";
+} from "@kernelbrand/protocol";
+import type { DiscoveredRemoteModel, ProviderAdapterType, ReasoningEffort } from "@kernelbrand/model-providers/metadata";
 import {
   fetchUpstreamProviderModels,
   probeUpstreamModelInstance,
   UpstreamInferenceError,
-} from "@ai0/model-providers";
-import { ProfiledInferenceClient } from "@ai0/cognition-core";
+} from "@kernelbrand/model-providers";
+import { ProfiledInferenceClient } from "@kernelbrand/cognition-core";
 import {
   createDialogueContractProfile,
   planDialogueWindow,

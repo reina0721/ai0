@@ -2,13 +2,13 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentModelAdapterFacet } from "@ai0/sdk";
-import { writeExtensionRuntimeConfig } from "@ai0/storage";
+import { agentModelAdapterFacet } from "@kernelbrand/sdk";
+import { writeExtensionRuntimeConfig } from "@kernelbrand/storage";
 import { expect, it } from "vitest";
 import { createDefaultDaemonRuntime, createUnifiedDaemonHttpApp } from "./index.js";
 
 it("steers and resumes an Owner WebChat run across daemon restart, then observes and acknowledges one real background command", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "ai0-webchat-job-"));
+  const directory = mkdtempSync(join(tmpdir(), "kernelbrand-webchat-job-"));
   const instance = join(directory, "acceptance.agent");
   const workspace = join(directory, "workspace");
   const token = "webchat-job-fixture-owner";
@@ -23,7 +23,7 @@ it("steers and resumes an Owner WebChat run across daemon restart, then observes
     workspace_root: workspace, enable_command_execution: true
   }, { facets: ["agent.tool_provider", "agent.context_contributor", "console.config_schema"], enabled: true });
   const boot = () => createDefaultDaemonRuntime({ instanceDir: instance, ownerMasterToken: token, dialogueModelPackageId: modelPackage });
-  const ownerHeaders = { "x-ai0-owner-token": token, "content-type": "application/json" };
+  const ownerHeaders = { "x-kernelbrand-owner-token": token, "content-type": "application/json" };
   let firstStepEntered!: () => void;
   let releaseFirstStep!: () => void;
   const firstStep = new Promise<void>(resolve => { firstStepEntered = resolve; });

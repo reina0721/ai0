@@ -21,12 +21,12 @@ export function HoverTooltip(props: HoverTooltipProps): ReactElement {
       placement={props.position ?? "top"}
       describeChild
       title={<>
-        {props.field ? <strong className="ai0-tooltip__field">{props.field}</strong> : null}
-        <span className="ai0-tooltip__content">{props.content}</span>
-        {props.formula ? <code className="ai0-tooltip__formula">{props.formula}</code> : null}
+        {props.field ? <strong className="kernelbrand-tooltip__field">{props.field}</strong> : null}
+        <span className="kernelbrand-tooltip__content">{props.content}</span>
+        {props.formula ? <code className="kernelbrand-tooltip__formula">{props.formula}</code> : null}
       </>}
     >
-      <span className={"ai0-tooltip " + (props.className ?? "")} tabIndex={props.interactiveChild ? undefined : 0}>{props.children}</span>
+      <span className={"kernelbrand-tooltip " + (props.className ?? "")} tabIndex={props.interactiveChild ? undefined : 0}>{props.children}</span>
     </Tooltip>
   );
 }

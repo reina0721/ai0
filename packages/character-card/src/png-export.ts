@@ -1,5 +1,5 @@
 import { crc32 } from "node:zlib";
-import type { CharacterCardV3 } from "@ai0/protocol/character-card";
+import type { CharacterCardV3 } from "@kernelbrand/protocol/character-card";
 import { serializeCharacterCard } from "./codec.js";
 import { maxPngCardTextBytes, pngChunks, pngSignature } from "./png-container.js";
 

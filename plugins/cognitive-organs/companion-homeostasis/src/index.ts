@@ -1,6 +1,6 @@
 import { observeHomeostasis } from "./observation.js";
-import { Ai0ExtensionManifestSchema } from "@ai0/protocol";
-import manifestJson from "../ai0.extension.json" with { type: "json" };
+import { KernelBrandExtensionManifestSchema } from "@kernelbrand/protocol";
+import manifestJson from "../kernelbrand.extension.json" with { type: "json" };
 import {
   cognitionProposalPolicyFacet,
   cognitionResponseContractFacet,
@@ -8,14 +8,14 @@ import {
   consoleConfigSchemaFacet,
   stateObservationContract,
   defineExtensionPackage
-} from "@ai0/sdk";
+} from "@kernelbrand/sdk";
 import { COMPANION_HOMEOSTASIS_DESCRIPTORS } from "./dynamics.js";
 import { companionResponseContract } from "./response-contract.js";
 
 export * from "./dynamics.js";
 export * from "./response-contract.js";
 
-const manifest = Ai0ExtensionManifestSchema.parse(manifestJson);
+const manifest = KernelBrandExtensionManifestSchema.parse(manifestJson);
 
 export default defineExtensionPackage({
   manifest,

@@ -9,7 +9,7 @@ import IconButton from "@mui/material/IconButton";
 import InputBase from "@mui/material/InputBase";
 import TextareaAutosize from "@mui/material/TextareaAutosize";
 import Tooltip from "@mui/material/Tooltip";
-import type { Ai0ChannelStageHostBridge, Ai0ChannelStageHostState, Ai0StageMode } from "@ai0/sdk";
+import type { KernelBrandChannelStageHostBridge, KernelBrandChannelStageHostState, KernelBrandStageMode } from "@kernelbrand/sdk";
 import {
   ArrowDown, ArrowDownToLine, ArrowUpRight, Copy, Lock, PanelRight, Search, Send, Sparkles, Square, SquarePen, X
 } from "lucide-react";
@@ -121,7 +121,7 @@ function MessageRow() {
   return (
     <MessagePrimitive.Root asChild>
       <m.article
-        className={`ai0-chat-message${isUser ? " is-user" : " is-assistant"}`}
+        className={`kernelbrand-chat-message${isUser ? " is-user" : " is-assistant"}`}
         data-message-role={message.role}
         data-message-status={turn.status}
         data-message-turn-id={turn.requestId ?? turn.eventId}
@@ -129,27 +129,27 @@ function MessageRow() {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: reduceMotion ? 0 : 0.18 }}
       >
-        <div className="ai0-chat-message__body">
-          <div className="ai0-chat-message__meta">
-            {!isUser ? <span className="ai0-chat-message__avatar" aria-hidden="true"><Sparkles size={13} /></span> : null}
+        <div className="kernelbrand-chat-message__body">
+          <div className="kernelbrand-chat-message__meta">
+            {!isUser ? <span className="kernelbrand-chat-message__avatar" aria-hidden="true"><Sparkles size={13} /></span> : null}
             <strong>{isUser ? "我" : scope.name}</strong>
             <time dateTime={turn.timestamp}>{displayTime(turn.timestamp)}</time>
           </div>
           {!isUser && <ProcessPanel turn={turn} pending={pending} />}
-          {isUser ? <p className="ai0-chat-message__user-text">{text}</p>
+          {isUser ? <p className="kernelbrand-chat-message__user-text">{text}</p>
             : text ? <WebChatMarkdown text={text} streaming={pending} onToast={scope.showToast} />
-            : pending ? <span className="ai0-chat-message__pending" aria-hidden="true"><i /><i /><i /></span>
+            : pending ? <span className="kernelbrand-chat-message__pending" aria-hidden="true"><i /><i /><i /></span>
             : null}
           {!isUser && turn.sources?.filter(s=>text.includes("[K"+s.marker+"]")).map(s=>(
             <details key={s.chunkId}><summary>[K{s.marker}] {s.title} · {s.location}</summary><blockquote>{s.excerpt}</blockquote></details>
           ))}
-          {!isUser && turn.status === "held_pending_compliant_channel" ? <small className="ai0-chat-message__result">等待符合交付条件的渠道</small> : null}
+          {!isUser && turn.status === "held_pending_compliant_channel" ? <small className="kernelbrand-chat-message__result">等待符合交付条件的渠道</small> : null}
           {!isUser && (turn.status === "interrupted" || turn.status === "cancelled" || turn.status === "failed") ? (
-            <small className="ai0-chat-message__result">
+            <small className="kernelbrand-chat-message__result">
               {turn.status === "interrupted" ? "回复已打断" : turn.status === "failed" ? "未完成回复" : "已取消请求"}
             </small>
           ) : null}
-          {!isUser && turn.process?.deliverables && <section aria-label="本轮交付物" className="ai0-chat-process">
+          {!isUser && turn.process?.deliverables && <section aria-label="本轮交付物" className="kernelbrand-chat-process">
             {turn.process.deliverables.files.map(file=><div key={file.path}><strong>{file.title ?? file.path}</strong>
               <p><code>{file.path}</code> · {file.byteLength} 字节</p>{file.description && <p>{file.description}</p>}
               <details><summary>文件摘要</summary><code>{file.sha256}</code></details></div>)}
@@ -157,25 +157,25 @@ function MessageRow() {
               {turn.process.deliverables.changes.map(file=><p key={file.path}><code>{file.path}</code> +{file.addedLines ?? "?"} −{file.deletedLines ?? "?"}</p>)}</details>}
             {turn.process.deliverables.partial && <small>当前统计只覆盖可读取且在大小限制内的文件。</small>}
           </section>}
-          {!isUser && turn.unconfirmed ? <small className="ai0-chat-message__result">送达待确认</small> : null}
-          <div className="ai0-chat-message__actions">
+          {!isUser && turn.unconfirmed ? <small className="kernelbrand-chat-message__result">送达待确认</small> : null}
+          <div className="kernelbrand-chat-message__actions">
             {text && !pending ? (
               <Tooltip describeChild title={<span>复制消息</span>}>
                 <ActionBarPrimitive.Copy asChild aria-label="复制消息">
-                  <IconButton className="ai0-chat-icon-action" size="small"><Copy size={14} aria-hidden="true" /></IconButton>
+                  <IconButton className="kernelbrand-chat-icon-action" size="small"><Copy size={14} aria-hidden="true" /></IconButton>
                 </ActionBarPrimitive.Copy>
               </Tooltip>
             ) : null}
             {hasDetails ? (
               <Tooltip describeChild title={<span>查看本轮详情</span>}>
-                <IconButton className="ai0-chat-icon-action" size="small" aria-label="查看本轮详情"
+                <IconButton className="kernelbrand-chat-icon-action" size="small" aria-label="查看本轮详情"
                   onClick={(event) => scope.inspectTurn(turn.key, event.currentTarget)}>
                   <PanelRight size={14} aria-hidden="true" />
                 </IconButton>
               </Tooltip>
             ) : null}
             {canReuse ? (
-              <Button className="ai0-chat-text-action" onClick={() => scope.restoreText(turn.userText)}>取回原文</Button>
+              <Button className="kernelbrand-chat-text-action" onClick={() => scope.restoreText(turn.userText)}>取回原文</Button>
             ) : null}
           </div>
         </div>
@@ -191,13 +191,13 @@ function Welcome({ inputRef, greeting }: {
   const aui = useAui();
   const hasDraft = useAuiState((state) => state.composer.text.length > 0);
   return (
-    <div className="ai0-chat-welcome">
-      <div className="ai0-chat-welcome__mark" aria-hidden="true"><Sparkles size={26} /></div>
+    <div className="kernelbrand-chat-welcome">
+      <div className="kernelbrand-chat-welcome__mark" aria-hidden="true"><Sparkles size={26} /></div>
       {greeting ? (
         <>
-          <p className="ai0-chat-welcome__greeting" aria-live="polite">{greeting.text}</p>
+          <p className="kernelbrand-chat-welcome__greeting" aria-live="polite">{greeting.text}</p>
           {greeting.options.length > 1 ? (
-            <div className="ai0-chat-welcome__prompts" aria-label="选择角色开场白">
+            <div className="kernelbrand-chat-welcome__prompts" aria-label="选择角色开场白">
               {greeting.options.map(({ index }) => (
                 <Button key={index} variant={index === greeting.index ? "contained" : "outlined"}
                   aria-pressed={index === greeting.index} onClick={() => greeting.select(index)}>
@@ -209,7 +209,7 @@ function Welcome({ inputRef, greeting }: {
         </>
       ) : <h2>开始对话</h2>}
       {!greeting && !hasDraft ? (
-        <div className="ai0-chat-welcome__prompts" aria-label="开场建议">
+        <div className="kernelbrand-chat-welcome__prompts" aria-label="开场建议">
           {PROMPTS.map((prompt) => (
             <Button key={prompt.title} variant="outlined" endIcon={<ArrowUpRight size={13} aria-hidden="true" />} onClick={() => {
               if (!aui.composer().getState().text) aui.composer().setText(prompt.text);
@@ -225,7 +225,7 @@ function Welcome({ inputRef, greeting }: {
 }
 
 
-function ContributedActions({ host }: { host: Ai0ChannelStageHostBridge }) {
+function ContributedActions({ host }: { host: KernelBrandChannelStageHostBridge }) {
   const [commands, setCommands] = useState<ComposerCommand[]>([]);
   useEffect(() => host.contributions?.define(composerActions, command => {
     setCommands(current => [...current, command]);
@@ -235,10 +235,10 @@ function ContributedActions({ host }: { host: Ai0ChannelStageHostBridge }) {
 }
 
 function WebChatThread({ mode, visible, host, hostState, instanceId }: {
-  mode: Ai0StageMode;
+  mode: KernelBrandStageMode;
   visible: boolean;
-  host: Ai0ChannelStageHostBridge;
-  hostState: Ai0ChannelStageHostState;
+  host: KernelBrandChannelStageHostBridge;
+  hostState: KernelBrandChannelStageHostState;
   instanceId: string;
 }) {
   const name = hostState.personaName || "Agent";
@@ -302,7 +302,7 @@ function WebChatThread({ mode, visible, host, hostState, instanceId }: {
   // Keep a tab-local draft when the host disposes the target's plugin scope.
   useEffect(() => {
     if (!instanceId) return;
-    const key = JSON.stringify(["ai0.webchat.draft", instanceId, host.channelId, mode]);
+    const key = JSON.stringify(["kernelbrand.webchat.draft", instanceId, host.channelId, mode]);
     const composer = runtime.thread.composer;
     const previous = sessionStorage.getItem(key);
     if (previous) composer.setText(previous);
@@ -340,30 +340,30 @@ function WebChatThread({ mode, visible, host, hostState, instanceId }: {
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <MessageWorkspaceContext.Provider value={scope}>
-        <ThreadPrimitive.Root className="ai0-chat-thread" data-webchat-target={mode}>
-          <header className="ai0-chat-header">
-            <div className="ai0-chat-heading">
-              <div className="ai0-chat-heading__mark" aria-hidden="true"><Sparkles size={20} /></div>
+        <ThreadPrimitive.Root className="kernelbrand-chat-thread" data-webchat-target={mode}>
+          <header className="kernelbrand-chat-header">
+            <div className="kernelbrand-chat-heading">
+              <div className="kernelbrand-chat-heading__mark" aria-hidden="true"><Sparkles size={20} /></div>
               <div>
                 <h1>{name}</h1>
-                <div className="ai0-chat-heading__meta">
+                <div className="kernelbrand-chat-heading__meta">
                   <span><Lock size={12} aria-hidden="true" /> {mode === "sandbox" ? "沙盒对话" : "私密对话"}</span>
-                  <span className="ai0-chat-connection" data-state={offline ? "offline" : connected ? "online" : "connecting"}>
+                  <span className="kernelbrand-chat-connection" data-state={offline ? "offline" : connected ? "online" : "connecting"}>
                     <i aria-hidden="true" />{offline ? "连接中断" : connected ? "已连接" : "连接中"}
                   </span>
                 </div>
               </div>
             </div>
-            <div className="ai0-chat-header__actions">
+            <div className="kernelbrand-chat-header__actions">
               <Tooltip describeChild title={<span>搜索对话</span>}>
-                <IconButton ref={searchButton} className="ai0-chat-icon-action" size="small" aria-label="搜索对话"
+                <IconButton ref={searchButton} className="kernelbrand-chat-icon-action" size="small" aria-label="搜索对话"
                   aria-expanded={searchOpen} onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)}>
                   <Search size={16} aria-hidden="true" />
                 </IconButton>
               </Tooltip>
               <Tooltip describeChild title={<span>清空当前视图，可恢复已有记录</span>}>
-                <span className="ai0-chat-action-anchor">
-                  <Button className="ai0-chat-header-action" aria-label="清空当前显示"
+                <span className="kernelbrand-chat-action-anchor">
+                  <Button className="kernelbrand-chat-header-action" aria-label="清空当前显示"
                     disabled={session.running || session.turns.length === 0} data-clear-webchat="true"
                     onClick={() => {
                       session.clearView();
@@ -372,92 +372,92 @@ function WebChatThread({ mode, visible, host, hostState, instanceId }: {
                       setSearchOpen(false);
                       inputRef.current?.focus();
                     }}>
-                    <SquarePen size={15} aria-hidden="true" /><span className="ai0-chat-action-label">清空视图</span>
+                    <SquarePen size={15} aria-hidden="true" /><span className="kernelbrand-chat-action-label">清空视图</span>
                   </Button>
                 </span>
               </Tooltip>
               <Tooltip describeChild title={<span>会话详情</span>}>
-                <Button className="ai0-chat-header-action" aria-label="会话详情"
+                <Button className="kernelbrand-chat-header-action" aria-label="会话详情"
                   aria-expanded={inspection !== null} aria-controls={inspection ? inspectorId : undefined}
                   onClick={(event) => inspection ? closeInspector() : inspectTurn("latest", event.currentTarget)}>
-                  <PanelRight size={15} aria-hidden="true" /><span className="ai0-chat-action-label">会话详情</span>
+                  <PanelRight size={15} aria-hidden="true" /><span className="kernelbrand-chat-action-label">会话详情</span>
                 </Button>
               </Tooltip>
             </div>
           </header>
 
           {searchOpen ? (
-            <div className="ai0-chat-search">
+            <div className="kernelbrand-chat-search">
               <Search aria-hidden="true" size={15} />
-              <InputBase className="ai0-chat-search-field" inputRef={searchRef} placeholder="搜索对话内容或轨迹编号" value={search}
+              <InputBase className="kernelbrand-chat-search-field" inputRef={searchRef} placeholder="搜索对话内容或轨迹编号" value={search}
                 slotProps={{ input: { "aria-label": "搜索此会话的记录" } }} onChange={(event) => setSearch(event.target.value)}
                 onKeyDown={(event) => { if (event.key === "Escape" && !event.nativeEvent.isComposing) closeSearch(); }} />
               {matches !== undefined ? <output>{matches} 轮</output> : null}
               <Tooltip describeChild title={<span>关闭搜索</span>}>
-                <IconButton className="ai0-chat-icon-action" onClick={closeSearch} size="small" aria-label="关闭搜索"><X size={15} /></IconButton>
+                <IconButton className="kernelbrand-chat-icon-action" onClick={closeSearch} size="small" aria-label="关闭搜索"><X size={15} /></IconButton>
               </Tooltip>
             </div>
           ) : null}
 
           {offline ? (
-            <div className="ai0-chat-notice" role="status">
+            <div className="kernelbrand-chat-notice" role="status">
               <span>暂时无法连接。草稿仍可编辑。</span>
               {online ? <Button variant="outlined" onClick={() => host.retryConnection()}>重新连接</Button> : null}
             </div>
           ) : session.historyError ? (
-            <div className="ai0-chat-notice" role="status">
+            <div className="kernelbrand-chat-notice" role="status">
               <span>历史记录暂不可用。</span>
               <Button variant="outlined" onClick={session.retryHistory}>重新读取</Button>
             </div>
           ) : null}
 
-          <div className="ai0-chat-body" data-inspecting={inspection !== null}>
-            <div className="ai0-chat-conversation">
-              <ThreadPrimitive.Viewport className="ai0-chat-viewport" aria-label="对话记录" role="region" tabIndex={0}>
-                <div className="ai0-chat-transcript">
+          <div className="kernelbrand-chat-body" data-inspecting={inspection !== null}>
+            <div className="kernelbrand-chat-conversation">
+              <ThreadPrimitive.Viewport className="kernelbrand-chat-viewport" aria-label="对话记录" role="region" tabIndex={0}>
+                <div className="kernelbrand-chat-transcript">
                   {!session.turns.length && !offline && (session.historyLoading || hostState.loading) ? (
-                    <div className="ai0-chat-loading" role="status">正在读取对话记录…</div>
+                    <div className="kernelbrand-chat-loading" role="status">正在读取对话记录…</div>
                   ) : !session.turns.length && !query ? <Welcome inputRef={inputRef} greeting={session.greeting} /> : null}
-                  {matches === 0 ? <p className="ai0-chat-empty">没有匹配的对话。</p> : null}
+                  {matches === 0 ? <p className="kernelbrand-chat-empty">没有匹配的对话。</p> : null}
                   <ThreadPrimitive.Messages>{() => <MessageRow />}</ThreadPrimitive.Messages>
                 </div>
               </ThreadPrimitive.Viewport>
 
-              <footer className="ai0-chat-footer">
+              <footer className="kernelbrand-chat-footer">
                 <Tooltip describeChild title={<span>跳到最新消息</span>}>
                   <ThreadPrimitive.ScrollToBottom asChild behavior={reduceMotion ? "instant" : "smooth"} aria-label="跳到最新消息">
-                    <IconButton className="ai0-chat-jump" size="small"><ArrowDown size={15} aria-hidden="true" /></IconButton>
+                    <IconButton className="kernelbrand-chat-jump" size="small"><ArrowDown size={15} aria-hidden="true" /></IconButton>
                   </ThreadPrimitive.ScrollToBottom>
                 </Tooltip>
                 {session.running ? (
-                  <div className="ai0-chat-activity" role="status">
-                    <span className="ai0-chat-activity__dot" aria-hidden="true" />
+                  <div className="kernelbrand-chat-activity" role="status">
+                    <span className="kernelbrand-chat-activity__dot" aria-hidden="true" />
                     {currentStage ? STAGE_LABELS[currentStage] : latestTurn?.unconfirmed ? "核对送达" : "准备回复"}
                   </div>
                 ) : null}
                 {session.notice ? (
-                  <div className="ai0-chat-notice" role="status">
+                  <div className="kernelbrand-chat-notice" role="status">
                     <span>{session.notice}</span>
                     {session.needsRecovery ? <Button variant="outlined" onClick={() => void session.checkStatus()}>核对状态</Button> : null}
                   </div>
                 ) : null}
                 {session.hasHiddenHistory && !session.running ? (
-                  <div className="ai0-chat-history-toggle">
+                  <div className="kernelbrand-chat-history-toggle">
                     <Button variant="outlined" startIcon={<ArrowDownToLine size={14} aria-hidden="true" />} onClick={session.restoreHistory}>恢复对话显示</Button>
                   </div>
                 ) : null}
                 {session.running && latestTurn?.status === "generating" && latestTurn.canSteer && (
-                  <form className="ai0-chat-composer" onSubmit={event => {
+                  <form className="kernelbrand-chat-composer" onSubmit={event => {
                     event.preventDefault();
                     void session.steer(steerDraft).then(sent => { if (sent) setSteerDraft(""); });
                   }}>
-                    <InputBase className="ai0-chat-composer__input" placeholder="补充当前任务的要求…"
+                    <InputBase className="kernelbrand-chat-composer__input" placeholder="补充当前任务的要求…"
                       inputProps={{ "aria-label": "在途调向", maxLength: 8000 }} value={steerDraft}
                       onChange={event => setSteerDraft(event.target.value)} />
                     <Button type="submit" variant="outlined" disabled={!steerDraft.trim() || session.steering}>调向</Button>
                   </form>
                 )}
-                <ComposerPrimitive.Root className="ai0-chat-composer">
+                <ComposerPrimitive.Root className="kernelbrand-chat-composer">
                   {visible && <ContributedActions host={host} />}
                   <ComposerPrimitive.Input
                     asChild
@@ -470,22 +470,22 @@ function WebChatThread({ mode, visible, host, hostState, instanceId }: {
                     addAttachmentOnPaste={false}
                     maxLength={12000}
                   >
-                    <TextareaAutosize className="ai0-chat-composer__input" minRows={1} maxRows={7} />
+                    <TextareaAutosize className="kernelbrand-chat-composer__input" minRows={1} maxRows={7} />
                   </ComposerPrimitive.Input>
                   {session.running ? (
                     <ComposerPrimitive.Cancel asChild data-webchat-interrupt="true" disabled={session.stopping}>
-                      <Button variant="outlined" className="ai0-chat-composer__button is-stop" startIcon={<Square size={14} aria-hidden="true" />}>
+                      <Button variant="outlined" className="kernelbrand-chat-composer__button is-stop" startIcon={<Square size={14} aria-hidden="true" />}>
                         {session.stopping ? "正在停止" : "停止"}
                       </Button>
                     </ComposerPrimitive.Cancel>
                   ) : (
                     <ComposerPrimitive.Send asChild data-webchat-send="true">
-                      <Button variant="contained" className="ai0-chat-composer__button" startIcon={<Send size={14} aria-hidden="true" />}>发送</Button>
+                      <Button variant="contained" className="kernelbrand-chat-composer__button" startIcon={<Send size={14} aria-hidden="true" />}>发送</Button>
                     </ComposerPrimitive.Send>
                   )}
                 </ComposerPrimitive.Root>
                 <UsageBar key={latestTurn?.key ?? "empty"} turn={latestTurn} />
-                <small className="ai0-chat-key-hint">Enter 发送 · Shift + Enter 换行</small>
+                <small className="kernelbrand-chat-key-hint">Enter 发送 · Shift + Enter 换行</small>
               </footer>
             </div>
             <WebChatInspector
@@ -502,8 +502,8 @@ function WebChatThread({ mode, visible, host, hostState, instanceId }: {
 }
 
 export function WebChatWorkspace({ host, hostState }: {
-  host: Ai0ChannelStageHostBridge;
-  hostState: Ai0ChannelStageHostState;
+  host: KernelBrandChannelStageHostBridge;
+  hostState: KernelBrandChannelStageHostState;
 }) {
   const [lease, setLease] = useState("");
   const { authToken, protocolBasePath } = hostState;
@@ -544,7 +544,7 @@ export function WebChatWorkspace({ host, hostState }: {
   const mode = hostState.mode;
   const instanceId = hostState.instanceId;
   const [identity, setIdentity] = useState({ instanceId, revision: 0 });
-  const [visited, setVisited] = useState<readonly Ai0StageMode[]>([mode]);
+  const [visited, setVisited] = useState<readonly KernelBrandStageMode[]>([mode]);
 
   if (instanceId && identity.instanceId !== instanceId) {
     setIdentity({ instanceId, revision: identity.revision + (identity.instanceId ? 1 : 0) });
@@ -555,9 +555,9 @@ export function WebChatWorkspace({ host, hostState }: {
   }, [mode]);
 
   return (
-    <section className="mounted-channel-stage-host ai0-webchat" data-channel-plugin-id={host.extensionId} aria-label="WebChat 会话">
+    <section className="mounted-channel-stage-host kernelbrand-webchat" data-channel-plugin-id={host.extensionId} aria-label="WebChat 会话">
       {(["live", "sandbox"] as const).filter((target) => target === mode || visited.includes(target)).map((target) => (
-        <div key={`${identity.revision}:${target}`} className="ai0-chat-workspace" hidden={target !== mode}>
+        <div key={`${identity.revision}:${target}`} className="kernelbrand-chat-workspace" hidden={target !== mode}>
           <WebChatThread
             mode={target}
             visible={target === mode}

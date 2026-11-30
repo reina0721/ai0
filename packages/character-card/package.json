@@ -1,5 +1,5 @@
 {
-  "name": "@ai0/character-card",
+  "name": "@kernelbrand/character-card",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -21,7 +21,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@ai0/protocol": "workspace:*",
+    "@kernelbrand/protocol": "workspace:*",
     "@noble/hashes": "2.4.0",
     "re2js": "2.10.0",
     "yaml": "2.9.1"

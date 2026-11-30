@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { VirtualClock } from "@ai0/cognition-core";
-import { ExtensionCoreHost } from "@ai0/extension-core";
-import { perceptionExtractorFacet, perceptionFilterFacet, perceptionTransducerFacet } from "@ai0/perception-core";
-import { expressionMediaTranscoderFacet } from "@ai0/expression-core";
-import { computeSpokenCharOffsetFromAudioMs, ExtMediaSidebandV1Schema } from "@ai0/protocol";
+import { VirtualClock } from "@kernelbrand/cognition-core";
+import { ExtensionCoreHost } from "@kernelbrand/extension-core";
+import { perceptionExtractorFacet, perceptionFilterFacet, perceptionTransducerFacet } from "@kernelbrand/perception-core";
+import { expressionMediaTranscoderFacet } from "@kernelbrand/expression-core";
+import { computeSpokenCharOffsetFromAudioMs, ExtMediaSidebandV1Schema } from "@kernelbrand/protocol";
 import {
   CHANNEL_PROTOCOL_PATH,
   createInMemoryDuplexTransportPair,
@@ -263,7 +263,7 @@ describe("Milestone M5 Quality Audit: Dual-Plane Gateway (Channel A Channel Prot
     const liveInject = await admin.handleRequest({
       method: "POST",
       path: "/api/admin/v1/sandbox/inject",
-      headers: { "x-ai0-owner-token": "owner-secret-token-m5" },
+      headers: { "x-kernelbrand-owner-token": "owner-secret-token-m5" },
       body: { target_instance: "live" }
     });
     expect(liveInject.status).toBe(403);
@@ -412,7 +412,7 @@ describe("Milestone M5 Quality Audit: Dual-Plane Gateway (Channel A Channel Prot
     const peerInbox: unknown[] = [];
     pair.client.onMessage((raw) => {
       const msg = JSON.parse(raw) as Record<string, unknown>;
-      if (msg.method === "ai0.kit_invoke" && msg.id !== undefined) {
+      if (msg.method === "kernelbrand.kit_invoke" && msg.id !== undefined) {
         const params = msg.params as { kit_id: string; input: { path: string } };
         pair.client.send(
           JSON.stringify({
@@ -452,7 +452,7 @@ describe("Milestone M5 Quality Audit: Dual-Plane Gateway (Channel A Channel Prot
       secret
     );
 
-    const ack = await sendClientRpc(1, "ai0.handshake", {
+    const ack = await sendClientRpc(1, "kernelbrand.handshake", {
       protocol_version: "0.1.0",
       channel_id: "peer.vscode.sidecar",
       channel_kind: "hardware_iot",
@@ -466,7 +466,7 @@ describe("Milestone M5 Quality Audit: Dual-Plane Gateway (Channel A Channel Prot
     expect(ack.session_id).toBeTruthy();
 
     // Announce dynamic contract from remote peer
-    await sendClientRpc(2, "ai0.contract_announce", {
+    await sendClientRpc(2, "kernelbrand.contract_announce", {
       kind: "perception_event",
       namespace: "ide",
       name: "diagnostics_changed",
@@ -476,7 +476,7 @@ describe("Milestone M5 Quality Audit: Dual-Plane Gateway (Channel A Channel Prot
     expect(extensionHost.getDynamicContract("perception_event", "ide", "diagnostics_changed", 1)).toBeDefined();
 
     // Register remote Kit and invoke it from local ExtensionCoreHost
-    await sendClientRpc(3, "ai0.kit_register", {
+    await sendClientRpc(3, "kernelbrand.kit_register", {
       kit_id: "ide.count_lines",
       kind: "tool_provider",
       version: 1,
@@ -491,7 +491,7 @@ describe("Milestone M5 Quality Audit: Dual-Plane Gateway (Channel A Channel Prot
     expect(kitResult).toMatchObject({ lines: 42, path: "src/index.ts" });
 
     // Send perception over duplex bus
-    await sendClientRpc(4, "ai0.perception", {
+    await sendClientRpc(4, "kernelbrand.perception", {
       event_id: "evt_peer_1",
       timestamp: "2026-01-01T00:00:05.000Z",
       lifecycle: "commit",
@@ -516,8 +516,8 @@ describe("Milestone M5 Quality Audit: Dual-Plane Gateway (Channel A Channel Prot
     });
     bus.broadcastStreamEvent("peer.vscode.sidecar", { kind: "turn_finish", runId: "run_1" });
     await new Promise((r) => setTimeout(r, 10));
-    expect(peerInbox.some((m) => (m as { method?: string }).method === "ai0.expression")).toBe(true);
-    expect(peerInbox.some((m) => (m as { type?: string }).type === "ai0.stream_event")).toBe(true);
+    expect(peerInbox.some((m) => (m as { method?: string }).method === "kernelbrand.expression")).toBe(true);
+    expect(peerInbox.some((m) => (m as { type?: string }).type === "kernelbrand.stream_event")).toBe(true);
 
     // Disconnect peer -> remote Kit & live contract automatically withdrawn, archived schema retained
     serverHandle.disconnect();

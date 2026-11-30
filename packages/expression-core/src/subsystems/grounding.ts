@@ -1,5 +1,5 @@
-import { AudienceScopeSchema, type AudienceScope, type DeliveryReceipt, type ExpressionEnvelope } from "@ai0/protocol";
-import { sortFacetsByPriority, type ExtensionHostView, type FacetRegistration } from "@ai0/extension-core";
+import { AudienceScopeSchema, type AudienceScope, type DeliveryReceipt, type ExpressionEnvelope } from "@kernelbrand/protocol";
+import { sortFacetsByPriority, type ExtensionHostView, type FacetRegistration } from "@kernelbrand/extension-core";
 import {
   acknowledgeInterlocutorSegment,
   applyDeliveryReceiptToIntent,

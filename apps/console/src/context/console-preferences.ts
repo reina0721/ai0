@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import type { DaemonSystemSettings } from "@ai0/protocol";
+import type { DaemonSystemSettings } from "@kernelbrand/protocol";
 
 import { patchJson } from "../api/client.js";
 import type { ConsoleLiveSnapshot } from "../live-snapshot.js";

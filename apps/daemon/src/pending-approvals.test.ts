@@ -1,14 +1,14 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { PendingApprovalsPage } from "@ai0/protocol";
-import { agentModelAdapterFacet, agentToolProviderFacet } from "@ai0/sdk";
+import type { PendingApprovalsPage } from "@kernelbrand/protocol";
+import { agentModelAdapterFacet, agentToolProviderFacet } from "@kernelbrand/sdk";
 import { expect, it } from "vitest";
 import { createDefaultDaemonRuntime, createUnifiedDaemonHttpApp } from "./index.js";
 import { activeApprovalInstanceId } from "./pending-approvals.js";
 
 it("lists sandbox approvals across restarts and isolates live and separate archives", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-approvals-list-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-approvals-list-"));
   const token = "approval-owner-token";
   const firstInstance = join(root, "first.agent");
   const secondInstance = join(root, "second.agent");
@@ -59,7 +59,7 @@ it("lists sandbox approvals across restarts and isolates live and separate archi
   let runtime = start();
   try {
     const tick = await createUnifiedDaemonHttpApp(runtime).request("/api/admin/v1/clock/advance", {
-      method: "POST", headers: { "x-ai0-owner-token": token, "content-type": "application/json" },
+      method: "POST", headers: { "x-kernelbrand-owner-token": token, "content-type": "application/json" },
       body: JSON.stringify({ target_instance: "sandbox:console", hours: 2, mode: "hibernation" })
     });
     expect(tick.status).toBe(200);
@@ -86,7 +86,7 @@ it("lists sandbox approvals across restarts and isolates live and separate archi
     expect(runtime.sandboxClock.nowMs()).toBe(sandboxTime);
     expect(runtime.sandboxClock.getHibernationIntervals()).toEqual(hibernation);
     const app = createUnifiedDaemonHttpApp(runtime);
-    const headers = { "x-ai0-owner-token": token, "content-type": "application/json" };
+    const headers = { "x-kernelbrand-owner-token": token, "content-type": "application/json" };
     const endpoint = "/api/admin/v1/runtime/approvals";
     const selectedTarget = "target_instance=sandbox%3Aconsole";
     const firstInstanceId = activeApprovalInstanceId(runtime);

@@ -1,5 +1,5 @@
-import { ExtensionCoreHost } from "@ai0/extension-core";
-import type { AgentRound, AgentToolDefinition } from "@ai0/protocol";
+import { ExtensionCoreHost } from "@kernelbrand/extension-core";
+import type { AgentRound, AgentToolDefinition } from "@kernelbrand/protocol";
 import { describe, expect, it } from "vitest";
 import { AgentCore } from "./index.js";
 import { pruneToolResults } from "./subsystems/context-compactor.js";

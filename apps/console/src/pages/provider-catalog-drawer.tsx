@@ -1,4 +1,4 @@
-import type { DiscoveredRemoteModel, ProviderCapabilityKind, ProviderCatalogSource, ProviderSource } from "@ai0/protocol";
+import type { DiscoveredRemoteModel, ProviderCapabilityKind, ProviderCatalogSource, ProviderSource } from "@kernelbrand/protocol";
 import Checkbox from "@mui/material/Checkbox";
 import Drawer from "@mui/material/Drawer";
 import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
@@ -59,9 +59,9 @@ export function ProviderCatalogDrawer({
       anchor="right"
       open={open}
       onClose={onClose}
-      slotProps={{ paper: { className: "ai0-drawer-surface" } }}
+      slotProps={{ paper: { className: "kernelbrand-drawer-surface" } }}
     >
-      <header className="ai0-drawer-header">
+      <header className="kernelbrand-drawer-header">
         <div>
           <h2 style={{ margin: 0 }}>模型目录 · {activeSource?.label}</h2>
           {catalogSource ? <WorkspaceTag>目录来源：{CATALOG_SOURCE_LABELS[catalogSource]}</WorkspaceTag> : null}
@@ -69,7 +69,7 @@ export function ProviderCatalogDrawer({
             {catalogRequest?.notice || (activeSource?.lastFetchedAt ? `已缓存 ${remoteModels.length} 个模型` : "尚未拉取模型目录")}
           </small>
         </div>
-        <div className="ai0-workspace-actions">
+        <div className="kernelbrand-workspace-actions">
           {activeSource ? (
             <RippleButton
               size="sm"
@@ -88,9 +88,9 @@ export function ProviderCatalogDrawer({
           </RippleButton>
         </div>
       </header>
-      <div className="ai0-drawer-body">
-        <div className="ai0-filter-bar">
-          <div className="ai0-filter-bar__search">
+      <div className="kernelbrand-drawer-body">
+        <div className="kernelbrand-filter-bar">
+          <div className="kernelbrand-filter-bar__search">
             <CompactInput
               type="search"
               ariaLabel="过滤远端模型"
@@ -112,17 +112,17 @@ export function ProviderCatalogDrawer({
         {filteredRemoteModels.map((item) => {
           const alreadyAdded = registeredModelIds.has(item.modelId);
           return (
-            <div key={item.modelId} className="ai0-remote-model-row" data-remote-model={item.modelId}>
+            <div key={item.modelId} className="kernelbrand-remote-model-row" data-remote-model={item.modelId}>
               <div style={{ minWidth: 0 }}>
                 <div><strong><code>{item.modelId}</code></strong></div>
-                <div className="ai0-entity-card__badges" style={{ marginTop: 4 }}>
+                <div className="kernelbrand-entity-card__badges" style={{ marginTop: 4 }}>
                   <WorkspaceStatus data-tone="info">{CAPABILITY_LABELS[item.inferredCapability]}</WorkspaceStatus>
                   {item.capabilities?.vision ? <WorkspaceTag>Vision</WorkspaceTag> : null}
                   {item.capabilities?.reasoning ? <WorkspaceTag>Reasoning</WorkspaceTag> : null}
                   {item.ownedBy ? <small>{item.ownedBy}</small> : null}
                 </div>
               </div>
-              <div className="ai0-workspace-actions">
+              <div className="kernelbrand-workspace-actions">
                 {alreadyAdded ? <WorkspaceStatus data-tone="good">已添加</WorkspaceStatus> : null}
                 <Checkbox
                   size="small"
@@ -154,7 +154,7 @@ export function ProviderCatalogDrawer({
         ) : null}
       </div>
       {canWrite ? (
-        <footer className="ai0-drawer-footer">
+        <footer className="kernelbrand-drawer-footer">
           <small>已选 {selectedModels.length} 个模型</small>
           <RippleButton
             size="sm"

@@ -1,5 +1,5 @@
-import type { PresentationRenderer } from "@ai0/expression-core";
-import { EXT_EMBODIED_V1_KEY, type EmbodiedKeyframe } from "@ai0/protocol";
+import type { PresentationRenderer } from "@kernelbrand/expression-core";
+import { EXT_EMBODIED_V1_KEY, type EmbodiedKeyframe } from "@kernelbrand/protocol";
 
 export const renderEmbodiedPresentation: PresentationRenderer = ({ intent, channel, style, media, nonverbalToken }) => {
   const caps = channel.capabilities;

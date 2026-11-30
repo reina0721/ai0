@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Ai0ExtensionManifest } from "@ai0/protocol";
+import type { KernelBrandExtensionManifest } from "@kernelbrand/protocol";
 import { defineFacetPoint, defineServiceContract, ExtensionCoreHost, type ServiceClient } from "./index.js";
 
 const number = (raw: unknown) => {
@@ -9,7 +9,7 @@ const number = (raw: unknown) => {
 const metric = defineServiceContract({ owner: "acme.metrics", name: "measure", version: 1, parseInput: number, parseOutput: number });
 const hook = defineFacetPoint({ owner: "agent", name: "sample", version: 1, parse: number });
 const sibling = defineFacetPoint({ owner: "agent", name: "optional_sample", version: 1, parse: number });
-const manifest = (extension_id: string, services?: Ai0ExtensionManifest["services"], facets: string[] = []): Ai0ExtensionManifest =>
+const manifest = (extension_id: string, services?: KernelBrandExtensionManifest["services"], facets: string[] = []): KernelBrandExtensionManifest =>
   ({ manifest_version: "2.0.0", extension_id, author: "lab", version: "1", display_name: extension_id, carrier_kind: "native_code_plugin",
     permissions: { max_audience_scope: "only_owner", read_blackboard_domains: [], propose_mutation_domains: [], network_access: false },
     facets, services });

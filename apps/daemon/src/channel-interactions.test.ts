@@ -1,20 +1,20 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentModelAdapterFacet } from "@ai0/sdk";
-import { readConsoleStudioConfig, writeConsoleStudioConfig } from "@ai0/storage";
+import { agentModelAdapterFacet } from "@kernelbrand/sdk";
+import { readConsoleStudioConfig, writeConsoleStudioConfig } from "@kernelbrand/storage";
 import { expect, it, vi } from "vitest";
 import { createDefaultDaemonRuntime, createUnifiedDaemonHttpApp } from "./index.js";
 import { ChannelTurnSuspended } from "./channel-turn-contracts.js";
 
 it("resumes a channel question after daemon restart and sends the reply on the original run", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-channel-questions-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-channel-questions-"));
   const token = "channel-questions-owner";
   const modelPackage = "fixture.channel-questions";
   const id = "b24af205-cdce-4e5e-bb20-3529d7f8d4a5";
   const eventId = `evt_channel_${id}`;
   const channelId = "test.owner-channel";
-  const headers = { "x-ai0-owner-token": token, "content-type": "application/json", "x-ai0-channel-id": channelId };
+  const headers = { "x-kernelbrand-owner-token": token, "content-type": "application/json", "x-kernelbrand-channel-id": channelId };
   let calls = 0;
   let firstStepEntered!: () => void;
   let releaseFirstStep!: () => void;
@@ -117,13 +117,13 @@ it("resumes a channel question after daemon restart and sends the reply on the o
 });
 
 it("routes session inputs from the original channel event and queues a followup without starting a second active turn", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-channel-session-inputs-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-channel-session-inputs-"));
   const token = "channel-session-inputs-owner";
   const modelPackage = "fixture.channel-session-inputs";
   const channelId = "test.session-inputs";
   const rid = "51eef06c-b4f7-439b-b42b-54f7c12a81de";
   const thread = "original-thread";
-  const headers = { "x-ai0-owner-token": token, "content-type": "application/json", "x-ai0-channel-id": channelId };
+  const headers = { "x-kernelbrand-owner-token": token, "content-type": "application/json", "x-kernelbrand-channel-id": channelId };
   const runtime = createDefaultDaemonRuntime({ instanceDir: join(root, "owner.agent"), ownerMasterToken: token, dialogueModelPackageId: modelPackage });
   let entered!: () => void;
   let release!: () => void;

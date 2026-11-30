@@ -1,4 +1,4 @@
-import type { DynamicContractSnapshot, ExtensionCoreHost, ExtensionHostView } from "@ai0/extension-core";
+import type { DynamicContractSnapshot, ExtensionCoreHost, ExtensionHostView } from "@kernelbrand/extension-core";
 import type {
   AudienceScope,
   CommunicativeIntentEnvelope,
@@ -6,7 +6,7 @@ import type {
   ExpressionVocabulary,
   InteractionChannel,
   NegotiatedIntentDispatch
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import { InteractionOpportunityPool, type ExpressionClockPort } from "../kernel/opportunities.js";
 import {
   SentenceChunkSegmenter,

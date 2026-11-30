@@ -1,5 +1,5 @@
-import type { AgentToolDefinition } from "@ai0/protocol";
-import { zodValueSchema } from "@ai0/sdk";
+import type { AgentToolDefinition } from "@kernelbrand/protocol";
+import { zodValueSchema } from "@kernelbrand/sdk";
 import { z } from "zod";
 import { buildWorkspaceChangePlan, readWorkspaceImage, resolveWorkspaceMutationPath, type WorkspaceChange } from "./workspace-change-plan.js";
 import { WorkspaceTransaction } from "./workspace-transaction.js";

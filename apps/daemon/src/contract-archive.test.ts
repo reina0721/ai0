@@ -2,10 +2,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { VirtualClock } from "@ai0/cognition-core";
-import { defineDynamicContract, DynamicContractConflictError, ExtensionCoreHost, type ExtensionPackageDefinition } from "@ai0/extension-core";
-import type { Ai0ExtensionManifest } from "@ai0/protocol";
-import { CoordinatorStorageMutator } from "@ai0/storage";
+import { VirtualClock } from "@kernelbrand/cognition-core";
+import { defineDynamicContract, DynamicContractConflictError, ExtensionCoreHost, type ExtensionPackageDefinition } from "@kernelbrand/extension-core";
+import type { KernelBrandExtensionManifest } from "@kernelbrand/protocol";
+import { CoordinatorStorageMutator } from "@kernelbrand/storage";
 import { expect, it } from "vitest";
 import { createContractArchiveLedger } from "./runtime-storage-ports.js";
 
@@ -18,7 +18,7 @@ const contract = defineDynamicContract({
   parse: raw => raw
 });
 
-const manifest: Ai0ExtensionManifest = {
+const manifest: KernelBrandExtensionManifest = {
   manifest_version: "2.0.0",
   extension_id: "fixture.archived",
   display_name: "Gesture declaration",
@@ -38,7 +38,7 @@ const originalPackage: ExtensionPackageDefinition = {
 };
 
 it("upgrades a legacy archive and preserves canonical contract identity across SQLite restarts", () => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-contract-archive-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-contract-archive-"));
   const path = join(root, "archive.sqlite");
   try {
     const legacyDb = new DatabaseSync(path);

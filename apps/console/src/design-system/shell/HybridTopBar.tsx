@@ -36,17 +36,17 @@ export function GlobalPendingApprovalDrawer(props: GlobalPendingApprovalDrawerPr
       open={props.open}
       onClose={props.onClose}
       transitionDuration={reduced ? 0 : 220}
-      slotProps={{ paper: { className: "ai0-approvals-drawer", "aria-label": "待审批队列" } }}
+      slotProps={{ paper: { className: "kernelbrand-approvals-drawer", "aria-label": "待审批队列" } }}
     >
-      <header className="ai0-drawer-title">
+      <header className="kernelbrand-drawer-title">
         <h2>待审批队列{props.approvalTotal !== undefined && ` (${props.approvalTotal})`}</h2>
         <RippleButton variant="ghost" size="sm" ariaLabel="关闭待审批" onClick={props.onClose}>{renderConsoleIcon("close")}</RippleButton>
       </header>
       {props.open && props.toolApprovals}
-      {props.readOnly ? <p className="ai0-approval-note">审批写入正式存档，在 LIVE 环境可以处理。</p> : null}
-      {!props.approvals.length ? <p className="ai0-approval-note">暂无待处理的提案与任务。</p> : null}
+      {props.readOnly ? <p className="kernelbrand-approval-note">审批写入正式存档，在 LIVE 环境可以处理。</p> : null}
+      {!props.approvals.length ? <p className="kernelbrand-approval-note">暂无待处理的提案与任务。</p> : null}
       {props.approvals.map((approval) => (
-        <article key={approval.id} className="ai0-approval-item" data-approval-id={approval.id} data-approval-kind={approval.kind}>
+        <article key={approval.id} className="kernelbrand-approval-item" data-approval-id={approval.id} data-approval-kind={approval.kind}>
           <strong>{approval.title}</strong>
           {approval.summary ? <p>{approval.summary}</p> : null}
           <div>
@@ -68,6 +68,7 @@ export function GlobalPendingApprovalDrawer(props: GlobalPendingApprovalDrawerPr
 }
 
 export interface HybridTopBarProps extends Omit<GlobalPendingApprovalDrawerProps, "open"> {
+  productName?: string;
   activeInstanceId: string;
   personaDisplay?: string;
   instances?: readonly { value: string; label: string }[];
@@ -105,70 +106,70 @@ export function HybridTopBar(props: HybridTopBarProps): ReactElement {
   const logoHref = props.hrefFor?.("/dashboard") ?? "/dashboard";
 
   return (
-    <div className="ai0-hybrid-top-bar-host">
-      <header className="ai0-hybrid-top-bar">
-        <div className="ai0-topbar-leading">
-          <RippleButton variant="ghost" size="sm" className="ai0-topbar-navigation" ariaLabel="打开导航" onClick={props.onOpenNavigation}>
+    <div className="kernelbrand-hybrid-top-bar-host">
+      <header className="kernelbrand-hybrid-top-bar">
+        <div className="kernelbrand-topbar-leading">
+          <RippleButton variant="ghost" size="sm" className="kernelbrand-topbar-navigation" ariaLabel="打开导航" onClick={props.onOpenNavigation}>
             {renderConsoleIcon("sidebar", 17)}
           </RippleButton>
-          <Link className="ai0-console-brand" color="inherit" underline="none" href={logoHref} onClick={(event) => {
+          <Link className="kernelbrand-console-brand" color="inherit" underline="none" href={logoHref} onClick={(event) => {
             if (!props.onNavigate || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
             props.onNavigate("/dashboard");
           }}>
-            {renderConsoleIcon("logo", 18)}<span>ai0</span>
+            {renderConsoleIcon("logo", 18)}<span>{props.productName || "控制台"}</span>
           </Link>
-          {props.onInstanceChange ? <div className="ai0-topbar-soul"><CompactSelect
+          {props.onInstanceChange ? <div className="kernelbrand-topbar-soul"><CompactSelect
               value={props.activeInstanceId}
               options={props.instances?.length ? props.instances : [{ value: props.activeInstanceId, label: props.personaDisplay ?? props.activeInstanceId }]}
               ariaLabel="当前存档"
               onChange={props.onInstanceChange}
           /></div> : <Tooltip describeChild title={<>{props.activeInstanceId}</>} placement="bottom">
-            <span className="ai0-topbar-soul" tabIndex={props.personaDisplay !== props.activeInstanceId ? 0 : undefined}>
+            <span className="kernelbrand-topbar-soul" tabIndex={props.personaDisplay !== props.activeInstanceId ? 0 : undefined}>
               {props.personaDisplay ?? props.activeInstanceId}
             </span>
           </Tooltip>}
-          {props.stateRev !== undefined ? <code className="ai0-revision" data-state-rev-badge="true">rev {props.stateRev}</code> : null}
+          {props.stateRev !== undefined ? <code className="kernelbrand-revision" data-state-rev-badge="true">rev {props.stateRev}</code> : null}
         </div>
 
         <SegmentedPill
-          className="ai0-instance-switch"
+          className="kernelbrand-instance-switch"
           value={targetMode}
           ariaLabel="实例环境"
           options={[{ value: "live", label: "LIVE" }, { value: "sandbox", label: "SANDBOX" }]}
           onChange={props.onTargetModeChange}
         />
 
-        <div className="ai0-topbar-actions">
+        <div className="kernelbrand-topbar-actions">
           {props.vitalSummary ? (
             <Tooltip describeChild title={<>连续状态、节律与算力余量</>} placement="bottom">
-              <span className="ai0-top-vital-strip" tabIndex={0}>
-                <span className={"ai0-status-dot" + (targetMode === "sandbox" ? " is-sandbox" : "")} />
+              <span className="kernelbrand-top-vital-strip" tabIndex={0}>
+                <span className={"kernelbrand-status-dot" + (targetMode === "sandbox" ? " is-sandbox" : "")} />
                 {props.vitalSummary}
               </span>
             </Tooltip>
           ) : null}
-          <RippleButton variant="ghost" size="sm" data-toggle-approvals="true" className="ai0-topbar-secondary" ariaLabel="查看待审批" onClick={props.onToggleApprovals}>
+          <RippleButton variant="ghost" size="sm" data-toggle-approvals="true" className="kernelbrand-topbar-secondary" ariaLabel="查看待审批" onClick={props.onToggleApprovals}>
             {renderConsoleIcon("bell", 15)}
             <span>待审批{props.approvalTotal ? ` (${props.approvalTotal})` : ""}</span>
           </RippleButton>
-          <RippleButton variant="ghost" size="sm" data-toggle-appearance="true" className="ai0-topbar-secondary ai0-icon-button" ariaLabel="切换浅色或深色外观" disabled={props.preferencesDisabled} onClick={props.onToggleAppearance}>
+          <RippleButton variant="ghost" size="sm" data-toggle-appearance="true" className="kernelbrand-topbar-secondary kernelbrand-icon-button" ariaLabel="切换浅色或深色外观" disabled={props.preferencesDisabled} onClick={props.onToggleAppearance}>
             {renderConsoleIcon(props.appearance === "dark" ? "sun" : "moon", 15)}
           </RippleButton>
-          <CompactSelect className="ai0-topbar-secondary" value={props.accentTheme} ariaLabel="主题配色" options={themes} disabled={props.preferencesDisabled} onChange={props.onAccentThemeChange} />
+          <CompactSelect className="kernelbrand-topbar-secondary" value={props.accentTheme} ariaLabel="主题配色" options={themes} disabled={props.preferencesDisabled} onChange={props.onAccentThemeChange} />
           <HoverTooltip content="命令面板 · Ctrl / ⌘ + K" interactiveChild>
-            <RippleButton variant="ghost" size="sm" data-open-palette="true" ariaLabel="打开命令面板" ariaHasPopup="dialog" className="ai0-command-trigger" onClick={props.onOpenCommandPalette}>
+            <RippleButton variant="ghost" size="sm" data-open-palette="true" ariaLabel="打开命令面板" ariaHasPopup="dialog" className="kernelbrand-command-trigger" onClick={props.onOpenCommandPalette}>
               {renderConsoleIcon("search", 16)}<kbd>⌘K</kbd>
             </RippleButton>
           </HoverTooltip>
           <RippleButton
-            size="sm" variant="ghost" className="ai0-icon-button" ariaLabel="更多操作" ariaHasPopup="menu" ariaExpanded={Boolean(menuAnchor)}
+            size="sm" variant="ghost" className="kernelbrand-icon-button" ariaLabel="更多操作" ariaHasPopup="menu" ariaExpanded={Boolean(menuAnchor)}
             ref={menuButton}
             onClick={() => setMenuAnchor(menuButton.current)}
           >
             {renderConsoleIcon("system", 16)}
           </RippleButton>
-          <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={closeMenu} slotProps={{ paper: { className: "ai0-topbar-menu" }, list: { "aria-label": "控制台操作" } }}>
+          <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={closeMenu} slotProps={{ paper: { className: "kernelbrand-topbar-menu" }, list: { "aria-label": "控制台操作" } }}>
             <MenuItem data-open-onboarding="true" onClick={() => { closeMenu(); props.onOpenOnboarding?.(); }} disabled={targetMode === "sandbox"}>{renderConsoleIcon("wizard", 15)}初始化向导</MenuItem>
             <MenuItem component="a" href={props.hrefFor?.(storagePath) ?? storagePath} onClick={(event) => {
               if (props.onNavigate && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {

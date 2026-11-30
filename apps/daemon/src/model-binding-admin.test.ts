@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { readHostInfrastructureConfig, readInstanceProfileConfig, writeInstanceProfileConfig } from "@ai0/storage";
+import { readHostInfrastructureConfig, readInstanceProfileConfig, writeInstanceProfileConfig } from "@kernelbrand/storage";
 import { createDefaultDaemonRuntime, createUnifiedDaemonHttpApp } from "./index.js";
 
 const cleanups: Array<() => void> = [];
@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "ai0-model-bindings-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-model-bindings-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   const instanceDir = join(root, "fixture.agent");
   const ownerMasterToken = "binding-test-token";
@@ -20,7 +20,7 @@ function fixture() {
   const app = createUnifiedDaemonHttpApp(runtime);
   const write = (path: string, body: object, method = "PATCH") => app.request(`/api/admin/v1/${path}`, {
     method,
-    headers: { "content-type": "application/json", "x-ai0-owner-token": ownerMasterToken },
+    headers: { "content-type": "application/json", "x-kernelbrand-owner-token": ownerMasterToken },
     body: JSON.stringify(body)
   });
   return { instanceDir, hostDir: runtime.hostDir, write };

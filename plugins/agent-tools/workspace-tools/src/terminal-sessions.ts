@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
-import { sameAgentToolScope, type AgentToolScope, type WorkspaceTerminalHandle as StartedTerminal, type WorkspaceTerminalOutput as OutputChunk, type WorkspaceTerminalPage } from "@ai0/protocol";
+import { sameAgentToolScope, type AgentToolScope, type WorkspaceTerminalHandle as StartedTerminal, type WorkspaceTerminalOutput as OutputChunk, type WorkspaceTerminalPage } from "@kernelbrand/protocol";
 import type { WorkspaceChangeSets } from "./change-set-tools.js";
 import type { DockerTerminal, WorkspaceDockerConfig } from "./docker-terminal.js";
 import { resolveSandboxedWorkspacePath } from "./sandbox-path.js";

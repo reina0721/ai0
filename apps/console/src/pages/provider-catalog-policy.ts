@@ -1,5 +1,5 @@
-import type { DiscoveredRemoteModel, ModelInstance, ProviderSource } from "@ai0/protocol";
-import { isGlm53, isOpenRouterBaseUrl } from "@ai0/model-providers/metadata";
+import type { DiscoveredRemoteModel, ModelInstance, ProviderSource } from "@kernelbrand/protocol";
+import { isGlm53, isOpenRouterBaseUrl } from "@kernelbrand/model-providers/metadata";
 
 export function modelCatalogNeedsRefresh(
   source: ProviderSource,

@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { Context, Hono } from "hono";
-import { DeliveryReceiptSchema } from "@ai0/protocol";
-import type { Ai0DaemonRuntime } from "./index.js";
+import { DeliveryReceiptSchema } from "@kernelbrand/protocol";
+import type { KernelBrandDaemonRuntime } from "./index.js";
 
-export function registerChannelActions(app: Hono, runtime: Ai0DaemonRuntime, isOwner: (c: Context) => boolean) {
+export function registerChannelActions(app: Hono, runtime: KernelBrandDaemonRuntime, isOwner: (c: Context) => boolean) {
   app.post("/api/studio/channel-actions", async c => {
     if (!isOwner(c)) return c.json({ error: "UNAUTHORIZED" }, 401);
     const body = await c.req.json();

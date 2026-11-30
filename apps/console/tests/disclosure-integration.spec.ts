@@ -19,7 +19,7 @@ test("event payload and trace disclosures expose persisted records and track fil
   const text = "浏览器折叠验收 " + crypto.randomUUID().slice(0, 8);
   const { ownerToken } = await (await page.request.get("/api/studio/bootstrap")).json();
   const perception = await page.request.post("/protocol/v0/channel/perception", {
-    headers: { "x-ai0-owner-token": ownerToken },
+    headers: { "x-kernelbrand-owner-token": ownerToken },
     data: { text, venue_type: "private_1on1", audience_scope: "only_owner" }
   });
   await expect(perception).toBeOK();
@@ -143,7 +143,7 @@ test("compact rail tooltips remain keyboard accessible and the channel brand ret
   await consolePreferences.set({ appearance: "dark", navRailMode: "mini" });
   const browser = watchBrowser(page);
   await page.goto("/dashboard");
-  const brand = page.getByRole("link", { name: "ai0", exact: true });
+  const brand = page.getByRole("link", { name: "kernelbrand", exact: true });
   await expect(brand).toHaveCSS("height", "32px");
   await expect(brand).toHaveCSS("font-size", "16px");
   const home = page.getByRole("navigation", { name: "控制台主导航" }).locator('[data-nav-path="/dashboard"]');

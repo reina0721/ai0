@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { extname, isAbsolute, relative, resolve } from "node:path";
-import type { ConsoleUiSlotContribution, RuntimeConsoleUiSlot } from "@ai0/protocol";
+import type { ConsoleUiSlotContribution, RuntimeConsoleUiSlot } from "@kernelbrand/protocol";
 import type { DiscoveredPlugin } from "./plugin-loader.js";
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {

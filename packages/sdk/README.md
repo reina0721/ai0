@@ -1,6 +1,6 @@
-# @ai0/sdk · 插件与声明式载体作者入口
+# @kernelbrand/sdk · 插件与声明式载体作者入口
 
-插件通过 `@ai0/sdk` 定义扩展包、消费具名服务契约，或将声明式载体（`SKILL.md`、MCP Server、`.flow.yaml`）多态投影至五核切面。插件仅可依赖 `@ai0/protocol` 与 `@ai0/sdk`。[公开导出](src/index.ts)
+插件通过 `@kernelbrand/sdk` 定义扩展包、消费具名服务契约，或将声明式载体（`SKILL.md`、MCP Server、`.flow.yaml`）多态投影至五核切面。插件仅可依赖 `@kernelbrand/protocol` 与 `@kernelbrand/sdk`。[公开导出](src/index.ts)
 
 ## 核心能力
 

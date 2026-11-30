@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
-import type { AgentBackgroundJobSpec, AgentToolScope } from "@ai0/protocol";
+import type { AgentBackgroundJobSpec, AgentToolScope } from "@kernelbrand/protocol";
 import { WorkspaceChangeSets } from "./change-set-tools.js";
 import { createCommandTool } from "./command-tool.js";
 import { WorkspaceTerminalSessions } from "./terminal-sessions.js";
@@ -16,11 +16,11 @@ const owner: AgentToolScope = {
 };
 const signal = new AbortController().signal;
 const other = { ...owner, sessionId: "other-session" };
-const dockerDistribution = process.env.AI0_TEST_DOCKER_WSL ?? (process.platform === "win32" ? "Ubuntu-24.04" : undefined);
-const dockerImage = process.env.AI0_TEST_DOCKER_IMAGE ?? installedFixture();
+const dockerDistribution = process.env.KERNELBRAND_TEST_DOCKER_WSL ?? (process.platform === "win32" ? "Ubuntu-24.04" : undefined);
+const dockerImage = process.env.KERNELBRAND_TEST_DOCKER_IMAGE ?? installedFixture();
 
 function installedFixture(): string | undefined {
-  const image = "ai0-terminal-fixture:local";
+  const image = "kernelbrand-terminal-fixture:local";
   try {
     docker(["image", "inspect", "--format", "{{.Id}}", image]);
     return image;
@@ -36,7 +36,7 @@ function docker(args: string[]) {
 }
 
 function dockerHasTerminal(sessionId: string): boolean {
-  return Boolean(docker(["ps", "-aq", "--filter", `name=^/ai0-workspace-${sessionId}$`]).trim());
+  return Boolean(docker(["ps", "-aq", "--filter", `name=^/kernelbrand-workspace-${sessionId}$`]).trim());
 }
 
 async function until<T>(read: () => T, accept: (value: T) => boolean, timeout = 4000): Promise<T> {
@@ -51,8 +51,8 @@ async function until<T>(read: () => T, accept: (value: T) => boolean, timeout = 
 }
 
 async function fixture(run: (root: string, sessions: WorkspaceTerminalSessions, changeSets: WorkspaceChangeSets) => Promise<void>) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "ai0-terminal-probe-")));
-  const state = realpathSync(mkdtempSync(join(tmpdir(), "ai0-terminal-state-")));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "kernelbrand-terminal-probe-")));
+  const state = realpathSync(mkdtempSync(join(tmpdir(), "kernelbrand-terminal-state-")));
   const transaction = new WorkspaceTransaction(root, { stateRoot: state });
   const changeSets = new WorkspaceChangeSets(root, transaction);
   const sessions = new WorkspaceTerminalSessions(root, { docker_image: dockerImage, docker_wsl_distribution: dockerDistribution }, changeSets);
@@ -176,7 +176,7 @@ describe("workspace terminal lifecycle", () => {
     const abort = new AbortController();
     const { sessionId } = await sessions.start(owner, { backend: "docker", mode: "pipe" }, abort.signal);
     expect(dockerHasTerminal(sessionId)).toBe(true);
-    expect(docker(["inspect", "--format", "{{.HostConfig.NetworkMode}}", `ai0-workspace-${sessionId}`]).trim()).toBe("none");
+    expect(docker(["inspect", "--format", "{{.HostConfig.NetworkMode}}", `kernelbrand-workspace-${sessionId}`]).trim()).toBe("none");
     await sessions.input(owner, sessionId, "printf 'PIPE_%s\\n' READY\n");
     await until(() => sessions.read(owner, sessionId, 0),
       result => result.output.some(chunk => chunk.text.includes("PIPE_READY") && chunk.stream === "stdout"), 8000);

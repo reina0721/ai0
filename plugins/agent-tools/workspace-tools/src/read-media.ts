@@ -2,8 +2,8 @@ import { constants } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import { extname } from "node:path";
 import { z } from "zod";
-import { zodValueSchema } from "@ai0/sdk";
-import type { AgentToolDefinition } from "@ai0/protocol";
+import { zodValueSchema } from "@kernelbrand/sdk";
+import type { AgentToolDefinition } from "@kernelbrand/protocol";
 import { resolveConfiguredWorkspaceRoot, resolveSandboxedWorkspacePath } from "./sandbox-path.js";
 
 const mediaTypes: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".pdf": "application/pdf" };

@@ -1,4 +1,4 @@
-import type { AudienceScope, CognitionMemoryTier, StateDomain, TaintLevel, WellKnownStateDomain } from "@ai0/protocol";
+import type { AudienceScope, CognitionMemoryTier, StateDomain, TaintLevel, WellKnownStateDomain } from "@kernelbrand/protocol";
 import type { ContinuousDomainSnapshot } from "./continuous-domain.js";
 import type { EpistemicEventRecord, VerifiedMemoryProjection } from "./epistemic-firewall.js";
 

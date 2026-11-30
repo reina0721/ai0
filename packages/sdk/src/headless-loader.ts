@@ -1,5 +1,5 @@
-import type { ExtensionCoreHost, ExtensionPackageDefinition, PackageConfig } from "@ai0/extension-core";
-import { Ai0ExtensionManifestSchema, type Ai0ExtensionManifest } from "@ai0/protocol";
+import type { ExtensionCoreHost, ExtensionPackageDefinition, PackageConfig } from "@kernelbrand/extension-core";
+import { KernelBrandExtensionManifestSchema, type KernelBrandExtensionManifest } from "@kernelbrand/protocol";
 import {
   mountCarrierProjections,
   resolveEffectiveSkillProjections,
@@ -43,7 +43,7 @@ export function refreshHeadlessSkills(host: ExtensionCoreHost, options: Headless
     try {
       const projections = [...resolveEffectiveSkillProjections(skill)];
       if (!projections.length) continue;
-      const manifest = Ai0ExtensionManifestSchema.parse({
+      const manifest = KernelBrandExtensionManifestSchema.parse({
         manifest_version: "2.0.0",
         extension_id: id,
         display_name: skill.displayName,
@@ -102,7 +102,7 @@ function isPackageDefinition(candidate: unknown): candidate is ExtensionPackageD
 
 /**
  * Headless extension and SKILL.md directory discovery & loader.
- * Scans plugin directories (`ai0.extension.json`) and skill directories (`SKILL.md`)
+ * Scans plugin directories (`kernelbrand.extension.json`) and skill directories (`SKILL.md`)
  * and mounts them directly onto an `ExtensionCoreHost` without requiring `apps/daemon`.
  */
 export async function discoverAndMountExtensions(
@@ -134,10 +134,10 @@ export async function discoverAndMountExtensions(
   const errors: Array<{ location: string; error: string }> = [];
 
   for (const pluginDir of options.pluginDirs ?? []) {
-    for (const manifestPath of collectFilesNamed(pluginDir, "ai0.extension.json")) {
+    for (const manifestPath of collectFilesNamed(pluginDir, "kernelbrand.extension.json")) {
       try {
         const rawJson = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as unknown;
-        const manifest: Ai0ExtensionManifest = Ai0ExtensionManifestSchema.parse(rawJson);
+        const manifest: KernelBrandExtensionManifest = KernelBrandExtensionManifestSchema.parse(rawJson);
         if (host.getPackage(manifest.extension_id)) continue;
 
         let definition: ExtensionPackageDefinition;

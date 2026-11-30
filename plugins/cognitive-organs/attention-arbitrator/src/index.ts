@@ -1,8 +1,8 @@
-import { Ai0ExtensionManifestSchema } from "@ai0/protocol";
-import manifestJson from "../ai0.extension.json" with { type: "json" };
-import { cognitionAttentionArbitratorFacet, consoleConfigSchemaFacet, defineExtensionPackage, expressionIntentDecoratorFacet } from "@ai0/sdk";
+import { KernelBrandExtensionManifestSchema } from "@kernelbrand/protocol";
+import manifestJson from "../kernelbrand.extension.json" with { type: "json" };
+import { cognitionAttentionArbitratorFacet, consoleConfigSchemaFacet, defineExtensionPackage, expressionIntentDecoratorFacet } from "@kernelbrand/sdk";
 
-const manifest = Ai0ExtensionManifestSchema.parse(manifestJson);
+const manifest = KernelBrandExtensionManifestSchema.parse(manifestJson);
 
 export default defineExtensionPackage({
   manifest,

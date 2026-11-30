@@ -1,10 +1,10 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { type Ai0DaemonRuntime } from "./index.js";
+import { type KernelBrandDaemonRuntime } from "./index.js";
 import { parseMode, readJsonObject } from "./http-helpers.js";
 
-export function registerAdminHttpRoutes(app: Hono, runtime: Ai0DaemonRuntime): void {
+export function registerAdminHttpRoutes(app: Hono, runtime: KernelBrandDaemonRuntime): void {
   app.get("/api/admin/v1/snapshot", async (c) => {
     const mode = parseMode(c.req.query("mode"));
     const snapshot = await runtime.buildConsoleLiveSnapshot(mode);

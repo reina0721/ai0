@@ -1,7 +1,7 @@
-import { taskExecutorContract, type ExtensionCoreHost } from "@ai0/sdk";
-import { readInstanceProfileConfig, type SubAgentEntry } from "@ai0/storage";
+import { taskExecutorContract, type ExtensionCoreHost } from "@kernelbrand/sdk";
+import { readInstanceProfileConfig, type SubAgentEntry } from "@kernelbrand/storage";
 import { z } from "zod";
-import type { Ai0DaemonRuntime } from "./daemon-runtime.js";
+import type { KernelBrandDaemonRuntime } from "./daemon-runtime.js";
 import { allowedCollections, profileMounts, searchKnowledge } from "./knowledge-service.js";
 import type { StudioTaskActionPolicy } from "./task-executors.js";
 
@@ -19,7 +19,7 @@ const knowledgeSearchEvidence = z.object({
   chunk_ids: z.array(z.string().refine((id) => id.trim().length > 0))
 });
 
-export function mountKnowledgeTaskExecutor(host: ExtensionCoreHost, runtime: Ai0DaemonRuntime) {
+export function mountKnowledgeTaskExecutor(host: ExtensionCoreHost, runtime: KernelBrandDaemonRuntime) {
   const ref = knowledgeExecutor;
   const contract = taskExecutorContract(ref);
   host.mountPackage({
@@ -27,7 +27,7 @@ export function mountKnowledgeTaskExecutor(host: ExtensionCoreHost, runtime: Ai0
       extension_id: ref.owner,
       display_name: "知识库检索",
       version: "1",
-      author: "ai0",
+      author: "kernelbrand",
       manifest_version: "2.0.0",
       carrier_kind: "native_code_plugin",
       facets: [],

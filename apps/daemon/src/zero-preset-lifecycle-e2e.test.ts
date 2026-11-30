@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { AgentStepManifest, CharacterCardV3, ExpressionEnvelope, VerifiableTurnTrace } from "@ai0/protocol";
+import type { AgentStepManifest, CharacterCardV3, ExpressionEnvelope, VerifiableTurnTrace } from "@kernelbrand/protocol";
 import { expect, it, type TestContext } from "vitest";
 import { lifecycleFixture } from "./test-support/lifecycle.js";
 

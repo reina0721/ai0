@@ -5,12 +5,12 @@ import type { Locator, Page } from "@playwright/test";
 import { watchBrowser, workspaceGeometry } from "./browser-guard.js";
 import { expect, test, type ConsolePreferences } from "./console-preferences.js";
 
-const phase = process.env.AI0_UI_EVIDENCE_PHASE;
-const outputRoot = process.env.AI0_UI_EVIDENCE_DIR;
+const phase = process.env.KERNELBRAND_UI_EVIDENCE_PHASE;
+const outputRoot = process.env.KERNELBRAND_UI_EVIDENCE_DIR;
 const fixedTime = "2026-11-23T00:00:00+08:00";
 const fixtureText = "请用两段简短中文，介绍我们如何安排一次团队复盘。";
 const rootSelector = "[data-console-root]";
-const rail = ".ai0-polymorphic-nav-rail:visible";
+const rail = ".kernelbrand-polymorphic-nav-rail:visible";
 const modes = ["sakura-pink", "astral-blue", "cyber-emerald"] as const;
 const appearances = ["light", "dark"] as const;
 
@@ -42,7 +42,7 @@ async function seedChat(page: Page, writeFixture: boolean): Promise<string> {
   const { turns } = await (await history).json() as { turns: Array<{ userText: string }> };
   const fixture = thread.locator('[data-message-role="user"]').filter({ hasText: fixtureText });
   if (!turns.some((turn) => turn.userText === fixtureText)) {
-    expect(writeFixture, "Use the same isolated AI0_TEST_INSTANCE_DIR for before and after.").toBe(true);
+    expect(writeFixture, "Use the same isolated KERNELBRAND_TEST_INSTANCE_DIR for before and after.").toBe(true);
     const receipt = page.waitForResponse((response) => response.request().method() === "POST" &&
       new URL(response.url()).pathname.endsWith("/receipt"));
     await composer.fill(fixtureText);
@@ -91,8 +91,8 @@ test("frozen production rail removal preserves console appearance and layout", a
   test.skip(!phase && !outputRoot, "Opt-in production visual comparison");
   test.setTimeout(240_000);
   if ((phase !== "before" && phase !== "after") || !outputRoot || !isAbsolute(outputRoot) ||
-      !process.env.AI0_TEST_BUILD_DIR || !process.env.AI0_TEST_INSTANCE_DIR) {
-    throw new Error("Set AI0_UI_EVIDENCE_PHASE, absolute AI0_UI_EVIDENCE_DIR, AI0_TEST_BUILD_DIR and isolated AI0_TEST_INSTANCE_DIR.");
+      !process.env.KERNELBRAND_TEST_BUILD_DIR || !process.env.KERNELBRAND_TEST_INSTANCE_DIR) {
+    throw new Error("Set KERNELBRAND_UI_EVIDENCE_PHASE, absolute KERNELBRAND_UI_EVIDENCE_DIR, KERNELBRAND_TEST_BUILD_DIR and isolated KERNELBRAND_TEST_INSTANCE_DIR.");
   }
   const output = join(outputRoot, phase);
   await mkdir(output, { recursive: true });
@@ -115,7 +115,7 @@ test("frozen production rail removal preserves console appearance and layout", a
     await expect(root).toHaveAttribute("data-appearance", appearance);
     await expect(root).toHaveAttribute("data-accent-theme", theme);
     await expect(root).toHaveAttribute("data-sovereignty-mode", mode);
-    await expect(root.locator(".ai0-bootstrap-progress")).toBeHidden();
+    await expect(root.locator(".kernelbrand-bootstrap-progress")).toBeHidden();
     if (phase === "before" && navRailMode === "mini" && await root.getAttribute("data-nav-rail-mode") !== "mini") {
       await root.getByRole("button", { name: "折叠导航", exact: true }).click();
     }
@@ -146,8 +146,8 @@ test("frozen production rail removal preserves console appearance and layout", a
       await visit("/dashboard", theme, appearance);
       await expect(root.getByRole("heading", { name: "仪表盘", exact: true })).toBeVisible();
       await capture(`dashboard-${suffix}`, theme, appearance, [
-        rail, ".ai0-nav-rail__item.is-active", ".ai0-hybrid-top-bar", "main",
-        ".ai0-workspace-section", ".ai0-overview-status", ".ai0-workspace-status", '.ai0-instance-switch [data-value="live"]'
+        rail, ".kernelbrand-nav-rail__item.is-active", ".kernelbrand-hybrid-top-bar", "main",
+        ".kernelbrand-workspace-section", ".kernelbrand-overview-status", ".kernelbrand-workspace-status", '.kernelbrand-instance-switch [data-value="live"]'
       ]);
       await root.getByRole("combobox", { name: "主题配色", exact: true }).click();
       await expect(root.getByRole("listbox")).toBeVisible();
@@ -157,23 +157,23 @@ test("frozen production rail removal preserves console appearance and layout", a
       await page.keyboard.press("Escape");
       await expect(root.getByRole("listbox")).toBeHidden();
       await visit("/dashboard", theme, appearance, "sandbox");
-      await expect(root.locator(".ai0-sandbox-ribbon")).toBeVisible();
+      await expect(root.locator(".kernelbrand-sandbox-ribbon")).toBeVisible();
       await capture(`sandbox-${suffix}`, theme, appearance, [
-        ".ai0-sandbox-ribbon", '.ai0-instance-switch [data-value="sandbox"]', ".ai0-overview-status"
+        ".kernelbrand-sandbox-ribbon", '.kernelbrand-instance-switch [data-value="sandbox"]', ".kernelbrand-overview-status"
       ]);
       await visit("/conversations", theme, appearance);
-      await expect(root.locator(".ai0-workspace-table tbody tr").first()).toBeVisible();
+      await expect(root.locator(".kernelbrand-workspace-table tbody tr").first()).toBeVisible();
       await capture(`conversations-${suffix}`, theme, appearance, [
-        "main", ".ai0-workspace-section", ".ai0-workspace-table thead th", ".ai0-workspace-table tbody tr",
-        ".ai0-workspace-table tbody .ai0-workspace-status"
+        "main", ".kernelbrand-workspace-section", ".kernelbrand-workspace-table thead th", ".kernelbrand-workspace-table tbody tr",
+        ".kernelbrand-workspace-table tbody .kernelbrand-workspace-status"
       ]);
       await visit("/webchat", theme, appearance);
       await expect(root.locator(`[data-message-turn-id="${fixtureId}"][data-message-role="assistant"]`)).toHaveAttribute("data-message-status", "completed");
       await root.getByRole("textbox", { name: "输入聊天消息" }).fill("继续安排我们的团队复盘。");
       await expect(root.getByRole("button", { name: "发送", exact: true })).toBeEnabled();
       await capture(`webchat-${suffix}`, theme, appearance, [
-        "main", ".ai0-chat-header", ".ai0-chat-viewport", ".ai0-chat-message.is-user .ai0-chat-message__body",
-        ".ai0-chat-message.is-assistant .ai0-chat-message__body", ".ai0-chat-composer", "[data-webchat-send]"
+        "main", ".kernelbrand-chat-header", ".kernelbrand-chat-viewport", ".kernelbrand-chat-message.is-user .kernelbrand-chat-message__body",
+        ".kernelbrand-chat-message.is-assistant .kernelbrand-chat-message__body", ".kernelbrand-chat-composer", "[data-webchat-send]"
       ]);
     }
   }
@@ -193,8 +193,8 @@ test("frozen production rail removal preserves console appearance and layout", a
     } else {
       await expect(root.locator(rail)).toHaveAttribute("data-mode", "mini");
     }
-    const scope = scenario.navMode === "drawer" ? ".ai0-mobile-nav-drawer " : "";
-    await capture(scenario.id, theme, appearance, [`${scope}${rail}`, `${scope}.ai0-nav-rail__item.is-active`]);
+    const scope = scenario.navMode === "drawer" ? ".kernelbrand-mobile-nav-drawer " : "";
+    await capture(scenario.id, theme, appearance, [`${scope}${rail}`, `${scope}.kernelbrand-nav-rail__item.is-active`]);
     if (scenario.navMode === "drawer") {
       await root.getByRole("button", { name: "关闭导航", exact: true }).click();
       await expect(root.getByLabel("控制台导航", { exact: true })).toBeHidden();

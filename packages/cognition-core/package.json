@@ -1,5 +1,5 @@
 {
-  "name": "@ai0/cognition-core",
+  "name": "@kernelbrand/cognition-core",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -26,8 +26,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@ai0/protocol": "workspace:*",
-    "@ai0/extension-core": "workspace:*",
-    "@ai0/agent-core": "workspace:*"
+    "@kernelbrand/protocol": "workspace:*",
+    "@kernelbrand/extension-core": "workspace:*",
+    "@kernelbrand/agent-core": "workspace:*"
   }
 }

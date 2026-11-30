@@ -4,7 +4,7 @@ import {
   type HostInfrastructureConfig,
   type McpServerConfig,
   type PlatformChannelInstance
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import { readHostInfrastructureConfig, writeHostInfrastructureConfig } from "./host-infrastructure-store.js";
 
 export function upsertMcpServerConfig(

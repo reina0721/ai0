@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
-import { UpstreamModelClient, type LlmProviderConfig } from "@ai0/model-providers";
+import { UpstreamModelClient, type LlmProviderConfig } from "@kernelbrand/model-providers";
 import { runAgentCli } from "../agent-cli.js";
 import { createUpstreamAgentAdapter } from "../upstream-agent-adapter.js";
 import { pdfFixture } from "./pdf-fixture.js";
@@ -64,7 +64,7 @@ export async function runWorkspaceMediaCli(
   config: LlmProviderConfig & { model: string },
   fixture: ReturnType<typeof workspaceMediaFixture>
 ) {
-  const root = mkdtempSync(join(tmpdir(), "ai0-cli-media-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-cli-media-"));
   const png = fixture.png.toString("base64");
   const pdf = fixture.pdf.toString("base64");
   let sentImage = false;

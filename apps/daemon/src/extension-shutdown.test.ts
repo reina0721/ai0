@@ -1,12 +1,12 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { consoleConfigSchemaFacet } from "@ai0/sdk";
+import { consoleConfigSchemaFacet } from "@kernelbrand/sdk";
 import { expect, it } from "vitest";
 import { createDefaultDaemonRuntime } from "./index.js";
 
 it("waits for extension teardown on daemon shutdown after immediately withdrawing registrations", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "ai0-ext-shutdown-")));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "kernelbrand-ext-shutdown-")));
   const daemon = createDefaultDaemonRuntime({
     instanceDir: join(root, "instance.agent"),
     builtinPluginsDir: join(root, "plugins"),

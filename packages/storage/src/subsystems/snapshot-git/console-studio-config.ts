@@ -1,8 +1,8 @@
 import {
   blueprintToCharacterCardV3, CharacterCardV3Schema, exportCurrentCharacterCard, projectCharacterIdentity, projectLegacyCharacterIdentity,
   sanitizeCharacterCardV3, type CharacterCardV3
-} from "@ai0/character-card";
-import { parseCharacterCardV3 } from "@ai0/character-card/node";
+} from "@kernelbrand/character-card";
+import { parseCharacterCardV3 } from "@kernelbrand/character-card/node";
 import { InstanceDirectoryLayout } from "./instance-directory.js";
 import { readRawSourceBlueprint, readRawSourceCard } from "./instance-source-card.js";
 import { atomicWriteJson } from "./atomic-file.js";

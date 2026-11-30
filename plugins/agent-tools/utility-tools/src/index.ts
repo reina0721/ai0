@@ -1,7 +1,7 @@
 import { z } from "zod";
-import type { AgentToolDefinition, Ai0ExtensionManifest } from "@ai0/protocol";
-import { zodValueSchema, agentToolProviderFacet, defineExtensionPackage } from "@ai0/sdk";
-import rawManifest from "../ai0.extension.json" with { type: "json" };
+import type { AgentToolDefinition, KernelBrandExtensionManifest } from "@kernelbrand/protocol";
+import { zodValueSchema, agentToolProviderFacet, defineExtensionPackage } from "@kernelbrand/sdk";
+import rawManifest from "../kernelbrand.extension.json" with { type: "json" };
 import { evaluateSafeMathExpression } from "./math-eval.js";
 
 export { evaluateSafeMathExpression };
@@ -235,7 +235,7 @@ export function createUtilityToolDefinitions(): AgentToolDefinition[] {
   ];
 }
 
-const typedManifest = rawManifest as unknown as Omit<Ai0ExtensionManifest, "manifest_version">;
+const typedManifest = rawManifest as unknown as Omit<KernelBrandExtensionManifest, "manifest_version">;
 
 export const utilityToolsPackage = defineExtensionPackage({
   manifest: typedManifest,

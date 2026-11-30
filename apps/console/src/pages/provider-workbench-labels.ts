@@ -1,4 +1,4 @@
-import { ProviderCapabilityKindSchema, type ProviderCapabilityKind, type ReasoningEffort } from "@ai0/protocol";
+import { ProviderCapabilityKindSchema, type ProviderCapabilityKind, type ReasoningEffort } from "@kernelbrand/protocol";
 
 export const CAPABILITY_LABELS: Record<ProviderCapabilityKind, string> = {
   chat: "LLM 对话",

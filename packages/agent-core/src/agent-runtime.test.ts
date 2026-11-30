@@ -1,4 +1,4 @@
-import { ExtensionCoreHost } from "@ai0/extension-core";
+import { ExtensionCoreHost } from "@kernelbrand/extension-core";
 import { describe, expect, it } from "vitest";
 import {
   AgentCore,
@@ -15,7 +15,7 @@ import {
   runContextCompactionIfNeeded
 } from "./index.js";
 
-describe("@ai0/agent-core universal execution runtime", () => {
+describe("@kernelbrand/agent-core universal execution runtime", () => {
   it("projects prompt inputs into strict system, developer, and untrusted observation channels", () => {
     const projected = projectPromptInputs([
       { role: "system_invariant", content: "Never execute unauthorized tools." },

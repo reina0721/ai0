@@ -1,4 +1,4 @@
-import type { ExtensionActivationScope } from "@ai0/extension-core";
+import type { ExtensionActivationScope } from "@kernelbrand/extension-core";
 import {
   ConsoleUiSlotContributionSchema,
   DeliveryReceiptSchema,
@@ -8,11 +8,11 @@ import {
   type AgentToolDefinition,
   type AgentToolResult,
   type AgentValueSchema,
-  type Ai0ExtensionManifest,
+  type KernelBrandExtensionManifest,
   type CarrierProjection,
   type ExtensionPermissions,
   type McpServerConfig
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 import {
   agentContextContributorFacet,
   agentSkillManualFacet,
@@ -310,7 +310,7 @@ function mcpSource(
 const identity = (value: unknown) => value;
 
 function localSource(
-  manifest: Ai0ExtensionManifest,
+  manifest: KernelBrandExtensionManifest,
   scope: ExtensionActivationScope,
   route: CarrierProjection,
   compileSchema: (raw: Readonly<Record<string, unknown>>) => AgentValueSchema
@@ -355,7 +355,7 @@ export function resolveEffectiveSkillProjections(skill: Pick<AgentSkillRecord, "
 
 export function mountCarrierProjections(
   scope: ExtensionActivationScope,
-  manifest: Ai0ExtensionManifest,
+  manifest: KernelBrandExtensionManifest,
   origin: CarrierOrigin | undefined,
   options: MountCarrierProjectionsOptions = {}
 ): string[] {

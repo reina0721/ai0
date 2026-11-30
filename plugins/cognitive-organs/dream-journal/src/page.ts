@@ -1,8 +1,8 @@
-import type { ConsolePageModule } from "@ai0/sdk";
+import type { ConsolePageModule } from "@kernelbrand/sdk";
 
 export const mountPage: ConsolePageModule<HTMLElement>["mountPage"] = (container, host) => {
   const section = document.createElement("section");
-  section.className = "ai0-workspace-page";
+  section.className = "kernelbrand-workspace-page";
   const heading = document.createElement("h1");
   heading.textContent = "梦境手记";
   const entries = document.createElement("div");

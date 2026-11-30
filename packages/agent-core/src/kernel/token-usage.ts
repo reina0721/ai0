@@ -3,7 +3,7 @@ import {
   type AgentTokenUsage,
   type AgentUsageEntry,
   type AgentUsageLedger
-} from "@ai0/protocol";
+} from "@kernelbrand/protocol";
 
 export function effectiveRunTokenBudget(current?: number, saved?: number): number | undefined {
   if (current === undefined) return saved;

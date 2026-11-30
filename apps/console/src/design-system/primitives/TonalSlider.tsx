@@ -26,14 +26,14 @@ export function TonalSlider(props: TonalSliderProps): ReactElement {
   const value = props.onInput || localChange?.initial !== props.value ? props.value : localChange.value;
   const display = String(value) + (props.unit ?? "");
   return (
-    <div className={"ai0-slider " + (props.className ?? "")} data-unit={props.unit}>
-      <div className="ai0-slider__head">
-        <span className="ai0-slider__label" id={labelId}>{props.label}</span>
-        <output className="ai0-slider__value">{display}</output>
+    <div className={"kernelbrand-slider " + (props.className ?? "")} data-unit={props.unit}>
+      <div className="kernelbrand-slider__head">
+        <span className="kernelbrand-slider__label" id={labelId}>{props.label}</span>
+        <output className="kernelbrand-slider__value">{display}</output>
       </div>
       <Slider
         {...dataAttributes(props)}
-        className="ai0-material-slider"
+        className="kernelbrand-material-slider"
         size="small"
         disabled={props.disabled}
         min={props.min ?? 0}

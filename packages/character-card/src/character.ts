@@ -2,7 +2,7 @@ import {
   CharacterCardV3Schema,
   type AgentBlueprintV1,
   type CharacterCardV3
-} from "@ai0/protocol/character-card";
+} from "@kernelbrand/protocol/character-card";
 
 import { blueprintInstructionFields, instructionsFromFields } from "./blueprint.js";
 

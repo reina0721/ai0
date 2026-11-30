@@ -31,13 +31,13 @@ export function HybridRetrievalFormulaTuner({
         <p className="text-sm font-semibold text-slate-900">Hybrid retrieval tuner</p>
         <p className="text-xs text-slate-500">Filter the audience before ranking memories by decay.</p>
       </div>
-      <div className="block text-xs font-semibold text-[var(--ai0-on-surface)]">
+      <div className="block text-xs font-semibold text-[var(--kernelbrand-on-surface)]">
         Stage 1 · SQL audience hard filter
         <CompactInput ariaLabel="SQL audience hard filter" className="mt-1" inputClassName="font-mono"
           multiline rows={2} value={audienceSql} onInput={onAudienceSqlChange} />
       </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <div className="text-xs font-semibold text-[var(--ai0-on-surface)]">
+        <div className="text-xs font-semibold text-[var(--kernelbrand-on-surface)]">
           Retention mᵢ: {retention.toFixed(2)}
           <Slider
             className="mt-2 w-full"
@@ -50,7 +50,7 @@ export function HybridRetrievalFormulaTuner({
             onChange={(_, next) => { if (typeof next === "number") onRetentionChange?.(next); }}
           />
         </div>
-        <div className="text-xs font-semibold text-[var(--ai0-on-surface)]">
+        <div className="text-xs font-semibold text-[var(--kernelbrand-on-surface)]">
           θconfident: {confidenceThreshold.toFixed(2)}
           <Slider
             className="mt-2 w-full"

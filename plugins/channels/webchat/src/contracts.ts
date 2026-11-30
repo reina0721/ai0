@@ -1,4 +1,4 @@
-import type { ExtensionPoint } from "@ai0/sdk";
+import type { ExtensionPoint } from "@kernelbrand/sdk";
 
 export type ComposerCommand = { label: string; run(): void };
 export const composerActions: ExtensionPoint<ComposerCommand> = {

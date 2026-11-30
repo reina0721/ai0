@@ -1,4 +1,4 @@
-import type { AgentToolDefinition } from "@ai0/protocol";
+import type { AgentToolDefinition } from "@kernelbrand/protocol";
 import { z } from "zod";
 import { scopedWorkspaceTool } from "./scoped-workspace-tool.js";
 import type { WorkspaceTerminalSessions } from "./terminal-sessions.js";

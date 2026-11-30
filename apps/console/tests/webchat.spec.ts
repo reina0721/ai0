@@ -10,7 +10,7 @@ const stagePath = "/webchat";
 const runPath = "/api/channel-runs";
 
 test("renders persisted turn token totals and a registered deliverable from the daemon", async ({ page, request }) => {
-  const root = mkdtempSync(join(tmpdir(), "ai0-playwright-evidence-"));
+  const root = mkdtempSync(join(tmpdir(), "kernelbrand-playwright-evidence-"));
   const file = join(root, "evidence.md");
   const after = "original\nchanged\nnew\n";
   const sha256 = createHash("sha256").update(after).digest("hex");
@@ -49,7 +49,7 @@ test("renders persisted turn token totals and a registered deliverable from the 
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const bootstrap = await (await request.get("/api/studio/bootstrap?mode=live")).json();
-  const headers = { "x-ai0-owner-token": bootstrap.ownerToken };
+  const headers = { "x-kernelbrand-owner-token": bootstrap.ownerToken };
   const plugins: { id: string; enabled: boolean }[] = bootstrap.snapshot.studioConfig.ecosystem.plugins;
   const source = "/api/admin/v1/integrations/sources";
   const sourceId = "browser-turn-evidence";
@@ -93,7 +93,7 @@ test("renders persisted turn token totals and a registered deliverable from the 
       await expect(card.getByText(sha256, { exact: true })).toBeVisible();
       await card.getByText("工作区变更（1）", { exact: true }).click();
       await expect(card).toContainText("evidence.md +2 −1");
-      const usage = live.locator(".ai0-chat-usage");
+      const usage = live.locator(".kernelbrand-chat-usage");
       await usage.locator("summary").click();
       await expect(usage.getByText("300 / 15", { exact: true })).toBeVisible();
       await expect(usage.getByText("90", { exact: true })).toBeVisible();
@@ -144,7 +144,7 @@ test("receives a persistent schedule in the same WebChat conversation and acknow
   await live.getByRole("button", { name: "发送", exact: true }).click();
   const { requestId, channelId } = (await first).postDataJSON();
   await delivered;
-  const headers = { "x-ai0-owner-token": bootstrap.ownerToken };
+  const headers = { "x-kernelbrand-owner-token": bootstrap.ownerToken };
   const endpoint = `${runPath}/${requestId}/schedules?mode=live&channelId=${encodeURIComponent(channelId)}`;
   const created = await request.post(endpoint, { headers, data: {
     title: "浏览器调度验收", prompt: "继续原会话并报告状态", rule: { kind: "after", afterSeconds: 1 }
@@ -233,7 +233,7 @@ test("persists one private WebChat turn and keeps drafts isolated by target", as
   await expect(assistant).toHaveAttribute("data-message-status", "completed");
   const detailsTrigger = assistant.getByRole("button", { name: "查看本轮详情" });
   await expect(assistant.getByRole("button", { name: /本轮过程/ })).toHaveAttribute("aria-expanded", "false");
-  await expect(live.locator(".ai0-chat-usage")).toContainText("本地生成");
+  await expect(live.locator(".kernelbrand-chat-usage")).toContainText("本地生成");
   await detailsTrigger.click();
   const inspector = page.getByRole("complementary", { name: "会话详情" });
   await expect(inspector).toHaveCount(1);
@@ -269,13 +269,13 @@ test("persists one private WebChat turn and keeps drafts isolated by target", as
   await page.getByRole("button", { name: "SANDBOX", exact: true }).click();
   const sandbox = page.locator('[data-webchat-target="sandbox"]');
   await expect(sandbox.getByRole("textbox", { name: "输入聊天消息" })).toHaveValue("");
-  await expect(sandbox.locator(".ai0-chat-usage summary")).not.toContainText("本地生成");
+  await expect(sandbox.locator(".kernelbrand-chat-usage summary")).not.toContainText("本地生成");
   await expect(sandbox.locator(`[data-message-turn-id="${requestId}"]`)).toHaveCount(0);
   await page.getByRole("button", { name: "LIVE", exact: true }).click();
   await expect(composer).toHaveValue("正式环境草稿");
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(live.locator(".ai0-chat-usage summary")).toBeInViewport();
+  await expect(live.locator(".kernelbrand-chat-usage summary")).toBeInViewport();
   await live.getByRole("button", { name: "会话详情", exact: true }).click();
   const drawer = page.getByRole("dialog", { name: "会话详情" });
   await expect(drawer).toBeVisible();
@@ -327,7 +327,7 @@ test("records only the delivered prefix when WebChat is stopped", async ({ page 
   await composer.press("Enter");
   const { requestId } = (await sent).postDataJSON() as { requestId: string };
   const assistant = sandbox.locator(`[data-message-turn-id="${requestId}"][data-message-role="assistant"]`);
-  await expect(assistant.locator(".ai0-chat-markdown")).toBeVisible();
+  await expect(assistant.locator(".kernelbrand-chat-markdown")).toBeVisible();
   const stop = page.waitForResponse((response) => response.url().endsWith(`${runPath}/${requestId}/stop`));
   await sandbox.getByRole("button", { name: "停止", exact: true }).click();
   const response = await stop;
@@ -340,7 +340,7 @@ test("records only the delivered prefix when WebChat is stopped", async ({ page 
   await expect(assistant).toHaveAttribute("data-message-status", "interrupted");
   await page.reload();
   await expect(assistant).toHaveAttribute("data-message-status", "interrupted");
-  await expect(assistant.locator(".ai0-chat-markdown")).toContainText(body.text.trim());
+  await expect(assistant.locator(".kernelbrand-chat-markdown")).toContainText(body.text.trim());
 });
 
 test("confirms Markdown links and preserves table actions in themed overlays", async ({ page }, testInfo) => {
@@ -445,8 +445,8 @@ test("keeps streamed reasoning separate across recovery, copying, and mobile his
   await live.getByRole("button", { name: "发送", exact: true }).click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(assistant.getByText(process.reasoning)).toBeVisible();
-  await expect(assistant.locator(".ai0-chat-markdown")).toHaveCount(0);
-  const summary = live.locator(".ai0-chat-usage summary");
+  await expect(assistant.locator(".kernelbrand-chat-markdown")).toHaveCount(0);
+  const summary = live.locator(".kernelbrand-chat-usage summary");
   await expect(summary).toContainText("统计中");
   await toggle.click();
   await toggle.click();
@@ -464,7 +464,7 @@ test("keeps streamed reasoning separate across recovery, copying, and mobile his
   await expect(assistant.getByText(process.reasoning)).toBeVisible();
   await expect(summary).toBeInViewport();
   await summary.click();
-  await expect(live.locator(".ai0-chat-usage dd")).toHaveText(["demo-reasoner", "128,000", "12,000", "92", "9,000", "16"]);
+  await expect(live.locator(".kernelbrand-chat-usage dd")).toHaveText(["demo-reasoner", "128,000", "12,000", "92", "9,000", "16"]);
 });
 
 test("distinguishes missing and zero usage counters", async ({ page }) => {
@@ -481,7 +481,7 @@ test("distinguishes missing and zero usage counters", async ({ page }) => {
   }] } }));
   for (sample of samples) {
     await page.goto(stagePath);
-    const summary = page.locator('[data-webchat-target="live"] .ai0-chat-usage summary');
+    const summary = page.locator('[data-webchat-target="live"] .kernelbrand-chat-usage summary');
     await expect(summary).toContainText("上下文 " + sample.context);
     await expect(summary).toContainText("缓存命中 " + sample.cache);
     await expect(summary).not.toContainText("/");
@@ -502,7 +502,7 @@ test("rebinds turn history and usage when the host switches instance", async ({ 
   }] } }));
   await page.goto(stagePath);
   const live = page.locator('[data-webchat-target="live"]');
-  const summary = live.locator(".ai0-chat-usage summary");
+  const summary = live.locator(".kernelbrand-chat-usage summary");
   await expect(summary).toContainText("81%");
   const renewed = page.waitForRequest(request => /\/(?:channel|stage)-token\?/.test(request.url()));
   switched = true;

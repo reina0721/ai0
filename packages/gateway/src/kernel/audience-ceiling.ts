@@ -1,4 +1,4 @@
-import type { AudienceScope } from "@ai0/protocol";
+import type { AudienceScope } from "@kernelbrand/protocol";
 
 export function audienceRank(scope: AudienceScope): number {
   return scope === "only_owner" ? 2 : scope === "public_all" ? 0 : 1;

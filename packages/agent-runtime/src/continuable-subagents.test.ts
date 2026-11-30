@@ -1,7 +1,7 @@
-import { agentModelAdapterFacet, agentSkillManualFacet, agentSubagentProfileFacet, agentToolProviderFacet } from "@ai0/agent-core";
-import type { SessionBranchRecord, SessionCheckpointNode, SessionGraphStoragePort } from "@ai0/cognition-core";
-import { ExtensionCoreHost } from "@ai0/extension-core";
-import type { AgentModelAdapter, AgentToolResult, BackgroundSubagentRecord, SubagentDelegationResult } from "@ai0/protocol";
+import { agentModelAdapterFacet, agentSkillManualFacet, agentSubagentProfileFacet, agentToolProviderFacet } from "@kernelbrand/agent-core";
+import type { SessionBranchRecord, SessionCheckpointNode, SessionGraphStoragePort } from "@kernelbrand/cognition-core";
+import { ExtensionCoreHost } from "@kernelbrand/extension-core";
+import type { AgentModelAdapter, AgentToolResult, BackgroundSubagentRecord, SubagentDelegationResult } from "@kernelbrand/protocol";
 import { expect, it } from "vitest";
 import { createUniversalAgent } from "./index.js";
 

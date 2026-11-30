@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 import { workspaceEvidence } from "./file-mentions.js";
 
 it("detects a changed mention digest and a replaced physical root at the same workspace path", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "ai0-file-mention-identity-"));
+  const directory = mkdtempSync(join(tmpdir(), "kernelbrand-file-mention-identity-"));
   const rootPath = join(directory, "workspace");
   const filename = "evidence.md";
   mkdirSync(rootPath);

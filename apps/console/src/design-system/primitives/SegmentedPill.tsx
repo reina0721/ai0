@@ -24,7 +24,7 @@ export function SegmentedPill<Value extends string = string>(props: SegmentedPil
       value={props.value}
       aria-label={props.ariaLabel ?? "选择选项"}
       data-count={props.options.length}
-      className={"ai0-segmented-pill ai0-material-segmented " + (props.className ?? "")}
+      className={"kernelbrand-segmented-pill kernelbrand-material-segmented " + (props.className ?? "")}
       onChange={(_, next: Value | null) => { if (next !== null) props.onChange?.(next); }}
     >
       {props.options.map((option) => (
@@ -33,7 +33,7 @@ export function SegmentedPill<Value extends string = string>(props: SegmentedPil
           value={option.value}
           disabled={option.disabled}
           data-value={option.value}
-          className="ai0-segmented-pill__option"
+          className="kernelbrand-segmented-pill__option"
         >
           {option.label}
         </ToggleButton>

@@ -2,7 +2,7 @@ import { RippleButton } from "../design-system/primitives/index.js";
 import { WorkspaceEntryCard, WorkspaceStatus } from "./workspace-layout.js";
 import { useState } from "react";
 import { BookOpen, ChevronDown, FolderOpen } from "lucide-react";
-import type { KnowledgeCollection } from "@ai0/protocol";
+import type { KnowledgeCollection } from "@kernelbrand/protocol";
 
 export interface LibraryProfile {
   id: string;

@@ -3,14 +3,14 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentModelAdapter, BackgroundSubagentRecord, SubagentDelegationResult } from "@ai0/protocol";
-import { agentModelAdapterFacet, agentSubagentProfileFacet } from "@ai0/sdk";
-import { readConsoleStudioConfig, writeConsoleStudioConfig, writeExtensionRuntimeConfig } from "@ai0/storage";
+import type { AgentModelAdapter, BackgroundSubagentRecord, SubagentDelegationResult } from "@kernelbrand/protocol";
+import { agentModelAdapterFacet, agentSubagentProfileFacet } from "@kernelbrand/sdk";
+import { readConsoleStudioConfig, writeConsoleStudioConfig, writeExtensionRuntimeConfig } from "@kernelbrand/storage";
 import { expect, it } from "vitest";
 import { createDefaultDaemonRuntime, createUnifiedDaemonHttpApp } from "./index.js";
 
 it.each([true, false])("isolates child workspace writes and previews a scoped diff with Git repository=%s", async useGit => {
-  const directory = mkdtempSync(join(tmpdir(), "ai0-subagent-bridge-test-"));
+  const directory = mkdtempSync(join(tmpdir(), "kernelbrand-subagent-bridge-test-"));
   const workspace = join(directory, "source");
   const instanceDir = join(directory, "test.agent");
   const git = (...args: string[]) => execFileSync("git", args, { cwd: workspace, encoding: "utf8", windowsHide: true });
@@ -109,7 +109,7 @@ it.each([true, false])("isolates child workspace writes and previews a scoped di
 }, 20_000);
 
 it("merges parallel child worktrees without overwriting parent changes and cold-resumes after cancellation", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "ai0-subagent-parallel-test-"));
+  const directory = mkdtempSync(join(tmpdir(), "kernelbrand-subagent-parallel-test-"));
   const workspace = join(directory, "source");
   const instanceDir = join(directory, "test.agent");
   const file = "same.txt";
@@ -238,7 +238,7 @@ it("merges parallel child worktrees without overwriting parent changes and cold-
 }, 25_000);
 
 it("publishes delegate and cold resume only on explicitly opted-in Live Owner WebChat", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "ai0-subagent-webchat-test-"));
+  const directory = mkdtempSync(join(tmpdir(), "kernelbrand-subagent-webchat-test-"));
   const instanceDir = join(directory, "test.agent");
   const workspace = join(directory, "workspace");
   mkdirSync(workspace);
@@ -300,7 +300,7 @@ it("publishes delegate and cold resume only on explicitly opted-in Live Owner We
     return runtime;
   }
   let runtime = boot();
-  const ownerHeaders = { "x-ai0-owner-token": ownerMasterToken, "content-type": "application/json" };
+  const ownerHeaders = { "x-kernelbrand-owner-token": ownerMasterToken, "content-type": "application/json" };
   async function authorize() {
     await runtime.refreshCapabilities();
     const app = createUnifiedDaemonHttpApp(runtime);

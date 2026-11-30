@@ -1,4 +1,4 @@
-import { ExtensionServiceRefSchema, type AudienceScope, type ExtensionServiceRef } from "@ai0/protocol";
+import { ExtensionServiceRefSchema, type AudienceScope, type ExtensionServiceRef } from "@kernelbrand/protocol";
 
 export interface ServiceContract<Input, Output> extends ExtensionServiceRef {
   /** Access may require a separate host grant in addition to the consumer's manifest. */

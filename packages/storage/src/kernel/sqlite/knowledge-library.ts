@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { KnowledgeCollection, KnowledgeDocument, KnowledgeHit, KnowledgeSource } from "@ai0/protocol";
+import type { KnowledgeCollection, KnowledgeDocument, KnowledgeHit, KnowledgeSource } from "@kernelbrand/protocol";
 import type { CoordinatorStorageMutator } from "./database-driver.js";
 
 const segmenter = new Intl.Segmenter("zh", { granularity: "word" });

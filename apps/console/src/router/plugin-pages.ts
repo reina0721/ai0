@@ -1,4 +1,4 @@
-import type { RuntimeConsolePage } from "@ai0/protocol";
+import type { RuntimeConsolePage } from "@kernelbrand/protocol";
 import type { ConsoleLiveSnapshot } from "../live-snapshot.js";
 import { resolveConsoleRoute } from "./routes.js";
 

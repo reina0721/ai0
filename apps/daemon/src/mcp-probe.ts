@@ -1,8 +1,8 @@
 import { openMcpClient } from "./mcp-capabilities.js";
 import { isDeepStrictEqual } from "node:util";
 
-import type { McpServerConfig, McpToolDescriptor } from "@ai0/protocol";
-import { iterateMcpPages } from "@ai0/sdk";
+import type { McpServerConfig, McpToolDescriptor } from "@kernelbrand/protocol";
+import { iterateMcpPages } from "@kernelbrand/sdk";
 
 interface McpDiscoveredResource {
   readonly uri: string;

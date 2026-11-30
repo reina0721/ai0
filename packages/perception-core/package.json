@@ -1,5 +1,5 @@
 {
-  "name": "@ai0/perception-core",
+  "name": "@kernelbrand/perception-core",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -26,7 +26,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@ai0/protocol": "workspace:*",
-    "@ai0/extension-core": "workspace:*"
+    "@kernelbrand/protocol": "workspace:*",
+    "@kernelbrand/extension-core": "workspace:*"
   }
 }

@@ -10,7 +10,7 @@ test("Console follows its own job output offset and clears the view when the ses
     const { searchParams } = new URL(request.url());
     expect(request.method()).toBe("GET");
     expect(searchParams.get("target_instance")).toBe("live");
-    expect(request.headers()["x-ai0-owner-token"]).toBeTruthy();
+    expect(request.headers()["x-kernelbrand-owner-token"]).toBeTruthy();
     const sessionId = searchParams.get("sessionId");
     if (sessionId === "session:other") {
       expect(searchParams.has("jobId")).toBe(false);
@@ -69,7 +69,7 @@ test("Daemon requires Owner authentication and checks the job scope", async ({ r
   const path = endpoint + "?" + new URLSearchParams({ sessionId: session, target_instance: "live" });
   expect((await request.get(path)).status()).toBe(401);
   const bootstrap = await (await request.get("/api/studio/bootstrap?mode=live")).json();
-  const headers = { "x-ai0-owner-token": bootstrap.ownerToken };
+  const headers = { "x-kernelbrand-owner-token": bootstrap.ownerToken };
   expect(await (await request.get(path, { headers })).json()).toEqual({ jobs: [] });
   expect((await request.get(path + "&jobId=unknown", { headers })).status()).toBe(404);
 });
