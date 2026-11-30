@@ -160,15 +160,7 @@
         "chat"
       ],
       "baseUrl": "https://opencode.ai/inference/go/openai/v1",
-      "apiKeys": [
-        {
-          "id": "key_b740bd45",
-          "label": "主密钥",
-          "kind": "vault_secret",
-          "maskedPreview": "oc_s••••••RyXL",
-          "enabled": true
-        }
-      ],
+      "apiKeys": [],
       "keyRotationStrategy": "round_robin",
       "proxyUrl": "",
       "timeoutMs": 60000,
@@ -780,6 +772,34 @@
       "catalogSource": "upstream",
       "lastFetchedAt": "2026-11-24T22:11:37.437Z",
       "enabled": true
+    },
+    {
+      "id": "src_mx31wf1z",
+      "label": "OpenAI / 兼容中转",
+      "vendor": "OpenAI Compatible",
+      "adapterType": "openai_compatible",
+      "supportedCapabilities": [
+        "chat",
+        "embedding",
+        "tts",
+        "stt"
+      ],
+      "baseUrl": "https://api.openai.com/v1",
+      "apiKeys": [
+        {
+          "id": "key_6b60efa6",
+          "label": "主密钥",
+          "kind": "vault_secret",
+          "maskedPreview": "sk-p••••••v98A",
+          "enabled": true
+        }
+      ],
+      "keyRotationStrategy": "round_robin",
+      "proxyUrl": "",
+      "timeoutMs": 60000,
+      "customHeaders": {},
+      "discoveredModels": [],
+      "enabled": true
     }
   ],
   "modelInstances": [
@@ -963,33 +983,6 @@
         "lastCheckedAt": "2026-11-24T22:09:15.083Z",
         "detail": "尚未配置有效 API Key（或 $ENV 环境变量未注入），无法发起上游实测"
       }
-    },
-    {
-      "id": "mdl_src_mwv3l0hs_deepseek_v4_1_flash",
-      "sourceId": "src_mwv3l0hs",
-      "displayName": "deepseek-v4.1-flash",
-      "modelId": "deepseek-v4.1-flash",
-      "capabilityKind": "chat",
-      "enabled": true,
-      "capabilities": {
-        "vision": true,
-        "tools": true,
-        "reasoning": true,
-        "streaming": true
-      },
-      "chatProtocol": "chat_completions",
-      "supportsTemperature": true,
-      "defaultTemperature": 0.75,
-      "defaultMaxTokens": 4096,
-      "customParams": {},
-      "health": {
-        "status": "ready",
-        "latencyMs": 1937,
-        "httpStatus": 200,
-        "lastCheckedAt": "2026-11-24T22:23:32.758Z",
-        "detail": "实测通过 · 1937ms · 回复: \"OK\"",
-        "lastResponseSnippet": "OK"
-      }
     }
   ],
   "platforms": [
@@ -1027,6 +1020,7 @@
     }
   ],
   "mcpServers": [],
+  "webhooks": [],
   "systemSettings": {
     "auth2faEnabled": false,
     "proxyUrl": "",
