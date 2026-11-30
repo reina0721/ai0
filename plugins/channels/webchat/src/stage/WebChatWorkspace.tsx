@@ -184,14 +184,31 @@ function MessageRow() {
   );
 }
 
-function Welcome({ inputRef }: { inputRef: RefObject<HTMLTextAreaElement | null> }) {
+function Welcome({ inputRef, greeting }: {
+  inputRef: RefObject<HTMLTextAreaElement | null>;
+  greeting: ReturnType<typeof useWebChatSession>["greeting"];
+}) {
   const aui = useAui();
   const hasDraft = useAuiState((state) => state.composer.text.length > 0);
   return (
     <div className="ai0-chat-welcome">
       <div className="ai0-chat-welcome__mark" aria-hidden="true"><Sparkles size={26} /></div>
-      <h2>开始对话</h2>
-      {!hasDraft ? (
+      {greeting ? (
+        <>
+          <p className="ai0-chat-welcome__greeting" aria-live="polite">{greeting.text}</p>
+          {greeting.options.length > 1 ? (
+            <div className="ai0-chat-welcome__prompts" aria-label="选择角色开场白">
+              {greeting.options.map(({ index }) => (
+                <Button key={index} variant={index === greeting.index ? "contained" : "outlined"}
+                  aria-pressed={index === greeting.index} onClick={() => greeting.select(index)}>
+                  {index === 0 ? "默认开场白" : `备选开场白 ${index}`}
+                </Button>
+              ))}
+            </div>
+          ) : null}
+        </>
+      ) : <h2>开始对话</h2>}
+      {!greeting && !hasDraft ? (
         <div className="ai0-chat-welcome__prompts" aria-label="开场建议">
           {PROMPTS.map((prompt) => (
             <Button key={prompt.title} variant="outlined" endIcon={<ArrowUpRight size={13} aria-hidden="true" />} onClick={() => {
@@ -278,7 +295,7 @@ function WebChatThread({ mode, visible, host, hostState, instanceId }: {
     messages,
     convertMessage,
     isRunning: session.running,
-    isSendDisabled: !connected || !visible,
+    isSendDisabled: !connected || !visible || session.historyLoading,
     onNew,
     onCancel: session.stop
   });
@@ -398,9 +415,9 @@ function WebChatThread({ mode, visible, host, hostState, instanceId }: {
             <div className="ai0-chat-conversation">
               <ThreadPrimitive.Viewport className="ai0-chat-viewport" aria-label="对话记录" role="region" tabIndex={0}>
                 <div className="ai0-chat-transcript">
-                  {!session.turns.length && (session.historyLoading || (hostState.loading && !offline)) ? (
+                  {!session.turns.length && !offline && (session.historyLoading || hostState.loading) ? (
                     <div className="ai0-chat-loading" role="status">正在读取对话记录…</div>
-                  ) : !session.turns.length && !query ? <Welcome inputRef={inputRef} /> : null}
+                  ) : !session.turns.length && !query ? <Welcome inputRef={inputRef} greeting={session.greeting} /> : null}
                   {matches === 0 ? <p className="ai0-chat-empty">没有匹配的对话。</p> : null}
                   <ThreadPrimitive.Messages>{() => <MessageRow />}</ThreadPrimitive.Messages>
                 </div>

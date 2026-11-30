@@ -54,7 +54,7 @@ export interface ModelToolSpec {
 export type UpstreamStreamMessage =
   | { role: "system"; content: string }
   | { role: "user"; content: ModelMessageContent }
-  | { role: "assistant"; content: string; calls?: readonly ModelToolCall[] }
+  | { role: "assistant"; content: string; calls?: readonly ModelToolCall[]; authoredReference?: true }
   | { role: "tool"; callId: string; name: string; result: string; media?: { mimeType: string; data: string } };
 
 export type ModelStreamEvent =
@@ -111,6 +111,8 @@ export interface StructuredModelRequest<T, ProviderConfig = LlmProviderConfig> {
   model: string;
   system: string;
   observation: string;
+  /** Ordered text messages when the caller has already assembled a conversation. */
+  messages?: readonly { role: "system" | "assistant" | "user"; content: string; authoredReference?: true }[];
   dynamicLlmConfig?: ProviderConfig;
   wrapFetch?: (provider: string, send: typeof fetch) => typeof fetch;
   validate(value: Record<string, unknown>): T | undefined;

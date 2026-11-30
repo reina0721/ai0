@@ -87,20 +87,42 @@ export interface CharacterIdentity {
   readonly coreSystemPrompt: string;
 }
 
+export interface CharacterIdentitySegment {
+  readonly id: "system" | "description" | "personality" | "scenario";
+  readonly text: string;
+}
+
 type BlueprintIdentityInput = Pick<AgentBlueprintV1, "display_name" | "description" | "system_instructions"> &
   Partial<Pick<AgentBlueprintV1, "extensions" | "spec" | "post_history_instructions">>;
 
+export function projectCharacterIdentitySegments(source: CharacterCardV3 | BlueprintIdentityInput): CharacterIdentitySegment[] {
+  const { strip } = instructionSanitizer();
+  const { description, fields } = source.spec === "chara_card_v3"
+    ? { description: source.data.description, fields: source.data }
+    : { description: source.description, fields: blueprintInstructionFields(source) };
+  const segments: CharacterIdentitySegment[] = [
+    { id: "system", text: fields.system_prompt },
+    { id: "description", text: description },
+    { id: "personality", text: fields.personality },
+    { id: "scenario", text: fields.scenario }
+  ];
+  return segments.map(({ id, text }) => ({ id, text: strip(text).trim() })).filter(({ text }) => Boolean(text));
+}
+
 /** Resolve the identity used when importing a card or blueprint into a live instance. */
 export function projectCharacterIdentity(source: CharacterCardV3 | BlueprintIdentityInput): CharacterIdentity {
-  const { strip } = instructionSanitizer();
-  const { displayName, description, fields } = source.spec === "chara_card_v3"
-    ? { displayName: source.data.name, description: source.data.description, fields: source.data }
-    : { displayName: source.display_name, description: source.description, fields: blueprintInstructionFields(source) };
   return {
-    displayName,
-    coreSystemPrompt: [fields.system_prompt, description, fields.personality, fields.scenario]
-      .map(field => strip(field).trim()).filter(Boolean).join("\n\n")
+    displayName: source.spec === "chara_card_v3" ? source.data.name : source.display_name,
+    coreSystemPrompt: projectCharacterIdentitySegments(source).map(({ text }) => text).join("\n\n")
   };
+}
+
+export function projectCharacterPostHistoryInstructions(card: CharacterCardV3): string {
+  return instructionSanitizer().strip(card.data.post_history_instructions).trim();
+}
+
+export function interpolateCharacterNames(text: string, displayName: string): string {
+  return text.replace(/\{\{(char|user)\}\}/giu, (_match, who: string) => who.toLowerCase() === "char" ? displayName : "User");
 }
 
 /** @deprecated Use projectCharacterIdentity for both assets. */

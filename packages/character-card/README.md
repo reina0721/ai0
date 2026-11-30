@@ -40,8 +40,16 @@ Owner 可通过 `GET /api/admin/v1/instances/{instanceId}/export-card` 取回创
 
 `distillSillyTavernCard` 使用相同的卡片解析、身份投影和净化规则，同时提取样本、世界书和净化记录。现有扩展可通过 `toDistilledSillyTavernCardV1` 发布兼容回执，宿主使用 `fromDistilledSillyTavernCardV1` 读取既有第三方扩展回执。
 
+## 会话上下文
+
+`projectCharacterContext` 接收实例当前卡、Studio 编辑覆盖与宿主已授权的真实对话消息。由宿主提供当前分支中已交付的角色消息数、仍可读的历史条目命中、当前开场白索引。角色包返回有来源事件和修订标识的世界书条目、分组示例、身份字段及历史后指令。Studio 通过同一匹配器用草稿模拟首轮。用户可在 WebChat 空会话选择开场白，界面读取文本，匹配器读取索引。作者备注继续在编辑和导出中使用。
+
+- **世界书**按较新的可见用户及助手消息匹配，在宿主上限和书级预算内按优先级选取，再按插入顺序呈现。标准卡可使用选择性副关键词、大小写、常驻、递归和条目位置。正则匹配第一个主模式，采用有界 RE2 语法。单个模式最多 256 个字符，编译后的程序最多 512 条指令。扫描最多检查最新 128 条消息，每条取末尾 8192 个 UTF-16 单元。递归默认最多三跳，调用方最多可提高到八跳。
+- **装饰器**支持聊天消息深度、身份字段位置、组合关键词、回合计数、命中后的继续或停止、开场白选项、上下文压力优先退出及 `@@@` 回退。WebChat 以有来源的参考资料发送词条，`@@role assistant` 使用助手示例消息，`@@role system` 保留角色标记并经观察消息承载。深度 0 放在本轮对话末尾。按 token 定位的 `instruct_*` 使用其聊天兼容回退。用户图标条件只在调用方提供图标时参与匹配，未提供时可使用回退。`@@disable_ui_prompt` 只影响卡片自己的对应指令，是否生效取决于该条目是否进入最终请求。[CCv3 世界书与装饰器](https://github.com/kwaroran/character-card-spec-v3/blob/main/SPEC_V3.md#decorators)
+- **对话示例与历史后指令**用于已授权的私聊。成组示例在真实历史之前发送，按说话者保留，预算紧张时可完整移出一组。历史后指令作为有来源的角色指导放在真实话轮和已配对工具回执之后。流式与专用结构化生成共用这套顺序。在 Anthropic Messages 中，位于对话开头或末尾的卡片助手台词以带 `assistant_reference` 标记的用户内容块承载，避免被当成本轮回复的预填文本。对话中间的助手示例仍使用原生助手角色。[消息组装](../../apps/daemon/src/channel-character-context.ts) · [出站测试](../../apps/daemon/src/hosted-model-providers-e2e.test.ts)
+
 ## 设计来源
 
 AIRI 的 `ccc` 将卡片定义、编解码与导出分开。上层的角色 store 按 ID 管理角色，从指定卡的系统提示、描述、性格和场景生成身份文本，还可附加角色的表现指令。聊天开始时，`sessionSystemPrompt(sessionId)` 先找到该会话的角色，再组合格式规则、角色身份，以及启用的角色记忆索引与适用的 recipe。这样，同一张角色卡可以服务多个会话，角色身份也无需逐条写入聊天历史。[CCC 源码](https://github.com/moeru-ai/airi/tree/3c360cbd6226907e05f183e3c5e962557fd41dbe/packages/ccc/src) · [角色身份](https://github.com/moeru-ai/airi/blob/3c360cbd6226907e05f183e3c5e962557fd41dbe/packages/stage-ui/src/stores/modules/airi-card.ts#L143-L160) · [会话上下文](https://github.com/moeru-ai/airi/blob/3c360cbd6226907e05f183e3c5e962557fd41dbe/packages/stage-ui/src/stores/chat.ts#L310-L317)
 
-ai0 在实例边界取角色身份。用角色卡创建实例时，storage 将蓝图的身份投影写入该实例的 Studio 配置。渠道推理编译请求时从该配置取得身份，有核心提示时以 `studio.identity` 为来源写入 `developer_frame`。两个实例从同一张卡创建后可以分别修改人格。角色卡包只需提供稳定的身份投影，记忆检索、历史回放和工具授权继续由运行时处理。[实例创建](../storage/src/subsystems/snapshot-git/blueprint-store.ts) · [渠道推理](../../apps/daemon/src/channel-inference.ts) · [Owner 导出测试](../../apps/daemon/src/instance-lifecycle.test.ts)
+ai0 在实例边界取角色身份。用角色卡创建实例时，storage 将蓝图的身份投影写入该实例的 Studio 配置。渠道推理编译请求时从该配置取得身份，有核心提示时以 `studio.identity` 为来源写入 `developer_frame`。两个实例从同一张卡创建后可以分别修改人格。角色卡包解析卡片并投影会话字段，记忆检索、历史回放和工具授权由运行时处理。[实例创建](../storage/src/subsystems/snapshot-git/blueprint-store.ts) · [渠道推理](../../apps/daemon/src/channel-inference.ts) · [Owner 导出测试](../../apps/daemon/src/instance-lifecycle.test.ts)

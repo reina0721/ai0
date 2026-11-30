@@ -147,13 +147,7 @@ export function resolveSessionProfile(input: UmoResolutionInput): UmoResolutionO
 
   const desiredAudience: AudienceScope = matchedRule?.audienceScope ?? input.maxAudienceCeiling;
   const clamped = clampAudienceScope(desiredAudience, input.maxAudienceCeiling);
-  const forcedPublicMask = clamped.scope !== "only_owner";
-  const socialMaskActive = forcedPublicMask || profile.socialMaskEnabled;
-  const socialMaskDampingPct = forcedPublicMask
-    ? Math.max(70, profile.socialMaskDampingPct)
-    : profile.socialMaskEnabled
-      ? profile.socialMaskDampingPct
-      : 0;
+  const socialMaskActive = clamped.scope !== "only_owner" || profile.socialMaskEnabled;
 
   const regionBindings = buildRegionBindingsFromProfile(profile);
 
@@ -172,7 +166,6 @@ export function resolveSessionProfile(input: UmoResolutionInput): UmoResolutionO
       primaryChat: regionBindings.W1_fast_dialogue.primary,
       fallbackChat: regionBindings.W1_fast_dialogue.fallback,
       socialMaskActive,
-      socialMaskDampingPct,
       maxContextTokens: profile.maxContextTokens,
       debounceMs: profile.conversationGate.debounceMs
     }

@@ -21,10 +21,12 @@ import {
   type JsonRpcValue,
   type RemoteContractAnnounceParams,
   type RemoteKitInvokeParams,
-  type RemoteKitRegistrationParams
+  type RemoteKitRegistrationParams,
+  type VenueType
 } from "@ai0/protocol";
 import { enforceAudienceScope } from "../kernel/audience-ceiling.js";
 import type { ChannelProtocolGateway, GatewayPerceptionEnvelope, InterruptionRecord } from "./channel-ws-server.js";
+import type { ScopedCapabilityClaims } from "../kernel/capability-token.js";
 
 export const DUPLEX_PEER_WS_PATH = "/protocol/v0/ws";
 
@@ -44,6 +46,8 @@ export interface ConnectedDuplexPeerInfo {
   readonly connectionId: string;
   readonly sessionId: string;
   readonly channelId: string;
+  readonly venueType: VenueType;
+  readonly target: "live" | "sandbox";
   readonly maxAudienceCeiling: AudienceScope;
   readonly principalId: string;
   readonly connectedAtMs: number;
@@ -56,6 +60,7 @@ export interface DuplexPeerBusOptions {
   readonly clock?: IVirtualClock;
   readonly requestTimeoutMs?: number;
   readonly wsPath?: string;
+  readonly validateHandshake?: (claims: ScopedCapabilityClaims) => void;
   readonly onCommittedPerception?: (
     peer: ConnectedDuplexPeerInfo,
     batch: DebounceBatch,
@@ -339,6 +344,7 @@ export class DuplexPeerBus {
     const cleanup = (reason = "Peer disconnected") => {
       if (!this.peers.has(connectionId)) return;
       this.peers.delete(connectionId);
+      if (entry.info) this.options.gateway.disconnectSession(entry.info.sessionId);
       for (const [, pending] of entry.pendingOutboundRpc) {
         clearTimeout(pending.timer);
         pending.reject(new Error(reason));
@@ -416,6 +422,7 @@ export class DuplexPeerBus {
 
   closeAll(): void {
     for (const peer of [...this.peers.values()]) {
+      if (peer.info) this.options.gateway.disconnectSession(peer.info.sessionId);
       peer.transport.close();
     }
     this.peers.clear();
@@ -495,11 +502,15 @@ export class DuplexPeerBus {
       if (msg.method === "ai0.handshake") {
         const manifest = HandshakeManifestSchema.parse(msg.params);
         const claims = this.options.gateway.verifyScopedCapabilityToken(manifest.auth_token, this.options.secretKey);
+        this.options.validateHandshake?.(claims);
         const ack: HandshakeAck = this.options.gateway.handleInboundHandshake(manifest, this.options.secretKey);
+        if (peer.info) this.options.gateway.disconnectSession(peer.info.sessionId);
         peer.info = {
           connectionId: peer.connectionId,
           sessionId: ack.session_id,
           channelId: manifest.channel_id,
+          venueType: ack.enforced_venue_type,
+          target: claims.target ?? "live",
           maxAudienceCeiling: ack.max_audience_privacy_ceiling,
           principalId: claims.principal_id ?? "unknown",
           connectedAtMs: this.clock.nowMs()

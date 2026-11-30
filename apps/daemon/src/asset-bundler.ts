@@ -25,15 +25,6 @@ export async function decodeProfileCard(
   return { ...result, distilled: toDistilledSillyTavernCardV1(result) };
 }
 
-export async function decodeLorebookSimulation(
-  host: ExtensionCoreHost,
-  entries: unknown[],
-  utterance: string
-): Promise<unknown[]> {
-  const result = await decodeExtensionAsset(host, "ai0.lorebook.simulation", "ai0.lorebook.activated.v1", { entries, utterance });
-  return Array.isArray(result) ? result : [];
-}
-
 const FORBIDDEN =
   /^(agent_core\.sqlite|event_log|memories|turn_decision_traces|redaction_ledger|attachments|private_memories|vault[_-]?secrets?)$|api[_-]?(key|token)|owner[_-]?master[_-]?token/i;
 

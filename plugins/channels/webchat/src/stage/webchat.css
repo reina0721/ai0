@@ -153,6 +153,12 @@
 }
 
 .ai0-chat-welcome h2 { margin: 0; font-size: clamp(17px, 3cqi, 22px); }
+.ai0-chat-welcome__greeting {
+  max-inline-size: 40rem;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .ai0-chat-empty, .ai0-chat-loading { margin: auto; color: var(--ai0-on-surface-muted); font-size: 12px; }
 .ai0-chat-loading { padding: 7px 11px; border-radius: 9px; background: var(--ai0-surface-container-low); }
 

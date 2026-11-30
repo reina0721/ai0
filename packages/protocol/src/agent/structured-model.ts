@@ -23,6 +23,8 @@ export interface StructuredModelRequest<T, ProviderConfig = never> {
   model: string;
   system: string;
   observation: string;
+  /** Ordered text messages when the caller has already assembled a conversation. */
+  messages?: readonly { role: "system" | "assistant" | "user"; content: string; authoredReference?: true }[];
   dynamicLlmConfig?: ProviderConfig;
   wrapFetch?: (provider: string, send: typeof fetch) => typeof fetch;
   validate(value: Record<string, unknown>): T | undefined;

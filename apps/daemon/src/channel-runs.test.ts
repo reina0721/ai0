@@ -1,4 +1,5 @@
 import { PendingExpressionDelivery } from "@ai0/expression-core";
+import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -6,7 +7,63 @@ import { join } from "node:path";
 
 import { expect, it, vi } from "vitest";
 
-import { createDefaultDaemonRuntime, createUnifiedDaemonHttpServer } from "./index.js";
+import { createDefaultDaemonRuntime, createUnifiedDaemonHttpApp, createUnifiedDaemonHttpServer } from "./index.js";
+import { updateStudioConfig } from "./studio-config.js";
+
+it("binds the displayed greeting to the private WebChat thread and persists only its selection", async (ctx) => {
+  const root = mkdtempSync(join(tmpdir(), "ai0-channel-greeting-"));
+  const ownerToken = randomUUID();
+  const runtime = createDefaultDaemonRuntime({
+    instanceDir: join(root, "test.agent"), ownerMasterToken: ownerToken, allowDeterministicSandbox: true
+  });
+  ctx.onTestFinished(() => {
+    runtime.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  updateStudioConfig(runtime, { agentStudio: { currentCharacterCard: {
+    spec: "chara_card_v3", spec_version: "3.0",
+    data: { name: "Greeter", first_mes: "Private hello", alternate_greetings: ["", "Private alternate"] }
+  } } });
+  const channelId = "builtin.webchat.default";
+  const app = createUnifiedDaemonHttpApp(runtime);
+  const history = "/protocol/v0/channel/history?mode=sandbox&channelId=" + channelId;
+  const owner = { "x-ai0-owner-token": ownerToken };
+  const groupToken = runtime.channelGateway.issueScopedCapabilityToken({
+    channel_id: channelId, principal_id: "group-visitor", target: "sandbox",
+    max_audience_privacy_ceiling: "group:one", allowed_modalities: ["text"],
+    expires_at_ts_ms: runtime.sandboxClock.nowMs() + 60_000
+  }, ownerToken);
+  const group = { authorization: "Bearer " + groupToken };
+  const empty = await (await app.request(history, { headers: owner })).json();
+  expect(empty.greeting?.options).toEqual([{ index: 0, text: "Private hello" }, { index: 2, text: "Private alternate" }]);
+  expect(await (await app.request(history, { headers: group })).json()).not.toHaveProperty("greeting");
+  const selection = { index: 2, revision: empty.greeting.revision };
+  const run = (requestId: string, headers: Record<string, string>, greeting?: object) => app.request("/api/channel-runs", {
+    method: "POST", headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({ requestId, mode: "sandbox", channelId, text: "Start a real turn.", greeting })
+  });
+  expect((await run(randomUUID(), group, selection)).status).toBe(403);
+  expect((await run(randomUUID(), owner, { ...selection, index: 1 })).status).toBe(409);
+
+  const firstId = randomUUID();
+  const first = await run(firstId, owner, selection);
+  expect(first.status).toBe(200);
+  await first.text();
+  const stored = runtime.sandboxStorage.getEventById("evt_channel_" + firstId)!;
+  expect(JSON.parse(stored.payload_json)).toMatchObject({ greeting_index: 2, greeting_revision: selection.revision });
+  expect(stored.summary_text).toBe("Start a real turn.");
+  expect(stored.payload_json).not.toContain("Private alternate");
+  expect(await (await app.request(history, { headers: owner })).json()).not.toHaveProperty("greeting");
+  expect(await (await app.request(history + "&thread=next", { headers: owner })).json()).toHaveProperty("greeting");
+  expect((await run(randomUUID(), owner, { ...selection, index: 0 })).status).toBe(409);
+
+  const secondId = randomUUID();
+  const second = await run(secondId, owner);
+  expect(second.status).toBe(200);
+  await second.text();
+  const resumed = runtime.sandboxStorage.getEventById("evt_channel_" + secondId)!;
+  expect(JSON.parse(resumed.payload_json)).toMatchObject({ greeting_index: 2, greeting_revision: selection.revision });
+});
 
 it("streams persisted generic channel turns via /protocol/v0/channel/* and enforces ScopedCapabilityToken privacy fences", async () => {
   const root = mkdtempSync(join(tmpdir(), "ai0-channel-runs-"));

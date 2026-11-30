@@ -19,7 +19,6 @@ import {
   deleteProviderSource,
   getModelCatalogEntry,
   makeDefaultModelInstanceId,
-  PLATFORM_ADAPTER_TEMPLATES,
   readHostInfrastructureConfig,
   removeSourceApiKey,
   resolveEffectiveSourceApiKeys,
@@ -31,9 +30,10 @@ import {
   upsertProviderSource,
   writeHostInfrastructureConfig
 } from "@ai0/storage";
-import { type DaemonAdminHandlers, isRecord, bodyOf, strings, selected } from "./admin-handler-context.js";
+import { type DaemonAdminHandlers, isRecord, bodyOf, strings } from "./admin-handler-context.js";
 import { projectModelUsages, readModelUsage, sourceModelIds } from "./provider-model-usage.js";
 import { AI0_EMBEDDING_PROBE_TEXT, AI0_OPENCODE_USER_AGENT, builtinGuardModel, hostProviderTemplates } from "./host-provider-presets.js";
+import { channelDirectory, channelEndpoints, isBuiltinChannelRecord, isExternalClient } from "./channel-directory.js";
 
 function modelDeletionConflict(runtime: Ai0DaemonRuntime, modelIds: readonly string[], error: string) {
   const { references, failures } = readModelUsage(runtime);
@@ -575,15 +575,10 @@ export function createIntegrationsAdminHandlers(): DaemonAdminHandlers {
     "integrations.platforms": (runtime, request, context) => {
       if (request.method === "GET") {
         const infra = readHostInfrastructureConfig(runtime.hostDir);
-        const activeSessions = runtime.channelGateway.listConnections(context.target_instance);
-        const channelExtensions = selected(runtime, context.target_instance)
-          .extensions.listPackages()
-          .filter((item) => item.manifest.facets.includes("channel.bridge"));
         return {
+          ...channelDirectory(runtime, context.target_instance),
           platforms: infra.platforms,
-          templates: PLATFORM_ADAPTER_TEMPLATES,
-          active_sessions: activeSessions,
-          channel_extensions: channelExtensions
+          external_client: channelEndpoints(runtime)
         };
       }
       if (context.target_instance !== "live") {
@@ -592,12 +587,21 @@ export function createIntegrationsAdminHandlers(): DaemonAdminHandlers {
       const body = bodyOf(request.body);
       const parsed = PlatformChannelInstanceSchema.safeParse({
         ...body,
-        id: typeof body.id === "string" && body.id.trim() ? body.id.trim() : `platform_${Date.now().toString(36)}`
+        id: typeof body.id === "string" && body.id.trim() ? body.id.trim() : `client.${randomUUID()}`
       });
       if (!parsed.success) {
         return { status: 400, body: { error: "INVALID_PLATFORM", issues: parsed.error.issues } };
       }
-      const saved = upsertPlatformChannelInstance(runtime.hostDir, parsed.data);
+      const platform = parsed.data;
+      if (!isExternalClient(platform)) return { status: 400, body: { error: "UNSUPPORTED_PLATFORM_ADAPTER" } };
+      if (!/^[a-z0-9][a-z0-9._-]{1,95}$/iu.test(platform.id) || /^builtin\./iu.test(platform.id)) {
+        return { status: 400, body: { error: "INVALID_CHANNEL_ID" } };
+      }
+      if (readHostInfrastructureConfig(runtime.hostDir).platforms.some(item => item.id === platform.id) ||
+          channelDirectory(runtime, "live").registered_channels.some(item => item.channel_id === platform.id)) {
+        return { status: 409, body: { error: "CHANNEL_ID_IN_USE" } };
+      }
+      const saved = upsertPlatformChannelInstance(runtime.hostDir, { ...platform, endpoint: "" });
       runtime.emitTelemetry("[SYS]", { action: "platform_upserted", platformId: parsed.data.id }, "live");
       return {
         status: 201,
@@ -614,7 +618,7 @@ export function createIntegrationsAdminHandlers(): DaemonAdminHandlers {
       if (!existing) return { status: 404, body: { error: "PLATFORM_NOT_FOUND" } };
 
       if (request.method === "DELETE") {
-        if (existing.builtinPluginId) {
+        if (isBuiltinChannelRecord(existing)) {
           return {
             status: 409,
             body: { error: "BUILTIN_PLATFORM_PROTECTED", message: "内置官方通道无法删除，请在插件管理中停用。" }
@@ -629,6 +633,9 @@ export function createIntegrationsAdminHandlers(): DaemonAdminHandlers {
       const parsed = PlatformChannelInstanceSchema.safeParse({ ...existing, ...body, id: platformId });
       if (!parsed.success) {
         return { status: 400, body: { error: "INVALID_PLATFORM_PATCH", issues: parsed.error.issues } };
+      }
+      if (!isExternalClient(existing) || !isExternalClient(parsed.data)) {
+        return { status: 400, body: { error: "UNSUPPORTED_PLATFORM_ADAPTER" } };
       }
       const saved = upsertPlatformChannelInstance(runtime.hostDir, parsed.data);
       runtime.emitTelemetry("[SYS]", { action: "platform_updated", platformId }, "live");

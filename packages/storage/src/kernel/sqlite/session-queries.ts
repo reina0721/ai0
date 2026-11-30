@@ -138,6 +138,17 @@ export function listSessionCheckpointRecords(db: DatabaseSync, sessionId: string
   );
 }
 
+/** Distinguish old D1 events from versioned events that may belong to an abandoned branch. */
+export function checkpointedSessionSources(db: DatabaseSync, eventIds: readonly string[]): ReadonlySet<string> {
+  if (!eventIds.length) return new Set();
+  const rows = db.prepare(`
+    SELECT DISTINCT json_extract(metadata_json, '$.replay.sourceEventId') AS event_id
+    FROM session_checkpoints
+    WHERE json_extract(metadata_json, '$.replay.sourceEventId') IN (SELECT value FROM json_each(?))
+  `).all(JSON.stringify(eventIds));
+  return new Set(rows.map(row => String(row.event_id)));
+}
+
 export function appendStepJournalRecord(db: DatabaseSync, record: StoredStepJournalRecord): void {
   db
     .prepare(

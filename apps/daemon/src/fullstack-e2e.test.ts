@@ -1,10 +1,12 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { installStudioTestProfile } from "./test-support/studio-profile.js";
 import { createDefaultDaemonRuntime, createUnifiedDaemonHttpServer } from "./index.js";
+import { readHostInfrastructureConfig, writeHostInfrastructureConfig } from "@ai0/storage";
 
 describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kernel + SQLite + Console WebUI", () => {
   const cleanups: Array<() => Promise<void> | void> = [];
@@ -368,15 +370,40 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
     const { models } = await addProvRes.json() as { models: { id: string; modelId: string }[] };
     const modelInstanceId = models.find((model) => model.modelId === "gpt-4.1-mini")!.id;
 
-    // 2. Add a pure downstream Platform adapter instance
+    // 2. Only the generic client transport can be configured. Retain the legacy record for inspection.
+    const legacy = {
+      id: "legacy.qq", label: "Legacy QQ configuration", adapterKind: "qq_onebot" as const,
+      endpoint: "ws://127.0.0.1:3001", authMode: "scoped_token" as const,
+      defaultAudienceCeiling: "group:dev" as const, enabled: true, notes: "migrated"
+    };
+    const platformPath = `${baseUrl}/api/admin/v1/integrations/platforms`;
+    const rejected = await fetch(platformPath, { method: "POST", headers: adminHeaders, body: JSON.stringify(legacy) });
+    expect(rejected.status).toBe(400);
+    expect(await rejected.json()).toEqual({ error: "UNSUPPORTED_PLATFORM_ADAPTER" });
+    const infra = readHostInfrastructureConfig(runtime.hostDir);
+    writeHostInfrastructureConfig(runtime.hostDir, { ...infra, platforms: [...infra.platforms, legacy] });
+    const savedDirectory = await (await fetch(platformPath, { headers: adminHeaders })).json();
+    expect(savedDirectory.platforms).toContainEqual(legacy);
+    expect(savedDirectory).not.toHaveProperty("templates");
+    const cannotEnable = await fetch(`${platformPath}/${legacy.id}`, {
+      method: "PATCH", headers: adminHeaders, body: JSON.stringify({ enabled: true })
+    });
+    expect(cannotEnable.status).toBe(400);
+    const cannotGrant = await fetch(`${baseUrl}/api/studio/channel-grants`, {
+      method: "POST", headers: adminHeaders, body: JSON.stringify({
+        channelId: legacy.id, externalUserId: "legacy", principalId: "legacy:user", audience: "group:dev"
+      })
+    });
+    expect(cannotGrant.status).toBe(400);
+
+    const channelId = "fixture.external-dev";
     const addPlatRes = await fetch(`${baseUrl}/api/admin/v1/integrations/platforms`, {
       method: "POST",
       headers: adminHeaders,
       body: JSON.stringify({
-        id: "qq.napcat.dev",
-        label: "测试群 QQ 通道",
-        adapterKind: "qq_onebot",
-        endpoint: "ws://127.0.0.1:3001",
+        id: channelId,
+        label: "外部测试客户端",
+        adapterKind: "protocol_v0_ws",
         defaultAudienceCeiling: "group:dev"
       })
     });
@@ -395,13 +422,11 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
         profiles: [
           ...existingProfiles.profiles,
           {
-            id: "prof_qq_collab",
-            name: "QQ 开发群专用配置",
-            description: "使用自定义节点与 50% 阻尼面具",
+            id: "prof_external",
+            name: "外部会话配置",
             roleArchetype: "digital_employee",
             primaryChat: { modelInstanceId },
             socialMaskEnabled: true,
-            socialMaskDampingPct: 50,
             maxContextTokens: 2800
           }
         ]
@@ -417,7 +442,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
     expect(blockedDel.status).toBe(409);
 
     const groupThread = "room:dev:99";
-    const groupUmo = `qq.napcat.dev:group_chat:${groupThread}`;
+    const groupUmo = `${channelId}:group_chat:${groupThread}`;
     // Keep the weaker rules first to check both priority and specificity.
     const putRuleRes = await fetch(`${baseUrl}/api/admin/v1/config/routing-rules`, {
       method: "PUT",
@@ -435,18 +460,18 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
           {
             id: "rule_wildcard_group",
             priority: 5,
-            label: "QQ群组通用路由",
-            umoPattern: "qq.napcat.dev:group_chat:*",
+            label: "外部群组路由",
+            umoPattern: `${channelId}:group_chat:*`,
             audienceScope: "group:dev",
             profileId: existingProfiles.defaultProfileId
           },
           {
-            id: "rule_qq_dev",
+            id: "rule_external_dev",
             priority: 5,
-            label: "QQ 开发群路由",
+            label: "外部开发组路由",
             umoPattern: groupUmo,
             audienceScope: "group:dev",
-            profileId: "prof_qq_collab",
+            profileId: "prof_external",
             enabled: true
           }
         ]
@@ -459,7 +484,7 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
       method: "POST",
       headers: adminHeaders,
       body: JSON.stringify({
-        channelId: "qq.napcat.dev",
+        channelId,
         venueType: "group_chat",
         sessionKey: groupThread,
         maxAudienceCeiling: "group:dev"
@@ -469,48 +494,115 @@ describe("Phase 2 Masterwork Full-Stack E2E Audit: Real Daemon + Gateway + Kerne
     const testRouteBody = (await testRouteRes.json()) as {
       route: { profileId: string; primaryChat: { modelInstanceId: string }; effectiveAudienceScope: string };
     };
-    expect(testRouteBody.route.profileId).toBe("prof_qq_collab");
+    expect(testRouteBody.route.profileId).toBe("prof_external");
     expect(testRouteBody.route.primaryChat).toEqual({ modelInstanceId });
     expect(testRouteBody.route.effectiveAudienceScope).toBe("group:dev");
 
-    // 7. Execute a real channel turn and confirm runtime actually resolved prof_qq_collab & prov_custom_relay
-    const turnRes = await fetch(`${baseUrl}/protocol/v0/channel/perception`, {
-      method: "POST",
-      headers: adminHeaders,
-      body: JSON.stringify({
-        channel_id: "qq.napcat.dev",
-        venue_type: "group_chat",
-        audience_scope: "group:dev",
-        thread: groupThread,
-        text: "你好，帮我看下当前路由配置是否生效。"
-      })
+    // 7. Connect with a scoped token, take an SSE turn and confirm delivery.
+    async function grant(principalId: string, audience: string) {
+      const response = await fetch(`${baseUrl}/api/studio/channel-grants`, {
+        method: "POST", headers: adminHeaders,
+        body: JSON.stringify({ channelId, externalUserId: principalId, principalId, audience })
+      });
+      return response;
+    }
+    const granted = await grant("user:dev", "group:dev");
+    expect(granted.status).toBe(200);
+    const { token } = await granted.json();
+    expect((await grant("user:denied", "group:other")).status).toBe(400);
+    const authHeaders = { "content-type": "application/json", authorization: `Bearer ${token}` };
+    const handshake = {
+      channel_id: channelId, protocol_version: "0.1.0", channel_kind: "im_bridge", display_name: "外部测试客户端",
+      venue_type: "group_chat", current_audience: { scope: "group:dev", member_count: 2 },
+      latency_budget_ms: 300, capabilities: { sensors: ["text"], supported_extensions: [], actuators: [] }
+    };
+    const socket = new WebSocket(baseUrl.replace(/^http/u, "ws") + savedDirectory.external_client.websocket_path);
+    try {
+      const connected = new Promise<Record<string, unknown>>((resolve, reject) => {
+        socket.addEventListener("open", () => socket.send(JSON.stringify({
+          jsonrpc: "2.0", id: 1, method: "ai0.handshake", params: { ...handshake, auth_token: token }
+        })), { once: true });
+        socket.addEventListener("message", event => resolve(JSON.parse(String(event.data))), { once: true });
+        socket.addEventListener("error", () => reject(new Error("WebSocket could not connect")), { once: true });
+      });
+      expect(await connected).toMatchObject({ result: { enforced_venue_type: "group_chat" } });
+      const topology = await (await fetch(`${baseUrl}/api/admin/v1/channels/topology`, { headers: adminHeaders })).json();
+      expect(topology.active_sessions).toContainEqual(expect.objectContaining({ channel_id: channelId, transport: "websocket" }));
+    } finally {
+      socket.close();
+    }
+    const online = async () => (await (await fetch(`${baseUrl}/api/admin/v1/channels/topology`, { headers: adminHeaders })).json()).active_sessions;
+    await expect.poll(online).not.toContainEqual(expect.objectContaining({ channel_id: channelId, transport: "websocket" }));
+
+    const connect = await fetch(`${baseUrl}/protocol/v0/channel/connections`, {
+      method: "POST", headers: authHeaders, body: JSON.stringify(handshake)
+    });
+    expect(connect.status).toBe(200);
+    const { session_id } = await connect.json();
+    const requestId = randomUUID();
+    const turnRes = await fetch(`${baseUrl}/protocol/v0/channel/runs`, {
+      method: "POST", headers: authHeaders,
+      body: JSON.stringify({ requestId, thread: groupThread, mode: "live", text: "验证外部客户端收发" })
     });
     expect(turnRes.status).toBe(200);
-    const turnBody = await turnRes.json();
-    expect(turnBody.resolvedRoute).toMatchObject({
-      umo: groupUmo,
-      matchedRuleId: "rule_qq_dev",
-      matchedRuleLabel: "QQ 开发群路由",
-      profileId: "prof_qq_collab",
-      primaryChat: { modelInstanceId }
+    const frames = (await turnRes.text()).split("\n").filter(line => line.startsWith("data: {")).map(line => JSON.parse(line.slice(6)));
+    const reply = frames.filter(frame => frame.type === "text-delta").map(frame => frame.delta).join("");
+    expect(reply).toBeTruthy();
+    const eventId = `evt_channel_${requestId}`;
+    const event = runtime.storage.getEventById(eventId)!;
+    expect(event).toMatchObject({ source_channel_id: channelId, principal_id: "user:dev", audience_scope: "group:dev" });
+    expect(JSON.parse(event.payload_json)).toMatchObject({ profile_id: "prof_external" });
+    const receipt = await fetch(`${baseUrl}/protocol/v0/channel/runs/${requestId}/receipt`, {
+      method: "POST", headers: authHeaders,
+      body: JSON.stringify({ mode: "live", spokenCharOffset: Array.from(reply).length, boundary: "seen" })
     });
+    expect(receipt.status).toBe(200);
+    const other = await grant("user:other", "group:dev");
+    expect(other.status).toBe(200);
+    const otherToken = (await other.json()).token;
+    const invisible = await fetch(`${baseUrl}/protocol/v0/channel/runs/${requestId}?mode=live`, {
+      headers: { authorization: `Bearer ${otherToken}` }
+    });
+    expect(invisible.status).toBe(404);
+    expect((await fetch(`${platformPath}/${channelId}`, {
+      method: "PATCH", headers: adminHeaders, body: JSON.stringify({ defaultAudienceCeiling: "only_owner" })
+    })).status).toBe(200);
+    const otherGroup = await grant("user:dev", "group:other");
+    expect(otherGroup.status).toBe(200);
+    expect((await fetch(`${baseUrl}/protocol/v0/channel/runs/${requestId}?mode=live`, {
+      headers: { authorization: `Bearer ${(await otherGroup.json()).token}` }
+    })).status).toBe(404);
+    const closed = await fetch(`${baseUrl}/protocol/v0/channel/connections/${session_id}`, { method: "DELETE", headers: authHeaders });
+    expect(closed.status).toBe(200);
+    const expiringToken = runtime.channelGateway.issueScopedCapabilityToken({
+      channel_id: channelId, target: "live", principal_id: "user:dev",
+      max_audience_privacy_ceiling: "group:dev", allowed_modalities: ["text"],
+      expires_at_ts_ms: runtime.virtualClock.nowMs() + 1000
+    }, ownerToken);
+    const expiring = await fetch(`${baseUrl}/protocol/v0/channel/connections`, {
+      method: "POST", headers: { ...authHeaders, authorization: `Bearer ${expiringToken}` }, body: JSON.stringify(handshake)
+    });
+    expect(expiring.status).toBe(200);
+    const expiringId = (await expiring.json()).session_id;
+    expect(await online()).toContainEqual(expect.objectContaining({ session_id: expiringId }));
+    await expect.poll(online, { timeout: 3000 }).not.toContainEqual(expect.objectContaining({ session_id: expiringId }));
 
     const snapshotRes = await fetch(`${baseUrl}/api/studio/bootstrap`, { headers: adminHeaders });
     expect(snapshotRes.status).toBe(200);
     const { snapshot } = await snapshotRes.json();
-    const conversationId = JSON.stringify(["qq.napcat.dev", "group:dev", groupThread]);
+    const conversationId = JSON.stringify([channelId, "group:dev", groupThread]);
     expect(snapshot.conversations).toContainEqual(expect.objectContaining({
       conversationId,
-      umo: turnBody.resolvedRoute.umo,
-      label: turnBody.resolvedRoute.matchedRuleLabel,
-      profileName: turnBody.resolvedRoute.profileName,
+      umo: groupUmo,
+      label: "外部开发组路由",
+      profileName: "外部会话配置",
       audienceScope: "fixed_group"
     }));
     const history = await fetch(`${baseUrl}/api/studio/conversations/history?conversation=${encodeURIComponent(conversationId)}`, {
       headers: adminHeaders
     });
     expect(history.status).toBe(200);
-    expect((await history.json()).messages).toContainEqual(expect.objectContaining({ direction: 0, evidenceId: turnBody.event_id }));
+    expect((await history.json()).messages).toContainEqual(expect.objectContaining({ direction: 0, evidenceId: eventId }));
   });
 
   it("executes AstrBot-grade two-tier Providers (fetch/test/multi-key), Extension Config/Market/Install/Uninstall, MCP Probe, and disk SKILL.md CRUD end-to-end", async () => {

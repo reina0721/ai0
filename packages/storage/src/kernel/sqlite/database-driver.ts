@@ -752,6 +752,10 @@ export class CoordinatorStorageMutator implements ReadOnlyStorageView {
     return sessions.listSessionCheckpointRecords(this.#database, sessionId);
   }
 
+  checkpointedSessionSources(eventIds: readonly string[]): ReadonlySet<string> {
+    return sessions.checkpointedSessionSources(this.#database, eventIds);
+  }
+
   appendStepJournalRecord(record: StoredStepJournalRecord): void {
     sessions.appendStepJournalRecord(this.#database, record);
   }
@@ -910,6 +914,10 @@ export class CoordinatorStorageMutator implements ReadOnlyStorageView {
 
   listChannelRunEvents(channelId: string, audience: AudienceScope, principal?: string, thread?: string): StoredEventLogEntry[] {
     return events.listChannelRunEvents(this.#database, channelId, audience, principal, thread);
+  }
+
+  getChannelGreeting(channelId: string, audience: AudienceScope, principal: string, thread?: string) {
+    return events.getChannelGreeting(this.#database, channelId, audience, principal, thread);
   }
 
   saveChannelRunProcess(eventId: string, process: ChannelRunProcess): void {

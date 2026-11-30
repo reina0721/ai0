@@ -4,9 +4,11 @@ import type { InteractionOpportunityPool } from "@ai0/expression-core";
 import type { Ai0DaemonRuntime } from "./daemon-runtime.js";
 import type { SensoryCoverageUpdate } from "@ai0/perception-core";
 import { type BlackboardPolicy } from "@ai0/cognition-core";
-import { decodeLorebookSimulation, decodeProfileCard } from "./asset-bundler.js";
-import { extractGistCardsBeforeUnmount, HardForgetEngine, prepareKnowledgeLibrary, readConsoleStudioConfig } from "@ai0/storage";
+import { decodeProfileCard } from "./asset-bundler.js";
+import { projectCharacterIdentitySegments, selectLorebookEntries, simulateLorebookEntries } from "@ai0/sdk/character-card";
+import { extractGistCardsBeforeUnmount, HardForgetEngine, InstanceConsoleStudioConfigSchema, prepareKnowledgeLibrary, readConsoleStudioConfig } from "@ai0/storage";
 import { knowledgeAdmin } from "./knowledge-admin.js";
+import { channelDirectory } from "./channel-directory.js";
 import { type DaemonAdminHandlers, REGIONS, isRecord, bodyOf, strings, finite, rows, selected, selectKnowledgeTarget, targetMode, readRedactionLedgerCount } from "./admin-handler-context.js";
 
 export interface InstanceAdminResources {
@@ -50,10 +52,9 @@ export function createInstanceAdminHandlers({ opportunities }: InstanceAdminReso
       return { ...snapshot, ...requestPreview, compiled_prompt_text: requestPreview.promptText };
     },
     "channels.topology": (runtime, _request, context) => {
-      const { extensions, agent } = selected(runtime, context.target_instance);
+      const { agent } = selected(runtime, context.target_instance);
       return {
-        active_sessions: runtime.channelGateway.listConnections(context.target_instance),
-        channel_extensions: extensions.listPackages().filter((item) => item.manifest.facets.includes("channel.bridge")),
+        ...channelDirectory(runtime, context.target_instance),
         sensory_coverage: agent.sensoryCoverage.list()
       };
     },
@@ -92,17 +93,26 @@ export function createInstanceAdminHandlers({ opportunities }: InstanceAdminReso
       );
       return result.distilled;
     },
-    "instance.referenceBooks.simulate": async (runtime, request, context) => {
-      await runtime.refreshCapabilities();
+    "instance.referenceBooks.simulate": (runtime, request) => {
       const body = bodyOf(request.body);
-      const entries = Array.isArray(body.entries) ? body.entries : [];
-      return {
-        activated_entries: await decodeLorebookSimulation(
-          selected(runtime, context.target_instance).extensions,
-          entries,
-          String(body.utterance ?? "")
-        )
-      };
+      const utterance = String(body.utterance ?? "");
+      if (Array.isArray(body.entries) && body.referenceBooks === undefined) {
+        return { activated_entries: simulateLorebookEntries(body.entries, utterance) };
+      }
+      const studio = readConsoleStudioConfig(runtime.instanceDir).agentStudio;
+      const draft = InstanceConsoleStudioConfigSchema.shape.agentStudio.shape.referenceBooks.safeParse(
+        body.referenceBooks ?? studio.referenceBooks
+      );
+      if (!draft.success) return { status: 400, body: { error: "INVALID_REFERENCE_BOOK", issues: draft.error.issues } };
+      const card = studio.currentCharacterCard;
+      const activated = selectLorebookEntries({
+        card,
+        referenceBooks: draft.data,
+        messages: [{ role: "user", text: utterance }]
+      }, card ? projectCharacterIdentitySegments(card) : []);
+      return { activated_entries: activated.map(({ id, text, priority, matchedKey, depth, position, role, ignoreOnMaxContext }) => ({
+        id, content: text, priority, matched_key: matchedKey, depth, position, role, ignore_on_max_context: ignoreOnMaxContext
+      })) };
     },
     "instance.continuousState": async (runtime, request, context) => {
       const body = bodyOf(request.body);

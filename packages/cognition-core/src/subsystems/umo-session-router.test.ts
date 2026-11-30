@@ -119,6 +119,6 @@ describe("UMO session router", () => {
     expect(clamped.route.effectiveAudienceScope).toBe("public_all");
     expect(clamped.route.audienceDowngradedByCeiling).toBe(true);
     expect(clamped.route.socialMaskActive).toBe(true);
-    expect(clamped.route.socialMaskDampingPct).toBe(70);
+    expect(clamped.route).not.toHaveProperty("socialMaskDampingPct");
   });
 });

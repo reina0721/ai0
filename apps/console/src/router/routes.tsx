@@ -247,7 +247,7 @@ export const CONSOLE_ROUTES: readonly ConsoleRoute[] = Object.freeze([
 
   // 4. External Integrations (Pure Resource Pools)
   { id: "integrations.providers", domainId: "integrations", label: "服务提供商", path: "/integrations/providers", keywords: ["API", "Key", "DeepSeek", "OpenAI", "Ollama", "模型接入"] },
-  { id: "integrations.platforms", domainId: "integrations", label: "消息平台与交互通道", path: "/integrations/platforms", keywords: ["QQ", "Telegram", "Discord", "飞书", "通道", "交互通道", "Protocol"] },
+  { id: "integrations.platforms", domainId: "integrations", label: "消息平台与交互通道", path: "/integrations/platforms", keywords: ["通道", "交互通道", "客户端", "Protocol"] },
 
   // 5. Observability & System
   { id: "system.observability", domainId: "system", label: "决策轨迹与日志", path: "/system/observability", keywords: ["日志", "Trace", "遥测"] },

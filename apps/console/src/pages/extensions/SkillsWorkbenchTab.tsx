@@ -1,4 +1,4 @@
-import type { AgentSkillRecord, AudienceScope, CapabilityRisk } from "@ai0/protocol";
+import { AudienceScopeSchema, type AgentSkillRecord, type CapabilityRisk } from "@ai0/protocol";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
@@ -62,7 +62,7 @@ export function SkillsWorkbenchTab(props: { snapshot?: ConsoleLiveSnapshot }): R
   const [demeanor, setDemeanor] = useState("");
   const [toolsText, setToolsText] = useState("");
   const [risk, setRisk] = useState<CapabilityRisk>("read_only_safe");
-  const [scope, setScope] = useState<AudienceScope>("only_owner");
+  const [scope, setScope] = useState("only_owner");
   const [crystallize, setCrystallize] = useState(false);
   const [bodyMarkdown, setBodyMarkdown] = useState("");
   const [saving, setSaving] = useState(false);
@@ -132,6 +132,11 @@ export function SkillsWorkbenchTab(props: { snapshot?: ConsoleLiveSnapshot }): R
       ctx.showToast("请填写技能名称");
       return;
     }
+    const audience = AudienceScopeSchema.safeParse(scope.trim());
+    if (!audience.success) {
+      ctx.showToast("请输入 only_owner、public_all 或 group:<ID>。");
+      return;
+    }
     const payload = {
       slug: slug.trim() || undefined,
       displayName: displayName.trim(),
@@ -142,7 +147,7 @@ export function SkillsWorkbenchTab(props: { snapshot?: ConsoleLiveSnapshot }): R
         .map((s) => s.trim())
         .filter(Boolean),
       capabilityRisk: risk,
-      maxAudienceScope: scope,
+      maxAudienceScope: audience.data,
       crystallizeAsEpisodicMemory: crystallize,
       bodyMarkdown
     };
@@ -435,17 +440,13 @@ export function SkillsWorkbenchTab(props: { snapshot?: ConsoleLiveSnapshot }): R
             </WorkspaceField>
             <WorkspaceField>
               <span>最大受众范围</span>
-              <CompactSelect
+              <CompactInput
                 ariaLabel="技能最大受众范围"
                 value={scope}
                 disabled={isReadonlyEditing || !canWrite}
-                onChange={(v) => setScope(v as AudienceScope)}
-                options={[
-                  { value: "only_owner", label: "仅主账户私密 (only_owner)" },
-                  { value: "group:default", label: "受限群组 (group:default)" },
-                  { value: "public_all", label: "公开受众 (public_all)" }
-                ]}
+                onInput={setScope}
               />
+              <small>使用 only_owner、public_all 或授权通道的 group:&lt;ID&gt;。</small>
             </WorkspaceField>
           </WorkspaceGrid>
 

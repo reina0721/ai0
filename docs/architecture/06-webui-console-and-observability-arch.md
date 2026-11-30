@@ -4,9 +4,9 @@
 >
 > 本文档定义 `@ai0/console-webui` 的前端系统架构、五大正交平面路由树与四层配置解耦契约。借鉴 AstrBot v4 的清晰分层心智，同时保留 `ai0` 独有的无头认知微内核与 `.soul` 本地独立存档，严格遵循以下四大架构铁律：
 > 1. **四层正交解耦铁律（接入是接入、通用能力是通用能力、配置是配置）**：
->    - **外部接入层（Host Infrastructure Pool — `souls/host/infrastructure.json` + Secrets Vault）**：跨 `.soul` 实例共享的纯连接池。上游「服务提供商（`/integrations/providers`）」只管厂商模板、Base URL、API Key、可用 Model IDs 与连通性，严禁写死“主力对话/知识库精排”等业务角色；下游「消息平台与交互通道（`/integrations/platforms`）」只管 WebChat / QQ / Telegram / Discord / 飞书 / 外部 Protocol v0 客户端的连接状态与 Scoped Token，严禁混入防抖、注意力仲裁与语音编排。
+>    - **外部接入层（Host Infrastructure Pool — `souls/host/infrastructure.json` + Secrets Vault）**管理上游模型服务和下游外部客户端配置。上游「服务提供商（`/integrations/providers`）」管理地址、密钥、模型目录与连通性。下游「消息平台与交互通道（`/integrations/platforms`）」读取当前目标已注册的渠道切面和已认证的会话，并为自定义 Protocol v0 客户端签发连接授权。
 >    - **横向通用能力层（General Capabilities — `/capabilities/*`）**：长期记忆、知识库 RAG（按 ID 引用 `embedding`/ `rerank` 服务商）、语音与多模态（按 ID 引用 `tts`/ `stt` 服务商）、插件/MCP/技能/子代理各自独立维护。
->    - **核心配置与路由层（Configuration Profiles & UMO Router — `.soul/config/profiles.json`）**：在「配置文件与路由（`/config/profiles`、`/config/routing`）」中通过 ID 引用接入池模型、组装对话防抖/注意力门控、社交面具与挂载能力，默认极简展示主力对话模型，将 `W2/W3/W4/L0` 五脑区异构路由与算力代谢预算收于可折叠高级区，并通过 `UMO（平台:场合:会话）` 规则在运行期驱动五个正交核心协作执行话轮（`@ai0/agent-core` 编排、`@ai0/perception-core` 感知、`@ai0/cognition-core` 认知、`@ai0/expression-core` 表达、`@ai0/extension-core` 扩展治理）。
+>    - **核心配置与路由层（Configuration Profiles & UMO Router — `.soul/config/profiles.json`）**：在「配置文件与路由（`/config/profiles`、`/config/routing`）」中通过 ID 引用接入池模型、设置上下文预算、私有上下文访问限制及挂载能力，默认极简展示主力对话模型，将 `W2/W3/W4/L0` 五脑区异构路由与算力代谢预算收于可折叠高级区，并通过 `UMO（平台:场合:会话）` 规则在运行期驱动五个正交核心协作执行话轮（`@ai0/agent-core` 编排、`@ai0/perception-core` 感知、`@ai0/cognition-core` 认知、`@ai0/expression-core` 表达、`@ai0/extension-core` 扩展治理）。
 >    - **灵魂存档底座（`.soul`）**：角色人格、世界书、记忆图谱与审计轨迹严格落盘本地。
 > 2. **常驻多态外壳 + `<main>` 一体式圆角卡片路由视口盒子（`MainRoundedCardOutlet`）+ 五大正交平面导航**：外围由混合顶栏 + 左侧可折叠路由导航栏 + 右侧上下文检视副栏构成常驻壳层；左侧导航收敛为 **5 大分组 × 11 项核心模块**（`概览与对话`/ `核心配置`/ `通用能力`/ `外部接入`/ `调试与系统`），携带 `channel_id` 的交互插件页（如 `WebChat`）由 Cordis 宿主按启用状态动态挂载至 `概览与对话` 分组，其余扩展页动态挂载至 `通用能力` 分组。
 > 3. **后端能力确定性投射与安全主权围栏（`LIVE` vs. `SANDBOX`）**：正式实例硬锁物理时钟与核心脑区消融，实验性时间拨快、感官注入与消融回放仅在隔离沙盒副本解锁。
@@ -140,10 +140,10 @@ flowchart TB
 | 一级导航域 (Left Nav Rail) | 二级子路由路径 (`Route Path`) | 页面专职职责（每次在 `<main>` 圆角卡片盒子里仅渲染当前页） | 绑定的 UI/UX 视图母版 | 1:1 投射的后端架构模块 |
 | :--- | :--- | :--- | :--- | :--- |
 | **1. 全景态势与认知黑板**<br/>*(Overview & Blackboard)* | **`/dashboard`**<br/>*(控制台默认根首屏)* | **数字生命全景态势、活跃 `Channels` 星图摘要与系统健康总览首页**：展示当前 `.soul` 核心生命体征（心境波形/双轨精力水位/下次阈值唤醒倒计时）、当前在线具身 `Channels` 连接摘要与焦点所在交互通道、MVCC `state_rev` 与运行中 `W2` 行动任务、近期解锁里程碑、待审批人格/权限提醒快捷路由跳转入口 | **母版 II** | 全系统聚合遥测快照 |
-| | **`/dashboard/blackboard`** | **认知状态黑板（`<2500 Tokens`）槽位积木编排器、语境预设与 70% 社交面具模拟器页**：可视化拖拽编排黑板各认知槽位（Tier 0[锁死]/1/2、感官覆盖桶、情绪体感、Top-K 记忆、前瞻承诺、Lorebook、自定义认知器官槽）的 Token 预算上限与显著性门槛，切换场景语境预设；实时检视当前 `state_rev` 编译出的黑板全文，并一键对比 `only_owner` 私聊态 vs `public_all` 公开场合态（直观验证 `Social Mask Damper` 剥离私密叙事并衰减 70% 情绪） | **母版 III & II** | `01/02/03` 声明式黑板槽位编译器 (`blackboard_policy.yaml`) |
-| **2. 具身交互通道 (`Channels`) 与感官媒体中枢**<br/>*(Embodied Channels & Media)*<br/>`[正本清源的一等架构域]` | **`/integrations/platforms`** | **双向具身协议网关（`Protocol v0`）与在线 `InteractionChannel` 三平面能力星图页**：统一管理所有外部与内置具身运行环境（桌宠、Live2D/3D 客户端、QQ/TG/Discord IM 交互通道、游戏 Mod、Web 交互通道）的 Inbound 入站与 Outbound 反向拨号 WebSocket 连接、RTT 心跳延迟与 `Scoped Capability Token` 签发；点开任意 `InteractionChannel` 透视其 **`Sensors`（`ext.embodied.v1` 感官覆盖 `live_foveal / ambient_peripheral / on_demand / blind / stale / disconnected` 六态与防幻觉 TTL 倒计时、单帧 `frame_span_ms=0` 锁、预测编码竞争假设）**、**`Realizers`（支持的扩展、`attention.target` 与从 `expression_vocabulary` 协商的 `expression.tag` 和 `intensity`）** 与 **`Actuators`（运行期 `capabilities_updated` 动态动作热增删流与 `actuation_cue`）** | **母版 II** | `01` 公理一、`03`、`04-protocol` 1~4 |
-| | **`/config/profiles`** | **多 `InteractionChannel` 注意力焦点仲裁与主动搭话出口交互通道路由策略页**：专门配置当用户同时挂载多个 `InteractionChannel`（如桌面萌宠 + 手机 IM + 直播间）时的前台注意力焦点保持惯性窗口（`focus_hysteresis_window_ms: 4000` 防焦点高频横跳）、多端紧急度与场合优先级权重排序，以及主动搭话出口交互通道选择降级链（锁死 `never_broadcast_to_all_channels: true` 严禁全端同时弹窗广播铁律） | **母版 III** | `05` `cognition.attention_arbitrator` |
-| | ↳ 感知调校分区 | **L0 丘脑显著性门控、视神经感官习惯化（$\gamma_{\text{hab}}$）与话轮防抖聚合调校页**：可视化配置上行输入聚合防抖窗口（`1200ms` 连续短句合并、`lifecycle: "retract"` 欲言又止草稿感知）、视神经时空梯度习惯化衰减率 $\gamma_{\text{hab}}$（防静态 IDE 窗口焦点刷屏）、边缘视觉/表情最低置信度 `confidence` 与持续时长 `sustained_ms` 门控、瞬态生物特征 `ephemeral_blackboard` 15 分钟滑动窗口策略 | **母版 III** | `05` `perception.filter` & `02-cognitive` 1.2/1.3 & `04-protocol` 4.2 |
+| | **`/dashboard/blackboard`** | **认知状态黑板（`<2500 Tokens`）槽位积木编排器、语境预设与受众隔离预览**：可视化拖拽编排黑板各认知槽位（Tier 0[锁死]/1/2、感官覆盖桶、情绪体感、Top-K 记忆、前瞻承诺、Lorebook、自定义认知器官槽）的 Token 预算上限与显著性门槛，切换场景语境预设；实时检视当前 `state_rev` 编译出的黑板全文，并一键对比 `only_owner` 私聊态 vs `public_all` 公开场合态（检查私密叙事的出站范围） | **母版 III & II** | `01/02/03` 声明式黑板槽位编译器 (`blackboard_policy.yaml`) |
+| **2. 具身交互通道与感官媒体中枢** | **`/integrations/platforms`** | 展示已注册的渠道与已握手的会话。自定义客户端可使用 WebSocket `/protocol/v0/ws` 或 HTTP/SSE `/protocol/v0/channel/*` 接入。保存客户端配置后，可签发限定通道、主体、运行目标、受众与有效期的授权。渠道断开或会话过期后从在线列表移除。 | **母版 II** | `01`、`03`、`04-protocol` |
+| | **`/config/profiles`** | **会话配置**：选择模型、上下文预算和实例能力，支持明确限制私有上下文。各通道插件定义自己的唤醒与回复策略。 | **母版 III** | UMO 路由与扩展配置 |
+| | ↳ 感知门控 | 在对话感知门控扩展中配置消息合并时间窗、撤回事件处理和环境感知置信度。 | **母版 III** | `perception.filter` |
 | | **`/capabilities/multimodal`** | **多模态音视频媒体管线编排与三锚点具身演出调音台页（`expression.media_transcoder`）**：DAW 式可视化串联上行流式 ASR/视觉语义提取中间件与下行情感 TTS（GPT-SoVITS / FishAudio 等）+ 口型同步 `Visemes`；管理 `expression_vocabulary` 与已协商的 `actuation_cue`；内置 **`EmbodiedKeyframeTimeline`（`pre_speech` 的 `attention.target` $\rightarrow$ `on_substring` 的 `expression.tag` 与 `intensity` $\rightarrow$ `on_utterance_end` 的 `actuation_cue` 与 `linger_ms`，同步显示 `coverage`（含 `blind`））三锚点关键帧预览** 与音频回路试听器 | **母版 III** | `05` `expression.media_transcoder` / `expression.realizer` & `04-protocol` 2 |
 | | **`/system/simulator`** | **内置虚拟交互通道与多模态感官调试模拟器页（Mock InteractionChannel & Sensor Simulator）**：供创作者在无需启动外部 Unity/Live2D/IM 客户端的情况下，直接在控制台模拟任意 `venue_type / audience_scope / principal` 的虚拟交互通道握手，一键注入模拟触觉（戳头）、视觉语义（皱眉/竞争假设）、流式打断（指定 `spoken_char_offset`）或动态增删 `Actuators`，并联动右侧 8 步决策轨迹副栏验证内核响应 | **母版 I & II** | `05` 第五章创作者调试沙盒 |
 | | **插件声明的本地路径** | WebChat 提供 `/webchat`。可用路由随插件启用、禁用、卸载及资源校验结果更新。 | **母版 I** | `05` `channel.bridge` / `perception.ingress` / `expression.realizer` / `console.surface` |
@@ -180,9 +180,9 @@ flowchart TB
 1. **全景态势总览大盘（`/dashboard` — 控制台默认根首屏）**：
    * 在 `<main>` 圆角卡片大盒子内部，顶部展示一行高凝练的**四维生命体征条（Vital Pulse Strip）**：当前活跃 `.soul` 实例与运行时长、快慢情绪/心境实时微波形、双轨精力液位（昼夜生理精力 $E_{\text{circadian}}$ + Token 算力代谢精力 $E_{\text{metabolic}}$）、以及反解出的下一精确阈值唤醒时刻 $t_{\text{next}}$ 倒计时；
    * 中部显示网关报告的活跃连接。可打开的网页入口来自可用插件页面，两者单独查询。
-2. **认知状态黑板槽位积木编排器与 70% 社交面具阻尼模拟器（`/dashboard/blackboard` — `BlackboardSlotComposer`）**：
+2. **认知状态黑板槽位积木编排器与受众隔离预览（`/dashboard/blackboard` — `BlackboardSlotComposer`）**：
    * **`Tier-V1` 积木编排层**：将 `blackboard_policy.yaml` 中的 9 大认知槽位渲染为可拖拽调节预算比例的彩色积木条（顶部 `slot.tier0_safety_invariants` 强制带金锁固定置顶不可缩减），并提供 `[🌱 日常陪伴预设 (2200 Tokens)]`、`[🌌 深度长谈预设 (3600 Tokens)]`、`[🎮 游戏低延迟预设 (1200 Tokens)]` 一键切换胶囊；
-   * **公私场合双态对比模拟器（`only_owner` vs. `public_all` Social Mask Preview）**：提供一键对比开关——左侧展示当 `Audience == 'only_owner'` 时编译出的完整黑板快照；右侧实时展示当切换至 `Audience == 'public_all'`（如公开直播间）时，黑板编译器如何**由确定性代码自动剥离所有 `only_owner` 级别的 `narrative.md` 段落、隐藏私密 `mood_attribution` 心境成因，并开启 `Social Mask Damper` 将情绪波动衰减 $70\%$**！
+   * **公私场合双态对比模拟器（`only_owner` 与 `public_all`）**：提供一键对比开关——左侧展示当 `Audience == 'only_owner'` 时编译出的完整黑板快照；右侧实时展示当切换至 `Audience == 'public_all'`（如公开直播间）时，黑板编译器如何**由确定性代码自动剥离所有 `only_owner` 级别的 `narrative.md` 段落、隐藏私密 `mood_attribution` 心境成因**。
 
 ---
 
@@ -194,14 +194,14 @@ flowchart TB
 
 1. **双向具身协议网关与在线 `InteractionChannel` 三平面能力星图（`/integrations/platforms` — `EmbodimentStarMapCard`）**：
    * 统一管理 **Inbound（入站连接）** 与 **Outbound（反向拨号远端交互通道）** 两类通道会话、RTT 延迟与话轮防抖状态机（`Idle / Debouncing 1200ms / Streaming / Interrupted`）；
-   * 点击任意在线 `InteractionChannel`（无论是外部桌面萌宠、Unity 3D 客户端、QQ 桥接器还是内置 `builtin.webchat`），展开其 **`Sensors / Realizers / Actuators` 三平面实时透视台**：
+   * 在线 `InteractionChannel` 使用握手清单上报 **`Sensors / Realizers / Actuators`**：
      * **平面 1：`Sensors` 与感官覆盖**：按 `source_key` 投射 `ext.embodied.v1` 的 `coverage` 状态：`live_foveal`、`ambient_peripheral`、`on_demand`、`blind`、`stale`、`disconnected`。未授权传感器锁定为 `blind`。保留 `ext.perception.v1` 的 `freshness_ttl_ms` 倒计时、`frame_span_ms == 0` 防连续动作推断锁与 `competing_hypotheses`。
      * **平面 2：`Realizers` 与动态具身表现力词典（`expression_vocabulary`）**：展示支持的扩展命名空间、最近的 `degraded_extensions`、当前 `attention.target` 及从词典协商的 `expression.tag` 与 `intensity`。
      * **平面 3：`Actuators` 运行期动态动作热更新流**：实时反映交互通道通过 `ControlSignal(capabilities_updated)` 随场景切换动态增删的端侧动作集合与 `requires_local_user_consent` 端侧确认锁，并显示发往已协商动作能力的 `actuation_cue`。
-2. **多 `InteractionChannel` 注意力焦点仲裁与主动搭话防广播路由（`/config/profiles`）**：
-   * 可视化调节 `focus_hysteresis_window_ms: 4000`（话轮保持惯性窗口，防止多端同时发消息时注意力高频横跳）、拖拽排序多场合抢占权重，并配置主动搭话首选交互通道降级链（顶部常驻 **`never_broadcast_to_all_channels: true` 严禁全端同时弹窗广播** 代码硬锁徽章）。
-3. **L0 丘脑显著性门控、感官习惯化（$\gamma_{\text{hab}}$）与防抖聚合调校台（`/config/profiles` — `ThalamicGateDebounceTuner`）**：
-   * 提供视神经时空变化率习惯化衰减曲线 $S_{\text{eff}}(t) = S_{\text{raw}} \cdot e^{-\gamma_{\text{hab}} \Delta t_{\text{unchanged}}}$ 的交互式滑块、上行 `1200ms` 话轮防抖合并窗口、`lifecycle: "retract"` 欲言又止草稿捕获开关、视觉语义事件最低置信度 `confidence` 与持续时长 `sustained_ms` 门控滑块，以及瞬态生物特征 `ephemeral_blackboard` 15 分钟滑动窗口（不落永久日志防情绪监控档案）状态监控。
+2. **会话路由（`/config/routing`）**：用通道、场合和会话标识匹配 Profile，并以通道授权校验有效受众。渠道扩展负责提及唤醒、回复选择和限频。
+
+   AIRI 的 Telegram bot 在自己的注意力处理器中判断提及、触发词、冷却和随机回复，Discord 适配器则判断私信或提及。ai0 沿用这条职责边界。宿主验证扩展提交事件的主体与受众，Console 依据注册的渠道和已认证的连接展示可用性。[Telegram 注意力处理器](https://github.com/moeru-ai/airi/blob/3c360cbd6226907e05f183e3c5e962557fd41dbe/integrations/telegram-bot/src/bots/telegram/agent/attention-handler.ts) · [Discord 适配器](https://github.com/moeru-ai/airi/blob/3c360cbd6226907e05f183e3c5e962557fd41dbe/integrations/discord-bot/src/adapters/airi-adapter.ts#L211-L222)
+3. **感知门控扩展**：启用对话感知门控插件后，按插件配置处理合并时间窗、撤回事件和环境感知置信度。
 4. **多模态音视频媒体管线与三锚点具身演出调音台（`/capabilities/multimodal` — `EmbodiedKeyframeTimeline`）**：
    * DAW 式可视化串联 `onUpstreamMediaFrame`（流式 ASR / 语气识别 / 视觉提取）与 `onDownstreamExpression`（GPT-SoVITS / FishAudio 情感 TTS + 口型同步 `Visemes`）；
    * **`ext.embodied.v1` 三锚点关键帧**：`pre_speech` 调试 `attention.target`（`interlocutor`、`referenced_subject`、`ambient_environment`、`inward_withdrawn` 或 `anchor:<id>`），`on_substring:<核心词>` 调试从 `expression_vocabulary` 协商的 `expression.tag` 与 `intensity`，`on_utterance_end` 调试 `actuation_cue` 与保持时长 `linger_ms`。时间轴同步显示 `coverage`，包括未授权传感器的 `blind`。
@@ -283,7 +283,7 @@ flowchart LR
 2. **共同经历里程碑画廊、纪念日日历与正向剧情触发器工坊（`MilestoneRitualTimeline` — `milestones_and_rituals.yaml`）**：
    * 以温暖的时间轴画廊展示已达成的共同经历里程碑（如初识纪念、相伴 30/100 天、共同攻克第 10 个任务、主人与角色生日）；
    * 支持零代码可视化新增正向里程碑触发规则（满足条件时自动提议解锁新称呼、新声线样本或纪念日问候约定；UI 与后端双重锁死禁止任何“未上线扣分/冷暴力”暗黑规则）。
-3. **跨平台身份显式密码学配对图谱**：生成一次性配对验证码，将 WebChat、QQ、Telegram、Discord 等平台账号显式确认合并至 `owner_verified` 或 `bound_friend:<id>`（严禁 LLM 凭语气猜身份）。
+3. **外部渠道身份绑定**由 Owner 为具体通道和主体签发授权，宿主以已验证的主体、受众和作用域访问会话。
 
 ---
 
@@ -539,7 +539,7 @@ steps:
 | `GET/POST /api/admin/v1/cards` | REST | 宿主 | 列出静态角色卡、新建空白卡或导入 CCv2/CCv3，保留未知 `extensions.<namespace>`。 |
 | `POST /api/admin/v1/souls/awaken` | REST | 宿主 | Owner 显式从静态卡创建独立实例，记录 `origin_card_id`。 |
 | `GET /api/admin/v1/telemetry/stream` | SSE | `live` \| `sandbox:*` | `/dashboard`、`/runtime/terminal`、右侧检视副栏：实时推送 `VerifiableTurnTrace`（8步轨迹）、四轨遥测终端流、视神经感官覆盖桶 TTL、发言机会池 `InteractionOpportunity` 与 `W2` 行动进度 |
-| `POST /api/admin/v1/blackboard/compile-preview` | REST | `live` \| `sandbox:*` | `/dashboard/blackboard`：读写 `blackboard_policy.yaml` 槽位预算配比与语境预设，并请求指定 `Audience`（`only_owner` vs `public_all` 70% 社交面具阻尼）下的实时黑板编译预览 |
+| `POST /api/admin/v1/blackboard/compile-preview` | REST | `live` \| `sandbox:*` | `/dashboard/blackboard`：读写 `blackboard_policy.yaml` 槽位预算配比与语境预设，并请求指定 `Audience`（`only_owner` 和 `public_all` 的受众隔离）下的实时黑板编译预览 |
 | `GET /api/admin/v1/channels/topology` | REST | `live` \| `sandbox:*` | `/integrations/platforms`、`/config/profiles`、`/capabilities/multimodal`：管理 Inbound/Outbound `Channels` 连接与三平面能力（含 `expression_vocabulary` 表现力词典）、签发 `Scoped Capability Token`、配置多端注意力仲裁、丘脑门控与媒体管线 |
 | `POST /api/admin/v1/soul/distill` | REST | `live` \| `sandbox:*` | `/soul/distiller`、`/extensions/marketplace`：上传解析 SillyTavern V2/V3 角色卡返回四路分馏与越狱清洗红绿 Diff 预览；或执行代码级强制脱敏打包导出 `.soul-template / .ai0-skill / .ai0-flow` 社区分享包 |
 | `GET/PATCH /api/admin/v1/soul/homeostasis` | REST | `live` \| `sandbox:*` | `/soul/homeostasis`：配置 24h 作息生物钟锚点、快慢情绪二阶耦合参数（$\lambda_{\text{emo}}, \lambda_{\text{mood}}, v_{\text{base}}$）、主动搭话配额/退避策略，查询 `next_wakeup_ts_ms` 与冬眠扣除记录 |
@@ -604,7 +604,7 @@ steps:
 | | **15. `PolymorphicContextInspector`** | 右侧三态可折叠上下文检视副栏（`48px` 迷你工具栏 $\leftrightarrow$ `400px` 单栏白盒检视抽屉 $\leftrightarrow$ `540px` 沙盒 A/B 双栏并列对比抽屉） |
 | | **16. `TelemetryMetricStrip` & `FirstBootOnboardingModal`** | 位于 `<main>` 圆角卡片盒子内部顶端的紧凑水平态势指标带 + Zero-Preset 上线引导弹窗，通过 `GET /readyz` 一一呈现 §1.2 的 `L0_UNCLAIMED` 至 `L5_LIVE_READY`，每次提交后从 `@ai0/daemon` 重新读取。`GET /healthz` 独立表示进程存活，`localStorage` 不保存生命周期状态 |
 | | **17. `CommandPaletteModal`** | `Ctrl+K / ⌘K` 全局命令面板，支持秒级路由跳转全部 30 条页面、检索记忆血缘节点、切换 `.soul` 实例或一键派生沙盒副本 |
-| **Layer 3**<br/>**复杂参数降维可视化与数字生命领域组件**<br/>*(16 项)* | **18. `BlackboardSlotComposer`** | `<2500 Token` 认知状态黑板槽位积木拖拽编排器、场景语境预设切换器与 `only_owner` vs `public_all` 70% 社交面具阻尼实时对比模拟器 |
+| **Layer 3**<br/>**复杂参数降维可视化与数字生命领域组件**<br/>*(16 项)* | **18. `BlackboardSlotComposer`** | `<2500 Token` 认知状态黑板槽位积木拖拽编排器、场景语境预设切换器与 `only_owner` 和 `public_all` 的受众隔离实时对比模拟器 |
 | | **19. `EmbodimentStarMapCard`** | 双向 `InteractionChannel` 连接星图 + `Sensors`（视神经感官覆盖桶 `live_foveal/stale` 与 TTL 倒计时）/ `Realizers`（含动态表现力词典） / `Actuators`（动态动作热更新）三平面透视器 |
 | | **20. `ThalamicGateDebounceTuner`** | L0 丘脑显著性门控、感官习惯化 $\gamma_{\text{hab}}$ 衰减曲线、`1200ms` 话轮防抖聚合状态机与 `ephemeral_blackboard` 15 分钟滑动窗口调校器 |
 | | **21. `EmbodiedKeyframeTimeline`** | `ext.embodied.v1` 三锚点关键帧（`pre_speech -> on_substring -> on_utterance_end`），含 `attention.target`、协商后的 `expression.tag` 与 `intensity`、`actuation_cue` 和 `coverage`（含 `blind`）+ `ext.media.sideband.v1`（`char_offset_timestamps_ms` 音频毫秒时间戳到单字偏移 `spoken_char_offset` 二分反算标尺与口型 `viseme_frames`）排练调音条 |

@@ -75,13 +75,19 @@ test("verifies five-plane navigation and orthogonal Providers, Platforms, and Pr
   await nav.getByRole("link", { name: "配置文件与路由", exact: true }).click();
   await expect(page).toHaveURL(/\/config\/profiles$/);
   await expect(page.getByRole("heading", { name: "配置文件 (Profiles)" })).toBeVisible();
-  await expect(page.getByText("2. 对话节奏、防抖与注意力门控")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "2. 上下文与能力" })).toBeVisible();
+  await expect(page.getByText("限制此配置访问私有上下文")).toBeVisible();
+  await expect(page.getByText(/@ 提及触发回复|昵称唤醒触发|每分钟回复速率|社交面具情绪阻尼/)).toHaveCount(0);
   if (screenshotDir) {
     await page.screenshot({ path: `${screenshotDir}/profiles-reborn.png`, animations: "disabled" });
   }
 
   await page.locator(".ai0-workspace-tab", { hasText: "会话路由规则 (UMO)" }).click();
   await expect(page).toHaveURL(/\/config\/routing$/);
+  await expect(page.getByText("group:default", { exact: true })).toHaveCount(0);
+  await expect(page.locator('[data-test-umo-route="true"]')).toBeDisabled();
+  await page.getByRole("textbox", { name: "来源通道 ID" }).fill("browser-fixture-channel");
+  await page.getByRole("textbox", { name: "通道受众上限" }).fill("group:browser-fixture");
   await page.locator('[data-test-umo-route="true"]').click();
   await expect(page.locator('[data-umo-test-result="true"]')).toBeVisible();
 

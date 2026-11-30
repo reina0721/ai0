@@ -315,27 +315,12 @@ export function createDefaultInstanceArchiveConfig(createdAt: string, displayNam
     defaultReferenceBook: { book_id: "ref.default", title: "Reference context", entries: [] },
     defaultOrchestrationFlow: {
       attention_focus_arbitration: {
-        focus_hysteresis_window_ms: 4_000,
-        priority_order: [
-          {
-            match: { event_urgency: "urgent_priority" },
-            action: "preempt_immediately"
-          },
-          {
-            match: {
-              principal: "owner_verified",
-              venue_type: "private_1on1"
-            },
-            weight: 100
-          }
-        ]
+        focus_hysteresis_window_ms: 0,
+        priority_order: []
       },
       proactive_routing_policy: {
         never_broadcast_to_all_channels: true,
-        preferred_target_selection: [
-          "last_active_private_channel_within_2h",
-          "fallback_primary_im_private"
-        ]
+        preferred_target_selection: []
       },
       cross_plugin_triggers: []
     },

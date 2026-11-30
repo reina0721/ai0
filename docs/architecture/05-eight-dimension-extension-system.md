@@ -15,7 +15,7 @@
 | `extension.*` | `extension.asset_codec` | 资产接点命名，实际消费由宿主接点及载体适配决定。 |
 | `custom.<ns>.*` | 第三方自定义多提供方切面与 `HookPoint` | 支持 `runWaterfallHook` 瀑布变换与 `runBroadcastHook` 事件广播，异常自动包级熔断隔离。 |
 
-“躯壳 (Shell)”将输入输出传输和化身表现绑定，导致纯文本桥也要承担设备与动作语义。交互通道 `InteractionChannel` 以 `channel_id` 标识双向端点，具身表现切面 `EmbodimentSurface` 由 `capabilities.embodiment_surface` 独立声明。WebChat v1 顶栏静态头像对应 `null`，Terminal 与 NapCat OneBot QQ 桥同样可收发文本。经授权的普通交流意图由 `RealizerVocabularyNegotiator` 协商为 `fallback_text`。未来 WebChat 顶栏动画或 `desktop_stage` 接入可在 `expression.realizer` 声明新 token，现有核心按词表绑定关键帧。静默、动作授权与受众检查贯穿两种交付。
+交互通道 `InteractionChannel` 以 `channel_id` 标识双向端点，具身表现切面 `EmbodimentSurface` 由 `capabilities.embodiment_surface` 独立声明。仓内 WebChat 和 Terminal 支持文本收发。WebChat v1 顶栏静态头像对应 `null`。经授权的普通交流意图由 `RealizerVocabularyNegotiator` 协商为 `fallback_text`。渠道扩展可在 `expression.realizer` 声明词表，核心按协商结果绑定关键帧。静默、动作授权与受众检查贯穿两种交付。
 
 ## 二、清单与 SDK
 

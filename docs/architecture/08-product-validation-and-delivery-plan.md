@@ -23,7 +23,7 @@ flowchart LR
 | Stage 2 · `labs/stage2-airi-dissection` | `ScopedContextRegistry` 在超过 `freshnessTtlMs`、断连或撤权时分别进入 `stale`、`disconnected`、`blind`，禁止读取旧载荷，跨 `AudienceScope` 查询无结果。`ReflexGate` 抑制重复例行信号，断言 `llmTokens: 0` 与 `suppressedRoutineCount` 增量。`CharacterCardResolver` 保留未知 `extensions.<namespace>` 的嵌套值，交错验证 `Inherit / Override` 与全局配置稳定性。 |
 | Stage 3 · `labs/stage3-perception-expression` | 冻结 Stage 1。经 `EmbodimentAffordanceRegistry` 注册自定义模态并核对六元组。用 `TurnLifecycleGate` 回放 `activity / interim / commit / retract`，仅有效 commit 进入提交路径，撤回使目标输入失效。`ChronoceptiveSignalSynthesizer` 对重叠冬眠只扣一次。`CommunicativeIntentEnvelope` 经 `RealizerVocabularyNegotiator` 在找不到符合受众、静默或动作要求的通道时进入 `held_pending_compliant_channel`。`GroundingReceiptTracker` 收到 `silenced` 即停止播放，`done` 后按已交付水位回收未说内容（`unsaidRemainder`），重复回执只结算一次。 |
 | Stage 4 · `labs/stage4-universal-derivation` | 冻结 Stages 1–3。对 `ContinuousStateMetaEngine` 置换同刻冲量并核对值域、复演和检查点还原。执行下表四条跨具身场景，覆盖 `EpistemicMemoryFirewall` 和 `cognition.*` 认知器官扩展包。 |
-| Stage 5 · `labs/stage5-composite-channel-facets` | WebChat 文本和新增具身词表协商，NapCat 面向正确受众收发，重载淘汰旧注册，故障和半途激活按包清理。 |
+| Stage 5 · `labs/stage5-composite-channel-facets` | WebChat 文本和新增具身词表协商，外部 Protocol v0 客户端面向正确受众收发，重载淘汰旧注册，故障和半途激活按包清理。 |
 | Stage 6 · `labs/stage6-mechanism-policy-ablation` | CLI 在输入的虚拟时间运行，策略等待 0 ms，工具接地可核验、状态为空、撤稿中性。陪伴配置验证 1200 ms 合并、作息与耦合、焦点迟滞和词表约束、递归世界书预算。热消融检查旧缓存不会补发。 |
 | Stage 7 · `labs/stage7-public-contracts` | 从公开 SDK 与各核入口验证作者契约、替换模型提供方、无模型复用同一服务、撤权及空装配。 |
 | 主仓 Clean-Slate V1 | 在空卷启动真实 daemon、网关、控制台和 `builtin.webchat`，完成第二节和全部发布门禁。以探针序列、实际传输回执、脱敏轨迹、数据库断言和导出包清单作为证据。 |

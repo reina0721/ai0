@@ -59,8 +59,6 @@ export function updateStudioConfig(
     hour: a.hour,
     energy: a.energy
   }));
-  const primaryPlatform = saved.platforms.find((p) => p.enabled) ?? saved.platforms[0];
-  if (primaryPlatform) runtime.mutableState.debounceWindowMs = primaryPlatform.debounceMs;
 
   try {
     const identityPath = join(runtime.instanceDir, "identity.yaml");

@@ -12,3 +12,5 @@ export * from "./character.js";
 export * from "./library.js";
 export * from "./codec.js";
 export * from "./distill.js";
+export * from "./context.js";
+export * from "./lorebook.js";

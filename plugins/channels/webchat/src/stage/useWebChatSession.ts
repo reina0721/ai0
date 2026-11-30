@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Ai0StageMode } from "@ai0/sdk";
+import type { ChannelGreetingOptions } from "@ai0/protocol";
 import {
   createWebChatProtocolApi, isFinishedChatRun, spokenCharOffset, WebChatHttpError,
   type WebChatHistoryTurn, type WebChatReceipt, type WebChatRun, type WebChatStatus, type WebChatStreamChunk
@@ -95,12 +96,13 @@ export function useWebChatSession(
   );
   const targetInstance = mode === "sandbox" ? "sandbox:console" : "live";
   const storageKey = `ai0:webchat:hidden:${instanceId}:${targetInstance}`;
+  const greetingKey = JSON.stringify(["ai0.webchat.greeting", instanceId, channelId, targetInstance]);
   const active = useRef<ActiveRun | null>(null);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const currentTurns = useRef(turns);
   currentTurns.current = turns;
   const [hiddenTurns, setHiddenTurns] = useState<string[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(true);
   const [historyError, setHistoryError] = useState(false);
   const [historyRequest, setHistoryRequest] = useState(0);
   const [running, setRunning] = useState(false);
@@ -109,6 +111,9 @@ export function useWebChatSession(
   const [stopping, setStopping] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [needsRecovery, setNeedsRecovery] = useState(false);
+  const [greeting, setGreeting] = useState<ChannelGreetingOptions>();
+  const [greetingIndex, setGreetingIndex] = useState<number>();
+  const chosenGreeting = greeting?.options.find(option => option.index === greetingIndex) ?? greeting?.options[0];
   const visibleTurns = useMemo(() => {
     const hidden = new Set(hiddenTurns);
     return turns.filter((turn) => !hidden.has(turn.key) && (!turn.eventId || !hidden.has(turn.eventId)));
@@ -217,8 +222,9 @@ export function useWebChatSession(
         setHistoryError(false);
       }
       const initialKeys = new Set(currentTurns.current.map(turn => turn.key));
-      void api.history(controller.signal).then(({ turns: history }) => {
+      void api.history(controller.signal).then(({ turns: history, greeting: nextGreeting }) => {
         if (controller.signal.aborted) return;
+        setGreeting((current) => current?.revision === nextGreeting?.revision ? current : nextGreeting);
         const targetHistory = history.filter((turn) => turn.targetInstance === targetInstance);
         setTurns((current) => mergeHistory(targetHistory.map(fromHistory), current, initialKeys, active.current?.requestId));
         const pending = targetHistory.filter(turn => turn.requestId && (turn.status === "suspended_for_approval" || (!turn.status && !turn.receipt))).at(-1);
@@ -240,6 +246,22 @@ export function useWebChatSession(
     return () => { clearInterval(timer); controller.abort(); };
   }, [api, authToken, historyRequest, recover, storageKey, targetInstance, visible]);
 
+  useEffect(() => {
+    if (!greeting) return;
+    try {
+      const saved = localStorage.getItem(greetingKey);
+      setGreetingIndex(greeting.options.find(option => saved === `${greeting.revision}:${option.index}`)?.index);
+    } catch {
+      setGreetingIndex(undefined);
+    }
+  }, [greeting, greetingKey]);
+
+  const selectGreeting = (index: number) => {
+    if (!greeting?.options.some(option => option.index === index) || turns.length > 0) return;
+    setGreetingIndex(index);
+    try { localStorage.setItem(greetingKey, `${greeting.revision}:${index}`); } catch { /* Storage can be disabled. */ }
+  };
+
   const reportDisplayed = useCallback((requestId: string | undefined, text: string, isVisible: boolean) => {
     const run = active.current;
     if (!run || run.requestId !== requestId || !isVisible) return;
@@ -258,6 +280,9 @@ export function useWebChatSession(
   const send = useCallback(async (draft: string) => {
     const text = draft.trim();
     if (!text || !authToken || active.current) return;
+    const selected = !currentTurns.current.some(turn => turn.eventId || turn.status !== "failed") && greeting && chosenGreeting
+      ? { revision: greeting.revision, index: chosenGreeting.index }
+      : undefined;
     const run = newRun(newRequestId());
     active.current = run;
     setNotice(null);
@@ -274,7 +299,7 @@ export function useWebChatSession(
 
     let reader: ReadableStreamDefaultReader<WebChatStreamChunk> | undefined;
     try {
-      reader = (await api.open(run.requestId, text, run.stream.signal)).getReader();
+      reader = (await api.open(run.requestId, text, run.stream.signal, selected)).getReader();
       for (let next = await reader.read(); !next.done; next = await reader.read()) {
         if (active.current !== run) return;
         const chunk = next.value;
@@ -296,13 +321,22 @@ export function useWebChatSession(
           throw new Error(chunk.errorText);
         }
       }
-    } catch {
+    } catch (error) {
       if (active.current !== run) return;
+      if (error instanceof WebChatHttpError &&
+          (error.message === "CHANNEL_GREETING_CHANGED" || error.message === "CHANNEL_GREETING_ALREADY_SELECTED")) {
+        active.current = null;
+        setRunning(false);
+        updateTurn(run, { status: "failed" });
+        setNotice("开场白或会话已更新。请取回这条消息，再继续对话。");
+        setHistoryRequest((request) => request + 1);
+        return;
+      }
     } finally {
       reader?.releaseLock();
     }
     if (active.current === run && !run.stopping && !run.ready) await recover(run);
-  }, [acceptStatus, api, authToken, recover, updateTurn]);
+  }, [acceptStatus, api, authToken, chosenGreeting, greeting, recover, updateTurn]);
 
   const stop = useCallback(async () => {
     const run = active.current;
@@ -356,6 +390,9 @@ export function useWebChatSession(
 
   return {
     turns: visibleTurns,
+    greeting: turns.length === 0 && greeting && chosenGreeting
+      ? { options: greeting.options, index: chosenGreeting.index, text: chosenGreeting.text, select: selectGreeting }
+      : undefined,
     hasHiddenHistory: hiddenTurns.length > 0,
     historyLoading,
     historyError,

@@ -1,6 +1,7 @@
 import type { SdkCognitionContextContributor } from "@ai0/sdk";
 import {
   distillSillyTavernCard as distillCharacterCard,
+  simulateLorebookEntries,
   toDistilledSillyTavernCardV1,
   type CharacterCardInput,
   type DistilledSillyTavernCardV1
@@ -13,7 +14,8 @@ export function distillSillyTavernCard(rawCard: CharacterCardInput): DistilledSi
 }
 
 export interface LorebookSimEntry {
-  id: string;
+  id?: string;
+  entry_id?: string;
   keys?: string[];
   key?: string[];
   secondary_keys?: string[];
@@ -21,6 +23,7 @@ export interface LorebookSimEntry {
   priority?: number;
   enabled?: boolean;
   recursive_depth?: number;
+  max_token_budget?: number;
 }
 
 export interface ActivatedLoreEntry {
@@ -40,44 +43,8 @@ export class LorebookMatcher {
     this.maxDepth = Math.max(0, options.maxDepth ?? 3);
   }
 
-  match(utterance: string): ActivatedLoreEntry[] {
-    const activeEntries = this.entries
-      .filter((e) => e.enabled !== false && Boolean(e.content?.trim()))
-      .sort((a, b) => (b.priority ?? 50) - (a.priority ?? 50));
-
-    const activated: ActivatedLoreEntry[] = [];
-    const visited = new Set<string>();
-    let frontierText = utterance.toLowerCase();
-
-    for (let depth = 0; depth <= this.maxDepth; depth += 1) {
-      const newlyTriggered: string[] = [];
-      for (const entry of activeEntries) {
-        const entryId = entry.id;
-        if (visited.has(entryId)) continue;
-        if (depth > (entry.recursive_depth ?? this.maxDepth)) continue;
-        const primaryKeys = (entry.keys ?? entry.key ?? []).filter(Boolean);
-        const hitKey = primaryKeys.find((k) => frontierText.includes(k.toLowerCase()));
-        if (!hitKey) continue;
-        const secondaryOk = (entry.secondary_keys ?? []).every((sk) =>
-          frontierText.includes(sk.toLowerCase())
-        );
-        if (!secondaryOk) continue;
-
-        visited.add(entryId);
-        activated.push({
-          id: entryId,
-          matched_key: hitKey,
-          depth,
-          priority: entry.priority ?? 50,
-          content: entry.content
-        });
-        newlyTriggered.push(entry.content.toLowerCase());
-      }
-      if (newlyTriggered.length === 0) break;
-      frontierText = newlyTriggered.join("\n");
-    }
-
-    return activated;
+  match(utterance: string, maxLoreTokens?: number): ActivatedLoreEntry[] {
+    return simulateLorebookEntries(this.entries, utterance, this.maxDepth, maxLoreTokens);
   }
 
   toContextContributor(options: { slotId?: string; priority?: number } = {}): SdkCognitionContextContributor {
@@ -90,10 +57,9 @@ export class LorebookMatcher {
           .reverse()
           .find((turn) => turn.role === "user");
         if (!lastUserTurn?.text || maxTokens <= 0) return null;
-        const hits = this.match(lastUserTurn.text);
+        const hits = this.match(lastUserTurn.text, maxTokens);
         if (hits.length === 0) return null;
-        const charBudget = Math.max(1, Math.floor(maxTokens * 2.5));
-        const text = hits.map((hit) => hit.content).join("\n").slice(0, charBudget);
+        const text = hits.map((hit) => hit.content).join("\n");
         return text ? { slot_id: slotId, text } : null;
       }
     };
@@ -105,5 +71,5 @@ export function simulateLorebookActivation(
   utterance: string,
   maxDepth = 3
 ): ActivatedLoreEntry[] {
-  return new LorebookMatcher(entries, { maxDepth }).match(utterance);
+  return simulateLorebookEntries(entries, utterance, maxDepth);
 }

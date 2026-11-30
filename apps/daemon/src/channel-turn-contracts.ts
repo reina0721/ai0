@@ -24,6 +24,8 @@ export interface ChannelTurnExecutionOptions {
   deferDeliveryReceipt?: boolean;
   enableUserQuestions?: boolean;
   enableOwnerWorkspaceTools?: boolean;
+  greetingIndex?: number;
+  greetingRevision?: string;
   scheduledOrigin?: { taint: TaintLevel; sourceEventId: string; scheduleId: string };
   replayScheduledEvent?: boolean;
   resume?: { checkpointId: string; decision: ApprovalResumeDecision };

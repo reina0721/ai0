@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 
 test("authors and saves a blank card, then edits and exports one of two independent instances", async ({ page, request }) => {
   page.setDefaultTimeout(10_000);
@@ -103,5 +105,99 @@ test("authors and saves a blank card, then edits and exports one of two independ
       const restored = await request.post("/api/admin/v1/instances/select", { headers, data: { id: originalId }, timeout: 5_000 });
       expect(restored.ok()).toBe(true);
     }
+  }
+});
+
+test("switches a new WebChat greeting and sends only its matching worldbook entry", async ({ page, request }) => {
+  const bootstrap = await (await request.get("/api/studio/bootstrap?mode=live")).json();
+  const headers = { "x-ai0-owner-token": bootstrap.ownerToken };
+  const originalId = bootstrap.snapshot.availableInstances?.find((instance: { active: boolean }) => instance.active)?.id;
+  const sourceId = "browser-character-greeting";
+  const slug = sourceId + "-" + Date.now().toString(36);
+  const model = "browser-greeting-model";
+  const first = "初次见面，欢迎来到码头。";
+  const alternate = "夜班见面，灯塔还亮着。";
+  const inquiry = "帮我检查今天的航海记录。";
+  const answer = "核对完毕。";
+  const providerRequests: string[] = [];
+  const provider = createServer(async (incoming, response) => {
+    let text = "";
+    for await (const chunk of incoming.setEncoding("utf8")) text += chunk;
+    const body = JSON.parse(text);
+    if (!body.stream) {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
+      return;
+    }
+    providerRequests.push(JSON.stringify(body.messages));
+    const serialize = (delta: object, reason: string | null) => "data: " + JSON.stringify({
+      id: "browser-greeting", object: "chat.completion.chunk", model,
+      choices: [{ index: 0, delta, finish_reason: reason }]
+    }) + "\n\n";
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.end(serialize({ role: "assistant", content: answer }, null) + serialize({}, "stop") + "data: [DONE]\n\n");
+  });
+  await new Promise<void>((resolve, reject) => {
+    provider.once("error", reject);
+    provider.listen(0, "127.0.0.1", resolve);
+  });
+  async function configure(path: string, method: string, data?: object) {
+    const response = await request.fetch(path, { headers, method, data });
+    expect(response.ok(), await response.text()).toBe(true);
+    return response.json();
+  }
+  let installed = false;
+  try {
+    const { cardId } = await configure("/api/admin/v1/cards", "POST", { card: {
+      name: "灯塔值班员",
+      first_mes: first,
+      alternate_greetings: [alternate],
+      character_book: { entries: [
+        { keys: ["航海记录"], content: "@@is_greeting 0\nDAY-ENTRY-ONLY" },
+        { keys: ["航海记录"], content: "@@is_greeting 1\nNIGHT-ENTRY-ONLY" }
+      ] }
+    } });
+    await configure("/api/admin/v1/instances/instantiate", "POST", { cardId, slug });
+    const { models } = await configure("/api/admin/v1/integrations/sources", "POST", {
+      id: sourceId, label: sourceId, vendor: "Local test", adapterType: "openai_compatible",
+      baseUrl: "http://127.0.0.1:" + (provider.address() as AddressInfo).port + "/v1",
+      supportedCapabilities: ["chat"], initialApiKey: "test-local", initialModels: [model]
+    });
+    installed = true;
+    await configure("/api/admin/v1/integrations/models/" + models[0].id + "/test", "POST", {});
+    const profilesPath = "/api/admin/v1/config/profiles";
+    const { defaultProfileId, profiles } = await configure(profilesPath, "GET");
+    await configure(profilesPath, "PUT", { defaultProfileId, profiles: profiles.map((profile: { id: string }) =>
+      profile.id === defaultProfileId ? { ...profile, primaryChat: { modelInstanceId: models[0].id } } : profile
+    ) });
+
+    await page.goto("/webchat?mode=live");
+    const live = page.locator('[data-webchat-target="live"]');
+    await expect(live.getByText(first, { exact: true })).toBeVisible();
+    await live.getByRole("button", { name: "备选开场白 1" }).click();
+    await expect(live.getByText(alternate, { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(live.getByText(alternate, { exact: true })).toBeVisible();
+    const requestPromise = page.waitForRequest(value =>
+      value.method() === "POST" && new URL(value.url()).pathname === "/api/channel-runs");
+    const receiptPromise = page.waitForResponse(value => value.ok() && value.url().endsWith("/receipt"));
+    await live.getByRole("textbox", { name: "输入聊天消息" }).fill(inquiry);
+    await live.getByRole("button", { name: "发送", exact: true }).click();
+    const sent = await requestPromise;
+    expect(sent.postDataJSON()).toMatchObject({ greeting: { index: 1 } });
+    expect(sent.postData()).not.toContain(alternate);
+    await receiptPromise;
+    await expect(live.getByText(answer, { exact: true })).toBeVisible();
+    await expect(live.getByText(alternate, { exact: true })).toHaveCount(0);
+    const wire = providerRequests.find(body => body.includes(inquiry));
+    expect(wire).toBeDefined();
+    expect(wire).toContain("NIGHT-ENTRY-ONLY");
+    expect(wire).not.toMatch(/DAY-ENTRY-ONLY|@@is_greeting/);
+    expect(wire).not.toContain(first);
+    expect(wire).not.toContain(alternate);
+  } finally {
+    if (originalId) await configure("/api/admin/v1/instances/select", "POST", { id: originalId });
+    if (installed) await request.delete("/api/admin/v1/integrations/sources/" + sourceId, { headers });
+    await new Promise<void>((resolve, reject) => provider.close(error => error ? reject(error) : resolve()));
   }
 });

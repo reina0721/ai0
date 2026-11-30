@@ -1,4 +1,4 @@
-import type { AudienceScope, ResolvedSessionRoute, UmoRoutingRule, VenueType } from "@ai0/protocol";
+import { AudienceScopeSchema, type ResolvedSessionRoute, type UmoRoutingRule, type VenueType } from "@ai0/protocol";
 import { useState, type ReactElement } from "react";
 import { useInRouterContext, useSearchParams } from "react-router";
 import { useConsole } from "../context/ConsoleContext.js";
@@ -31,15 +31,17 @@ function RulesEditor(props: { snapshot?: ConsoleLiveSnapshot; suggestedPattern?:
   const [newLabel, setNewLabel] = useState("");
   const [newPattern, setNewPattern] = useState(props.suggestedPattern ?? "");
   const [newPriority, setNewPriority] = useState(50);
-  const [newScope, setNewScope] = useState<AudienceScope>("only_owner");
+  const [newScope, setNewScope] = useState("only_owner");
+  const audience = AudienceScopeSchema.safeParse(newScope.trim());
   const [newProfileId, setNewProfileId] = useState("");
   const pickedProfileId = newProfileId || profiles[0]?.id || "";
 
   // Live UMO routing simulator
-  const [testChannel, setTestChannel] = useState("builtin.webchat");
+  const [testChannel, setTestChannel] = useState("");
   const [testVenue, setTestVenue] = useState<VenueType>("private_1on1");
   const [testSession, setTestSession] = useState("owner:local");
-  const [testCeiling, setTestCeiling] = useState<AudienceScope>("only_owner");
+  const [testCeiling, setTestCeiling] = useState("only_owner");
+  const ceiling = AudienceScopeSchema.safeParse(testCeiling.trim());
   const [testResult, setTestResult] = useState<ResolvedSessionRoute | null>(null);
   const [testing, setTesting] = useState(false);
   const { model, source } = boundModel(props.snapshot?.infrastructure, testResult?.primaryChat);
@@ -56,13 +58,13 @@ function RulesEditor(props: { snapshot?: ConsoleLiveSnapshot; suggestedPattern?:
   );
 
   const handleAddRule = () => {
-    if (!pickedProfileId) return;
+    if (!pickedProfileId || !audience.success) return;
     const rule: UmoRoutingRule = {
       id: `rule_${Date.now().toString(36)}`,
       priority: newPriority,
       label: newLabel.trim() || "自定义会话路由",
       umoPattern: newPattern.trim() || "*:*:*",
-      audienceScope: newScope,
+      audienceScope: audience.data,
       profileId: pickedProfileId,
       enabled: true
     };
@@ -72,14 +74,14 @@ function RulesEditor(props: { snapshot?: ConsoleLiveSnapshot; suggestedPattern?:
   };
 
   const handleTestRoute = async () => {
-    if (!ctx || testing) return;
+    if (!ctx || testing || !ceiling.success || !testChannel.trim()) return;
     setTesting(true);
     try {
       const res = await ctx.postAdmin<{ route: ResolvedSessionRoute }>("config/routing-rules/test", {
-        channelId: testChannel,
+        channelId: testChannel.trim(),
         venueType: testVenue,
         sessionKey: testSession,
-        maxAudienceCeiling: testCeiling
+        maxAudienceCeiling: ceiling.data
       });
       setTestResult(res.route);
     } catch (err) {
@@ -158,24 +160,20 @@ function RulesEditor(props: { snapshot?: ConsoleLiveSnapshot; suggestedPattern?:
         <WorkspaceGrid columns={4} className="ai0-workspace-divided">
           <WorkspaceField>
             <label>规则名称</label>
-            <CompactInput id="new-rule-label" value={newLabel} onInput={setNewLabel} placeholder="例如：QQ 公开群聊" />
+            <CompactInput id="new-rule-label" value={newLabel} onInput={setNewLabel} />
           </WorkspaceField>
           <WorkspaceField>
             <label>UMO 匹配模式</label>
-            <CompactInput id="new-rule-umo" value={newPattern} onInput={setNewPattern} placeholder="qq.*:group_chat:*" />
+            <CompactInput id="new-rule-umo" value={newPattern} onInput={setNewPattern} placeholder="*:*:*" />
           </WorkspaceField>
           <WorkspaceField>
             <span>受众隔离等级</span>
-            <CompactSelect
+            <CompactInput
               ariaLabel="受众隔离等级"
               value={newScope}
-              onChange={(v) => setNewScope(v as AudienceScope)}
-              options={[
-                { value: "only_owner", label: "only_owner (仅主账户)" },
-                { value: "group:default", label: "group:default (受限群组)" },
-                { value: "public_all", label: "public_all (公开隔离)" }
-              ]}
+              onInput={setNewScope}
             />
+            <small>使用 only_owner、public_all 或已有通道的 group:&lt;ID&gt;。</small>
           </WorkspaceField>
           <WorkspaceField>
             <span>路由至配置文件</span>
@@ -200,7 +198,7 @@ function RulesEditor(props: { snapshot?: ConsoleLiveSnapshot; suggestedPattern?:
             />
             <small>优先级（数字越小越优先）</small>
           </div>
-          <RippleButton variant="secondary" disabled={!form.canWrite} data-add-custom-rule="true" onClick={handleAddRule}>
+          <RippleButton variant="secondary" disabled={!form.canWrite || !audience.success} data-add-custom-rule="true" onClick={handleAddRule}>
             {renderConsoleIcon("plus", 13)}
             <span>加入规则列表（保存后生效）</span>
           </RippleButton>
@@ -210,7 +208,7 @@ function RulesEditor(props: { snapshot?: ConsoleLiveSnapshot; suggestedPattern?:
       <WorkspaceSection>
         <WorkspaceRow>
           <h2>在线 UMO 路由命中测试</h2>
-          <RippleButton size="sm" variant="primary" loading={testing} data-test-umo-route="true" onClick={() => void handleTestRoute()}>
+          <RippleButton size="sm" variant="primary" loading={testing} disabled={!ceiling.success || !testChannel.trim()} data-test-umo-route="true" onClick={() => void handleTestRoute()}>
             {renderConsoleIcon("play", 12)}
             <span>测试命中</span>
           </RippleButton>
@@ -218,7 +216,7 @@ function RulesEditor(props: { snapshot?: ConsoleLiveSnapshot; suggestedPattern?:
         <WorkspaceGrid columns={4}>
           <WorkspaceField>
             <label>来源平台 / Channel ID</label>
-            <CompactInput value={testChannel} onInput={setTestChannel} />
+            <CompactInput ariaLabel="来源通道 ID" value={testChannel} onInput={setTestChannel} />
           </WorkspaceField>
           <WorkspaceField>
             <span>场合类型</span>
@@ -240,15 +238,10 @@ function RulesEditor(props: { snapshot?: ConsoleLiveSnapshot; suggestedPattern?:
           </WorkspaceField>
           <WorkspaceField>
             <span>通道受众上限</span>
-            <CompactSelect
+            <CompactInput
               ariaLabel="通道受众上限"
               value={testCeiling}
-              onChange={(v) => setTestCeiling(v as AudienceScope)}
-              options={[
-                { value: "only_owner", label: "only_owner" },
-                { value: "group:default", label: "group:default" },
-                { value: "public_all", label: "public_all" }
-              ]}
+              onInput={setTestCeiling}
             />
           </WorkspaceField>
         </WorkspaceGrid>
@@ -264,7 +257,7 @@ function RulesEditor(props: { snapshot?: ConsoleLiveSnapshot; suggestedPattern?:
               </div>
             </WorkspaceRow>
             <small>
-              UMO: <code>{testResult.umo}</code> · 匹配规则：{testResult.matchedRuleLabel} · 防抖 {testResult.debounceMs}ms · 上下文上限 {testResult.maxContextTokens} tok
+              UMO: <code>{testResult.umo}</code> · 匹配规则：{testResult.matchedRuleLabel} · 上下文上限 {testResult.maxContextTokens} tok
             </small>
           </WorkspaceItem>
         ) : null}

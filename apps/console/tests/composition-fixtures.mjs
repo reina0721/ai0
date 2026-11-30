@@ -80,7 +80,32 @@ export function createCompositionFixtures(scratch) {
     }
   `);
   installMailboxModel(root);
+  installChannelFixtures(root);
   return root;
+}
+
+function installChannelFixtures(root) {
+  const sdk = new URL("../../../packages/sdk/src/index.ts", import.meta.url).href;
+  for (const channel of [{ id: "fixture.channel-provider", implemented: true }, { id: "fixture.channel-declaration", implemented: false }]) {
+    const manifest = {
+      manifest_version: "2.0.0", extension_id: channel.id, display_name: channel.id, version: "1.0.0",
+      author: "test", carrier_kind: "native_code_plugin", default_enabled: false, facets: ["channel.bridge"],
+      permissions: { read_blackboard_domains: [], propose_mutation_domains: [], max_audience_scope: "only_owner", network_access: false },
+      ...(channel.implemented ? { entry: "./dist/bridge.mjs" } : {})
+    };
+    const directory = join(root, channel.id);
+    mkdirSync(join(directory, "dist"), { recursive: true });
+    writeFileSync(join(directory, "ai0.extension.json"), JSON.stringify(manifest));
+    if (channel.implemented) writeFileSync(join(directory, "dist", "bridge.mjs"), `
+      import { channelBridgeFacet } from ${JSON.stringify(sdk)};
+      export default {
+        manifest: ${JSON.stringify(manifest)},
+        activate(scope) {
+          scope.contributeFacet(channelBridgeFacet, { channel_id: "fixture.registered-channel" });
+        }
+      };
+    `);
+  }
 }
 
 function installMailboxModel(root) {

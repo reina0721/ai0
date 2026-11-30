@@ -70,3 +70,13 @@ export const ChannelReasoningEventSchema = z.object({
   data: z.object({ delta: z.string().nullable() })
 });
 export type ChannelReasoningEvent = z.infer<typeof ChannelReasoningEventSchema>;
+
+export interface ChannelGreetingSelection {
+  index: number;
+  revision: string;
+}
+
+export interface ChannelGreetingOptions {
+  revision: string;
+  options: Array<{ index: number; text: string }>;
+}

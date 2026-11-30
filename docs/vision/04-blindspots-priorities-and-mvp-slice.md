@@ -72,7 +72,7 @@
 * **失效机理**：即使检索层代码已按受众硬过滤私密记忆，若主人在私聊里倾诉了个人重大挫折，导致她的① **持久心境（Mood）**变为极度悲伤担忧，且② **可变自我叙事（Tier 2 Narrative）**被睡眠整理更新为“最近主人遇到了难关，要多陪伴安慰”，当群友在公开群聊里问她“今天怎么看起来闷闷不乐的？”时——即便检索层一行私密记忆都没召回，她光凭全局心境归因和 Tier 2 自我叙事，就会在群里脱口而出主人的私密挫折。
 * **破局架构**：**全状态受众作用域染色（Pervasive Scope Tainting & Social Masking）**：
   1. 不仅是 `memories` 表，**`narrative_self`（可变自我叙事）的每个段落、`prospective_commitments`（前瞻承诺）以及 `mood_attribution`（心境归因理由）也必须强制携带 `visibility_scope` 字段**！
-  2. 当 `Audience != only_owner` 时，认知黑板编译器自动剥离所有 `private_owner` 级别的自我叙事段落与心境归因理由，并开启**《社交面具阻尼器（Social Mask Damper）》**——将私密事件引发的强烈情绪波动衰减 $70\%$，在公开场合表现为得体的社交礼仪态。
+  2. 当 `Audience != only_owner` 时，认知黑板编译器自动剥离所有 `private_owner` 级别的自我叙事段落与心境归因理由。
 
 ---
 

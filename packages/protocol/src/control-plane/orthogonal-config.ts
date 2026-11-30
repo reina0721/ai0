@@ -350,16 +350,7 @@ export const ComputeBudgetPolicySchema = z.object({
 export type ComputeBudgetPolicy = z.infer<typeof ComputeBudgetPolicySchema>;
 
 export const ConversationGatePolicySchema = z.object({
-  debounceMs: z.number().int().min(0).max(10000).default(1200),
-  focusHysteresisMs: z.number().int().min(0).max(30000).default(4000),
-  habituationDecayRate: z.number().min(0.01).max(1).default(0.18),
-  retractDraftAwareness: z.boolean().default(true),
-  neverBroadcastAll: z.boolean().default(true),
-  triggerAt: z.boolean().default(true),
-  triggerNickname: z.boolean().default(true),
-  triggerKeywords: z.array(z.string()).default([]),
-  proactiveReplyRatePct: z.number().int().min(0).max(100).default(15),
-  rateLimitPerMin: z.number().int().min(1).max(120).default(12)
+  debounceMs: z.number().int().min(0).max(10000).default(1200)
 });
 export type ConversationGatePolicy = z.infer<typeof ConversationGatePolicySchema>;
 
@@ -373,11 +364,10 @@ export const AgentConfigProfileSchema = z.object({
   /** Optional progressive-disclosure overrides for heterogeneous compute regions. */
   computeRegionOverrides: ComputeRegionOverridesSchema.default({}),
   computeBudgetPolicy: ComputeBudgetPolicySchema.default({}),
-  /** Conversation rhythm, debounce & focus arbitration. */
+  /** Legacy debounce setting. Live perception filters own their debounce policy. */
   conversationGate: ConversationGatePolicySchema.default({}),
-  /** Social mask & context budget. */
+  /** Voluntarily restrict access to private context even in an Owner session. */
   socialMaskEnabled: z.boolean().default(false),
-  socialMaskDampingPct: z.number().int().min(0).max(100).default(70),
   maxContextTokens: z.number().int().min(600).max(128000).default(4096),
   /** Mounted general capabilities. */
   knowledgeCollectionIds: z.array(z.string()).default([]),
@@ -449,7 +439,6 @@ export const ResolvedSessionRouteSchema = z.object({
   primaryChat: ModelSlotBindingSchema.optional(),
   fallbackChat: ModelSlotBindingSchema.optional(),
   socialMaskActive: z.boolean(),
-  socialMaskDampingPct: z.number().int().min(0).max(100),
   maxContextTokens: z.number().int(),
   debounceMs: z.number().int()
 });

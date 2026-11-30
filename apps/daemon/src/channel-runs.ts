@@ -20,6 +20,7 @@ import type {
 import { InstanceNotAwakenedError, type Ai0DaemonRuntime } from "./index.js";
 import { ChannelTurnSuspended } from "./channel-turn-contracts.js";
 import { deriveChannelSessionId } from "./channel-turn.js";
+import { readChannelGreetings } from "./channel-greeting.js";
 import { AgentScheduleInputSchema, sameAgentToolScope } from "@ai0/protocol";
 
 type Mode = "live" | "sandbox";
@@ -161,6 +162,12 @@ function authenticate(c: Context, runtime: Ai0DaemonRuntime): AuthResult {
   } catch {
     return { authorized: false, isOwner: false };
   }
+}
+
+function canReadChannelGreeting(auth: AuthResult, channelId: string): boolean {
+  return (channelId === "builtin.webchat" || channelId === "builtin.webchat.default") &&
+    auth.principalId === "owner:local" &&
+    (auth.isOwner || (auth.pluginId === "builtin.webchat" && auth.audience === "only_owner"));
 }
 
 async function readBody(c: Context): Promise<Record<string, unknown>> {
@@ -369,13 +376,13 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     if (!mode) return c.json({ error: "INVALID_MODE" }, 400);
     const channelId = resolveChannelId(auth, c.req.query("channelId") ?? c.req.header("x-ai0-channel-id"));
     const storage = storageFor(mode);
-    const turns = storage
-      .listChannelRunEvents(
-        channelId,
-        auth.audience ?? "only_owner",
-        auth.isOwner ? undefined : auth.principalId ?? "unknown",
-        c.req.query("thread")
-      )
+    const events = storage.listChannelRunEvents(
+      channelId,
+      auth.audience ?? "only_owner",
+      auth.isOwner ? undefined : auth.principalId ?? "unknown",
+      c.req.query("thread")
+    );
+    const turns = events
       .reverse()
       .flatMap((event) => {
         const requestId = extractRequestIdFromEventId(event.event_id);
@@ -402,7 +409,11 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
           }
         ];
       });
-    return c.json({ channelId, turns });
+    const greeting = events.length === 0 && canReadChannelGreeting(auth, channelId) && runtime.hasActiveInstance &&
+      !storage.getChannelGreeting(channelId, auth.audience ?? "only_owner", "owner:local", c.req.query("thread"))
+      ? readChannelGreetings(runtime.instanceDir)
+      : undefined;
+    return c.json({ channelId, turns, ...(greeting ? { greeting } : {}) });
   });
 
   app.on("GET", runPaths("/:id"), (c) => {
@@ -464,9 +475,10 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
     if (archived && !archived.deliveryFinished) {
       return c.json({ error: "CHANNEL_RUN_ALREADY_ENDED", run: archived }, 409);
     }
-    if (!archived && storage.listChannelRunEvents(channelId, auth.audience ?? "only_owner", auth.principalId, thread)
-      .some(event => JSON.parse(event.payload_json).channel_run_status === "suspended_for_approval" &&
-        JSON.parse(event.payload_json).thread === thread && !storage.getDecisionTraceByEvent(event.event_id))) {
+    const audience = auth.audience ?? "only_owner";
+    const sessionEvents = archived ? [] : storage.listChannelRunEvents(channelId, audience, auth.principalId, thread);
+    if (sessionEvents.some(event => JSON.parse(event.payload_json).channel_run_status === "suspended_for_approval" &&
+        !storage.getDecisionTraceByEvent(event.event_id))) {
       return c.json({ error: "CHANNEL_TARGET_BUSY" }, 409);
     }
     if (
@@ -477,11 +489,40 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
           entry.state.channelId === channelId &&
           entry.state.targetInstance === targetInstance &&
           entry.principalId === auth.principalId &&
-          entry.audience === auth.audience &&
+          (entry.audience ?? "only_owner") === audience &&
           entry.thread === thread
       )
     ) {
       return c.json({ error: "CHANNEL_TARGET_BUSY" }, 409);
+    }
+    const selected = body.greeting;
+    const canSelectGreeting = runtime.hasActiveInstance && canReadChannelGreeting(auth, channelId);
+    let greetingIndex: number | undefined;
+    let greetingRevision: string | undefined;
+    if (!archived && canSelectGreeting) {
+      const selection = storage.getChannelGreeting(channelId, audience, "owner:local", thread);
+      greetingIndex = selection?.index;
+      greetingRevision = selection?.revision;
+    }
+    if (!archived && selected !== undefined) {
+      if (!canSelectGreeting) return c.json({ error: "CHANNEL_GREETING_FORBIDDEN" }, 403);
+      if (!selected || typeof selected !== "object" || !("index" in selected) || !validOffset(selected.index) ||
+          !("revision" in selected) || typeof selected.revision !== "string") {
+        return c.json({ error: "INVALID_CHANNEL_GREETING" }, 400);
+      }
+      if (sessionEvents.length || greetingRevision !== undefined) {
+        if (selected.index !== greetingIndex || selected.revision !== greetingRevision) {
+          return c.json({ error: "CHANNEL_GREETING_ALREADY_SELECTED" }, 409);
+        }
+      } else {
+        const greetings = readChannelGreetings(runtime.instanceDir);
+        if (!greetings || greetings.revision !== selected.revision ||
+            !greetings.options.some(option => option.index === selected.index)) {
+          return c.json({ error: "CHANNEL_GREETING_CHANGED" }, 409);
+        }
+        greetingIndex = selected.index;
+        greetingRevision = selected.revision;
+      }
     }
 
     const controller = new AbortController();
@@ -574,6 +615,8 @@ export function registerChannelProtocolRunRoutes(app: Hono, runtime: Ai0DaemonRu
                 write({ type: "data-turn-reasoning", data: { delta } });
               },
               deferDeliveryReceipt: true,
+              greetingIndex,
+              greetingRevision,
               enableUserQuestions: auth.principalId === "owner:local" && (auth.isOwner || auth.audience === "only_owner"),
               enableOwnerWorkspaceTools: mode === "live" && auth.principalId === "owner:local" &&
                 (channelId === "builtin.webchat" || channelId.startsWith("builtin.webchat.")) &&

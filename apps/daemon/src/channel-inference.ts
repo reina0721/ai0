@@ -22,7 +22,7 @@ import type {
 import { cognitionResponseContractFacet, type ExtensionCoreHost } from "@ai0/sdk";
 import type { InstanceConsoleStudioConfig } from "@ai0/storage";
 import { upstreamTokenUsage } from "@ai0/protocol";
-import { createUpstreamAgentAdapter, recordPreparedModelStep, tracePreparedRequest, type AgentModelTraceLease } from "./upstream-agent-adapter.js";
+import { createUpstreamAgentAdapter, structuredTextMessages, recordPreparedModelStep, tracePreparedRequest, type AgentModelTraceLease } from "./upstream-agent-adapter.js";
 import { ChannelTurnSuspended, type ChannelTurnExecutionOptions } from "./channel-turn-contracts.js";
 
 export interface CognitionResponseOutput {
@@ -58,6 +58,8 @@ export interface DialogueSynthesisInput {
   readonly userText: string;
   readonly history?: readonly AgentReplayTurn[];
   readonly historyCanSend?: () => boolean;
+  readonly characterInputs?: readonly AgentPromptInput[];
+  readonly recordMatches?: (steps: readonly import("@ai0/protocol").AgentStepManifest[]) => void;
   readonly compiledBlackboardText: string;
   readonly personaName: string;
   readonly coreSystemPrompt?: string;
@@ -311,7 +313,8 @@ export function channelInference(options: {
         content: profile.instructions
       });
     }
-    if (input.coreSystemPrompt) {
+    if (input.characterInputs) inputs.push(...input.characterInputs);
+    else if (input.coreSystemPrompt) {
       inputs.push({ source: "studio.identity", role: "developer_frame",
         content: [input.personaName, input.coreSystemPrompt].filter(Boolean).join("\n") });
     }
@@ -375,9 +378,9 @@ export function channelInference(options: {
       measureInput: textAdapter.measureInput,
       async *model(request) {
         try {
-          const projectedFragments = request.manifest.fragments.filter(fragment => fragment.messageIndex !== undefined).length;
-          if (!parsed || options.scheduledOrigin || request.messages.length > projectedFragments || request.tools.length ||
-              request.rounds.length || request.prompt.observations.length) {
+          const ordered = parsed && !options.scheduledOrigin && !request.tools.length && !request.rounds.length
+            ? structuredTextMessages(request.messages) : undefined;
+          if (!parsed || !ordered) {
             yield* textAdapter.model(request);
             return;
           }
@@ -385,6 +388,7 @@ export function channelInference(options: {
             model: input.dynamicLlmConfig?.model ?? (model || options.fallbackModel || ""),
             system: [...request.prompt.system, ...request.prompt.developer].join("\n"),
             observation: request.prompt.users.join("\n"),
+            messages: ordered,
             trace: { stepId: request.manifest.stepId, fragments: parsed.fragments, outputContract: contract },
             outputSchema: request.output?.schema,
             wrapFetch: request.wrapFetch,
@@ -488,6 +492,11 @@ export function channelInference(options: {
         ? await runtimeAgent.resumeSuspendedTurn(options.resume.checkpointId, options.resume.decision, turnSignal, {
           adapter: options.modelPackageId ? undefined : adapter,
           profile: turnProfile, allowsTool, checkToolApproval, suppressExpression: true,
+          history: input.history, historyCanSend: input.historyCanSend,
+          admitsInputs: saved => saved.filter(item => item.placement).every(item =>
+            inputs.some(live => live.source === item.source && live.id === item.id && live.content === item.content &&
+              JSON.stringify(live.placement) === JSON.stringify(item.placement) &&
+              JSON.stringify(live.provenanceRefs) === JSON.stringify(item.provenanceRefs))),
           resolveModelInstance: id => id === options.modelInstanceId ? adapter : undefined
         })
         : await runtimeAgent.runScopedTurn({
@@ -538,6 +547,7 @@ export function channelInference(options: {
       }
 
       const result = scopedResult.action!;
+      if (result.suspendedCheckpoint || result.stopReason === "finished") input.recordMatches?.(result.steps);
       if (result.suspendedCheckpoint) throw new ChannelTurnSuspended(result.suspendedCheckpoint);
       const evidence = { turnUsage:result.usage, usageCoverage:result.usageCoverage, deliverables:result.deliverables };
       if (result.stopReason === "budget_exceeded") return { surface_utterance: "本轮已达到 Token 预算，后续工具调用已停止。",

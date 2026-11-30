@@ -60,7 +60,7 @@ export function ProfilesEditor(props: { snapshot?: ConsoleLiveSnapshot }): React
     const next = AgentConfigProfileSchema.parse({
       id,
       name: `自定义配置 ${draft.value.profiles.length + 1}`,
-      description: "按场景组装的模型、门控与能力策略",
+      description: "按场景配置的模型、访问范围与能力",
       computeRegionOverrides: {},
       computeBudgetPolicy: {
         dailyTokenBudget: 300000,
@@ -69,20 +69,7 @@ export function ProfilesEditor(props: { snapshot?: ConsoleLiveSnapshot }): React
         emergencyReservePct: 5,
         autoDowngradeEnabled: true
       },
-      conversationGate: {
-        debounceMs: 1200,
-        focusHysteresisMs: 4000,
-        habituationDecayRate: 0.18,
-        retractDraftAwareness: true,
-        neverBroadcastAll: true,
-        triggerAt: true,
-        triggerNickname: true,
-        triggerKeywords: [],
-        proactiveReplyRatePct: 15,
-        rateLimitPerMin: 12
-      },
       socialMaskEnabled: false,
-      socialMaskDampingPct: 70,
       maxContextTokens: 2200,
       knowledgeCollectionIds: [],
       voiceReplyEnabled: false,
@@ -328,188 +315,71 @@ export function ProfilesEditor(props: { snapshot?: ConsoleLiveSnapshot }): React
             </details>
           </WorkspaceSection>
 
-          <WorkspaceGrid columns={2}>
-            <WorkspaceSection>
-              <h2>2. 对话节奏、防抖与注意力门控</h2>
-              <small>统一控制跨平台话轮合并、焦点仲裁与防刷频率，不再散落在具体接入通道中。</small>
-              <WorkspaceGrid columns={2}>
-                <WorkspaceField>
-                  <label>话轮合并防抖</label>
-                  <CompactInput
-                    type="number"
-                    min={0}
-                    unit="ms"
-                    value={activeProfile.conversationGate.debounceMs}
-                    disabled={!form.canWrite}
-                    onInput={(v) =>
-                      updateActive({
-                        conversationGate: { ...activeProfile.conversationGate, debounceMs: Math.max(0, Number(v) || 0) }
-                      })
-                    }
-                  />
-                </WorkspaceField>
-                <WorkspaceField>
-                  <label>多端焦点保持窗口</label>
-                  <CompactInput
-                    type="number"
-                    min={0}
-                    unit="ms"
-                    value={activeProfile.conversationGate.focusHysteresisMs}
-                    disabled={!form.canWrite}
-                    onInput={(v) =>
-                      updateActive({
-                        conversationGate: { ...activeProfile.conversationGate, focusHysteresisMs: Math.max(0, Number(v) || 0) }
-                      })
-                    }
-                  />
-                </WorkspaceField>
-                <WorkspaceField>
-                  <label>每分钟回复速率上限</label>
-                  <CompactInput
-                    type="number"
-                    min={1}
-                    max={120}
-                    unit="/min"
-                    value={activeProfile.conversationGate.rateLimitPerMin}
-                    disabled={!form.canWrite}
-                    onInput={(v) =>
-                      updateActive({
-                        conversationGate: { ...activeProfile.conversationGate, rateLimitPerMin: Math.max(1, Number(v) || 12) }
-                      })
-                    }
-                  />
-                </WorkspaceField>
-                <WorkspaceField>
-                  <label>感官习惯化衰减率</label>
-                  <CompactInput
-                    type="number"
-                    min={0.01}
-                    max={1}
-                    step={0.02}
-                    value={activeProfile.conversationGate.habituationDecayRate}
-                    disabled={!form.canWrite}
-                    onInput={(v) =>
-                      updateActive({
-                        conversationGate: { ...activeProfile.conversationGate, habituationDecayRate: Math.max(0.01, Math.min(1, Number(v) || 0.18)) }
-                      })
-                    }
-                  />
-                </WorkspaceField>
-              </WorkspaceGrid>
-              <WorkspaceGrid columns={2}>
-                <JellySwitch
-                  label="感知输入草稿撤回"
-                  checked={activeProfile.conversationGate.retractDraftAwareness}
+          <WorkspaceSection>
+            <h2>2. 上下文与能力</h2>
+            <WorkspaceGrid columns={2}>
+              <WorkspaceField>
+                <label>上下文黑板 Token 上限</label>
+                <CompactInput
+                  type="number"
+                  min={600}
+                  max={8000}
+                  step={200}
+                  unit="tok"
+                  value={activeProfile.maxContextTokens}
                   disabled={!form.canWrite}
-                  onChange={(retractDraftAwareness) =>
-                    updateActive({ conversationGate: { ...activeProfile.conversationGate, retractDraftAwareness } })
-                  }
+                  onInput={(v) => updateActive({ maxContextTokens: Math.max(600, Number(v) || 2200) })}
                 />
-                <JellySwitch
-                  label="禁止全通道同时广播"
-                  checked={activeProfile.conversationGate.neverBroadcastAll}
-                  disabled={!form.canWrite}
-                  onChange={(neverBroadcastAll) =>
-                    updateActive({ conversationGate: { ...activeProfile.conversationGate, neverBroadcastAll } })
-                  }
-                />
-                <JellySwitch
-                  label="@ 提及触发回复"
-                  checked={activeProfile.conversationGate.triggerAt}
-                  disabled={!form.canWrite}
-                  onChange={(triggerAt) =>
-                    updateActive({ conversationGate: { ...activeProfile.conversationGate, triggerAt } })
-                  }
-                />
-                <JellySwitch
-                  label="昵称唤醒触发"
-                  checked={activeProfile.conversationGate.triggerNickname}
-                  disabled={!form.canWrite}
-                  onChange={(triggerNickname) =>
-                    updateActive({ conversationGate: { ...activeProfile.conversationGate, triggerNickname } })
-                  }
-                />
-              </WorkspaceGrid>
-            </WorkspaceSection>
+              </WorkspaceField>
+            </WorkspaceGrid>
+            <WorkspaceGrid columns={2}>
+              <JellySwitch
+                label="限制此配置访问私有上下文"
+                checked={activeProfile.socialMaskEnabled}
+                disabled={!form.canWrite}
+                onChange={(socialMaskEnabled) => updateActive({ socialMaskEnabled })}
+              />
+              <JellySwitch
+                label="允许调用外部工具 / MCP"
+                checked={activeProfile.allowExternalTools}
+                disabled={!form.canWrite}
+                onChange={(allowExternalTools) => updateActive({ allowExternalTools })}
+              />
+              <JellySwitch
+                label="启用语音合成自动播报"
+                checked={activeProfile.voiceReplyEnabled}
+                disabled={!form.canWrite}
+                onChange={(voiceReplyEnabled) => updateActive({ voiceReplyEnabled })}
+              />
+            </WorkspaceGrid>
 
-            <WorkspaceSection>
-              <h2>3. 隐私社交面具与通用能力挂载</h2>
-              <WorkspaceGrid columns={2}>
-                <WorkspaceField>
-                  <label>上下文黑板 Token 上限</label>
-                  <CompactInput
-                    type="number"
-                    min={600}
-                    max={8000}
-                    step={200}
-                    unit="tok"
-                    value={activeProfile.maxContextTokens}
-                    disabled={!form.canWrite}
-                    onInput={(v) => updateActive({ maxContextTokens: Math.max(600, Number(v) || 2200) })}
-                  />
-                </WorkspaceField>
-                <WorkspaceField>
-                  <label>社交面具情绪阻尼 (%)</label>
-                  <CompactInput
-                    type="number"
-                    min={0}
-                    max={100}
-                    unit="%"
-                    value={activeProfile.socialMaskDampingPct}
-                    disabled={!form.canWrite || !activeProfile.socialMaskEnabled}
-                    onInput={(v) => updateActive({ socialMaskDampingPct: Math.max(0, Math.min(100, Number(v) || 0)) })}
-                  />
-                </WorkspaceField>
-              </WorkspaceGrid>
-              <WorkspaceGrid columns={2}>
-                <JellySwitch
-                  label="启用公开社交面具隔离"
-                  checked={activeProfile.socialMaskEnabled}
-                  disabled={!form.canWrite}
-                  onChange={(socialMaskEnabled) => updateActive({ socialMaskEnabled })}
-                />
-                <JellySwitch
-                  label="允许调用外部工具 / MCP"
-                  checked={activeProfile.allowExternalTools}
-                  disabled={!form.canWrite}
-                  onChange={(allowExternalTools) => updateActive({ allowExternalTools })}
-                />
-                <JellySwitch
-                  label="启用语音合成自动播报"
-                  checked={activeProfile.voiceReplyEnabled}
-                  disabled={!form.canWrite}
-                  onChange={(voiceReplyEnabled) => updateActive({ voiceReplyEnabled })}
-                />
-              </WorkspaceGrid>
-
-              <WorkspaceItem>
-                <strong>已挂载知识库集合</strong>
-                <div className="ai0-workspace-actions">
-                  {knowledgePacks.length === 0 ? <small>尚未创建知识库集合，可前往「通用能力 → 知识库」导入。</small> : null}
-                  {knowledgePacks.map((pack) => {
-                    const mounted = activeProfile.knowledgeCollectionIds.includes(pack.id);
-                    return (
-                      <RippleButton
-                        key={pack.id}
-                        size="sm"
-                        variant={mounted ? "primary" : "secondary"}
-                        disabled={!form.canWrite}
-                        onClick={() => {
-                          const next = mounted
-                            ? activeProfile.knowledgeCollectionIds.filter((id) => id !== pack.id)
-                            : [...activeProfile.knowledgeCollectionIds, pack.id];
-                          updateActive({ knowledgeCollectionIds: next });
-                        }}
-                      >
-                        {mounted ? renderConsoleIcon("check", 12) : renderConsoleIcon("plus", 12)}
-                        <span>{pack.name} ({pack.documents})</span>
-                      </RippleButton>
-                    );
-                  })}
-                </div>
-              </WorkspaceItem>
-            </WorkspaceSection>
-          </WorkspaceGrid>
+            <WorkspaceItem>
+              <strong>已挂载知识库集合</strong>
+              <div className="ai0-workspace-actions">
+                {knowledgePacks.length === 0 ? <small>尚未创建知识库集合，可前往「通用能力 → 知识库」导入。</small> : null}
+                {knowledgePacks.map((pack) => {
+                  const mounted = activeProfile.knowledgeCollectionIds.includes(pack.id);
+                  return (
+                    <RippleButton
+                      key={pack.id}
+                      size="sm"
+                      variant={mounted ? "primary" : "secondary"}
+                      disabled={!form.canWrite}
+                      onClick={() => {
+                        const next = mounted
+                          ? activeProfile.knowledgeCollectionIds.filter((id) => id !== pack.id)
+                          : [...activeProfile.knowledgeCollectionIds, pack.id];
+                        updateActive({ knowledgeCollectionIds: next });
+                      }}
+                    >
+                      {mounted ? renderConsoleIcon("check", 12) : renderConsoleIcon("plus", 12)}
+                      <span>{pack.name} ({pack.documents})</span>
+                    </RippleButton>
+                  );
+                })}
+              </div>
+            </WorkspaceItem>
+          </WorkspaceSection>
         </>
       ) : null}
     </WorkspacePage>

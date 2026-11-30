@@ -19,28 +19,6 @@ const BUILTIN_EXTENSION_MARKET_CATALOG: readonly ExtensionMarketEntry[] = Object
     configFields: []
   }),
   ExtensionMarketEntrySchema.parse({
-    id: "community.bridge.napcat-onebot",
-    displayName: "NapCat OneBot v11 消息桥接",
-    version: "1.2.0",
-    author: "ai0-ecosystem",
-    description: "零代码 Protocol v0 协议桥接扩展，快速对接 NapCat / Lagrange OneBot v11 接入 QQ 私聊与群聊。",
-    facets: ["channel.bridge","perception.ingress","expression.realizer","console.config_schema"],
-    carrierKind: "zero_code_protocol_bridge",
-    tags: ["qq", "onebot", "im", "bridge"],
-    permissions: {
-      read_blackboard_domains: ["D1_WORKING_TURN"],
-      propose_mutation_domains: [],
-      max_audience_scope: "group:default",
-      network_access: true
-    },
-    configFields: [
-      { key: "ws_endpoint", label: "OneBot WebSocket 地址", type: "string", default: "ws://127.0.0.1:3001", hint: "反向或正向 WS 端点" },
-      { key: "access_token", label: "鉴权 Token", type: "secret", default: "", hint: "对应 NapCat 配置的 access_token" },
-      { key: "auto_reply_at", label: "群聊仅响应 @ 提及", type: "bool", default: true, hint: "降低群聊噪声触发" },
-      { key: "rate_limit_rpm", label: "每分钟限频 (RPM)", type: "int", default: 12, min: 1, max: 60 }
-    ]
-  }),
-  ExtensionMarketEntrySchema.parse({
     id: "community.organ.pomodoro-companion",
     displayName: "番茄钟专注陪伴器官",
     version: "1.1.0",

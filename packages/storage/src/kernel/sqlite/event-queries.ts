@@ -214,6 +214,24 @@ export function listChannelRunEvents(db: DatabaseSync, channelId: string, audien
   ).all(channelId, audience, principal ?? null, principal ?? null, thread ?? null));
 }
 
+export function getChannelGreeting(db: DatabaseSync, channelId: string, audience: AudienceScope, principal: string, thread?: string) {
+  const selected = db.prepare(
+    `SELECT json_extract(payload_json,'$.greeting_index') AS greeting_index,
+            json_extract(payload_json,'$.greeting_revision') AS greeting_revision
+       FROM event_log WHERE source_channel_id=? AND principal_id=? AND audience_scope=?
+        AND json_extract(payload_json,'$.thread') IS ?
+        AND redacted_at_ts_ms IS NULL
+        AND json_extract(payload_json,'$.channel_process_redacted') IS NULL
+        AND json_extract(payload_json,'$.greeting_revision') IS NOT NULL
+       ORDER BY event_seq DESC LIMIT 1`
+  ).get(channelId, principal, audience, thread ?? null);
+  const index = selected?.greeting_index;
+  const revision = selected?.greeting_revision;
+  return typeof index === "number" && Number.isSafeInteger(index) && index >= 0 && typeof revision === "string"
+    ? { index, revision }
+    : undefined;
+}
+
 export function saveChannelRunProcess(db: DatabaseSync, eventId: string, process: ChannelRunProcess): void {
   db.prepare(
     `INSERT OR REPLACE INTO channel_run_process(event_id, snapshot_json)

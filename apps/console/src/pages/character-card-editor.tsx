@@ -87,7 +87,7 @@ export function CharacterCardEditor({ draft, onChange, disabled, readOnly }: {
       <details className="ai0-workspace-inset">
         <summary>高级角色卡字段</summary>
         <div className="ai0-character-editor">
-          {field("first_mes", "开场白", "写一句适合开始对话的话，作为角色卡的问候语保存。", 3)}
+          {field("first_mes", "开场白", "写一句适合开始对话的话，用于 WebChat 新会话的开场展示。", 3)}
           <WorkspaceField>
             <span>备选开场白</span>
             <small id={id + "alternate-help"} className="ai0-character-field-help">每条保存一个备选问候，可以写多行。</small>
@@ -107,8 +107,8 @@ export function CharacterCardEditor({ draft, onChange, disabled, readOnly }: {
               添加备选开场白
             </RippleButton>}
           </WorkspaceField>
-          {field("mes_example", "示例对话", "用一两组简短的问答展示语气、措辞和遇到边界时的回应。", 4)}
-          {field("post_history_instructions", "历史后指令", "保留原卡希望放在历史消息之后的指令，便于在支持该字段的应用中使用。", 3)}
+          {field("mes_example", "示例对话", "用简短问答示范语气。多组用 <START> 分隔，分别用 {{user}}: 和 {{char}}: 标记说话者。", 4)}
+          {field("post_history_instructions", "历史后指令", "填写角色回答前需要再次看到的指导。它会随本轮请求放在对话历史之后。", 3)}
           {field("creator_notes", "作者说明", "给使用这张卡的人写说明，例如适用场景、来源或编辑记录。", 3)}
           <WorkspaceGrid columns={2}>
             {field("creator", "作者", "填写作者或维护者的署名。")}

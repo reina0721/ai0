@@ -258,7 +258,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
                       {brick.audienceMode === "masked_in_public" ? (
                         <WorkspaceStatus data-tone="info">
                           {renderConsoleIcon("globe", 11)}
-                          <span>公开 70% 面具</span>
+                          <span>按公开受众预览</span>
                         </WorkspaceStatus>
                       ) : null}
                     </div>
@@ -456,7 +456,7 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
                         {conv.audienceScope === "only_owner"
                           ? "仅主账户私密"
                           : conv.audienceScope === "public_all"
-                            ? "公开 · 70% 社交面具"
+                            ? "公开"
                             : "认证群组"}
                       </WorkspaceStatus>
                     </WorkspaceTableCell>
@@ -689,11 +689,11 @@ export function Domain1DashboardPage(props: Domain1DashboardPageProps): ReactEle
             </WorkspaceChoice>
             <WorkspaceChoice href="/integrations/platforms" onClick={navClick("/integrations/platforms")}  >
               <span className="ai0-workspace-choice-title">{renderConsoleIcon("channels", 15)}<span>消息平台与交互通道</span></span>
-              <small>管理 WebChat、QQ、Telegram、Discord 与外部具身通道</small>
+              <small>管理已注册的通道与外部客户端连接</small>
             </WorkspaceChoice>
             <WorkspaceChoice href="/config/profiles" onClick={navClick("/config/profiles")}  >
               <span className="ai0-workspace-choice-title">{renderConsoleIcon("rules", 15)}<span>配置文件与路由</span></span>
-              <small>按场景组装模型、防抖门控、隐私面具与 UMO 路由规则</small>
+              <small>按场景配置模型、访问范围与 UMO 路由规则</small>
             </WorkspaceChoice>
             <WorkspaceChoice href="/capabilities/knowledge" onClick={navClick("/capabilities/knowledge")}  >
               <span className="ai0-workspace-choice-title">{renderConsoleIcon("knowledge", 15)}<span>知识库与通用能力</span></span>

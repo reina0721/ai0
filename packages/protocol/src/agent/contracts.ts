@@ -190,7 +190,7 @@ export interface AgentContextContributor {
 
 export type AgentRequestMessage =
   | { role: AuthorityRole; content: AgentMessageContent }
-  | { role: "assistant"; content: string; calls: readonly AgentToolCall[] }
+  | { role: "assistant"; content: string; calls: readonly AgentToolCall[]; authoredReference?: true }
   | { role: "tool"; callId: string; name: string; result: AgentToolResult };
 
 /** A host-admitted, settled conversation turn. Tool results are model projections. */

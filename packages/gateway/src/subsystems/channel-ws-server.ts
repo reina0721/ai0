@@ -256,6 +256,10 @@ export class ChannelProtocolGateway {
     }
   }
 
+  disconnectSession(id: string): void {
+    this.removeSession(id);
+  }
+
   private removeSession(id: string): void {
     const channel = this.sessions.get(id)?.manifest.channel_id;
     this.sessions.delete(id);

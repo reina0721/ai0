@@ -11,6 +11,7 @@ import {
   simulateLorebookActivation,
   type LorebookSimEntry
 } from "./card-codec.js";
+import { simulateLorebookEntries } from "@ai0/sdk/character-card";
 
 export * from "./card-codec.js";
 
@@ -48,30 +49,10 @@ export default defineExtensionPackage({
         const book = ReferenceBookYamlSchema.safeParse(
           identity?.reference_book ?? identity?.lorebook ?? config.reference_book ?? config.lorebook
         );
-        let frontier = turnInput?.text ?? working?.recent_turns?.findLast(turn => turn.role === "user")?.text ?? "";
-        let remaining = Math.floor(Math.min(maxTokens, tokenBudget) * 2.5);
-        if (!book.success || remaining <= 0 || !frontier) return null;
-        const entries = book.data.entries.filter(entry => entry.enabled).sort((a, b) => b.priority - a.priority);
-        const visited = new Set<string>();
-        const results: string[] = [];
-        for (let depth = 0; depth < maxDepth && frontier && remaining > 0; depth++) {
-          const haystack = frontier.toLowerCase();
-          const next: string[] = [];
-          for (const entry of entries) {
-            if (visited.has(entry.entry_id) || depth > entry.recursive_depth ||
-                !entry.keys.some(key => key && haystack.includes(key.toLowerCase())) ||
-                !(entry.secondary_keys ?? []).every(key => haystack.includes(key.toLowerCase()))) continue;
-            visited.add(entry.entry_id);
-            const budget = Math.min(remaining - Number(results.length > 0), Math.floor(entry.max_token_budget * 2.5));
-            if (budget <= 0) continue;
-            const text = entry.content.slice(0, budget);
-            results.push(text);
-            next.push(text);
-            remaining -= text.length + Number(results.length > 1);
-          }
-          frontier = next.join("\n");
-        }
-        return results.length ? { slot_id: "slot.lorebook_triggered", text: results.join("\n") } : null;
+        const currentText = turnInput?.text ?? working?.recent_turns?.findLast(turn => turn.role === "user")?.text ?? "";
+        if (!book.success || !currentText) return null;
+        const hits = simulateLorebookEntries(book.data.entries, currentText, maxDepth, Math.min(maxTokens, tokenBudget));
+        return hits.length ? { slot_id: "slot.lorebook_triggered", text: hits.map(hit => hit.content).join("\n") } : null;
       }
     });
   }

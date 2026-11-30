@@ -13,6 +13,7 @@ import { getEffectiveModelContextWindow } from "@ai0/model-providers";
 import {
   ExpressionEnvelopeSchema,
   PolicyGateVerdictSchema,
+  sameAgentToolScope,
   type AgentReplayTurn,
   type AudienceScope,
   type CommunicativeIntentEnvelope,
@@ -30,7 +31,9 @@ import {
   resolveBoundProviderModel,
   resolveInstanceTurnModelBinding
 } from "@ai0/storage";
-import { decodeLorebookSimulation } from "./asset-bundler.js";
+import { projectCharacterContext, type CharacterContextMessage } from "@ai0/character-card";
+import { characterMatchHistory, characterPromptInputs, recordCharacterMatches } from "./channel-character-context.js";
+import { readChannelGreetings } from "./channel-greeting.js";
 import { projectTurnTrace } from "./trace-projector.js";
 import {
   channelInference,
@@ -139,6 +142,8 @@ export async function handleChannelTurn(
         modality,
         thread: input.thread,
         session_key: sessionKey,
+        ...(options.greetingRevision && options.greetingIndex !== undefined
+          ? { greeting_revision: options.greetingRevision, greeting_index: options.greetingIndex } : {}),
         ...(options.enableOwnerWorkspaceTools ? { owner_workspace_tools_admitted: true } : {}),
         ...(options.scheduledOrigin ? { schedule_id: options.scheduledOrigin.scheduleId, schedule_source_event_id: options.scheduledOrigin.sourceEventId } : {}),
         profile_id: resolved.route.profileId,
@@ -211,6 +216,7 @@ export async function handleChannelTurn(
   const preState = { ...snapBefore.D2_CONTINUOUS_STATES.values };
   const effectivePublicMask =
     resolved.route.socialMaskActive || audience !== "only_owner" || principal !== "owner_verified";
+  const contextAudience = effectivePublicMask && audience === "only_owner" ? "public_all" : audience;
   const response = selectResponseContract(host, studioConfig.agentStudio.responseContract, audience);
   const continuous = runtime.getContinuousStates(modeKey);
 
@@ -245,11 +251,30 @@ export async function handleChannelTurn(
   options.onStage?.("recall");
   const retrieval = retriever.retrieve({
     query_text: filteredText,
-    audience_scope: audience,
+    audience_scope: contextAudience,
     principal_trust: principal,
     current_virtual_ts: nowMs
   });
-  const recalledMemories = retrieval.recalled_memories.map((memory) => ({
+  const memoryParents = new Map<string, ReturnType<typeof storage.getMemoryLineage>>();
+  const memorySourceEvents = (memoryId: string): string[] => {
+    const pending = [memoryId];
+    const visited = new Set<string>();
+    const eventIds = new Set<string>();
+    while (pending.length) {
+      const id = pending.pop()!;
+      if (visited.has(id)) continue;
+      visited.add(id);
+      const parents = memoryParents.get(id) ?? storage.getMemoryLineage(id).filter(edge => edge.child_memory_id === id);
+      memoryParents.set(id, parents);
+      for (const edge of parents) {
+        if (edge.parent_type === "event") eventIds.add(edge.parent_id);
+        if (edge.parent_type === "memory" &&
+          (edge.relation_type === "derived_from" || edge.relation_type === "crystallized_from")) pending.push(edge.parent_id);
+      }
+    }
+    return [...eventIds];
+  };
+  const recalledCandidates = retrieval.recalled_memories.map((memory) => ({
     memory_id: memory.memory_id,
     memory_tier: memory.memory_tier,
     epistemic_type: memory.epistemic_type,
@@ -257,19 +282,17 @@ export async function handleChannelTurn(
     taint_level: memory.taint_level,
     score: memory.score,
     content_text: memory.content_text,
-    source_event_ids: storage
-      .getMemoryLineage(memory.memory_id)
-      .filter((edge) => edge.child_memory_id === memory.memory_id && edge.parent_type === "event")
-      .map((edge) => edge.parent_id)
+    source_event_ids: memorySourceEvents(memory.memory_id)
   }));
 
   const collections = allowedCollections(
     storage,
     profileMounts(storage, resolved.profile),
-    audience,
+    contextAudience,
     principal === "owner_verified"
   );
-  const allowedFn = () => (options.preview ? collections : eventKnowledgeCollections(runtime.instanceDir, storage, eventId));
+  const allowedFn = () => options.preview ? collections :
+    eventKnowledgeCollections(runtime.instanceDir, storage, eventId).filter(id => collections.includes(id));
   const rawKbHits = filteredText
     ? await searchKnowledge(runtime, storage, filteredText, collections, signal, allowedFn)
     : { results: [] };
@@ -290,7 +313,7 @@ export async function handleChannelTurn(
 
   // Stage 3: Blackboard & Context Compilation
   options.onStage?.("blackboard");
-  const observation = await projectContinuousState(host, continuous, studioConfig.agentStudio.scheduleAnchors, audience);
+  const observation = await projectContinuousState(host, effectivePublicMask ? {} : continuous, effectivePublicMask ? [] : studioConfig.agentStudio.scheduleAnchors, contextAudience);
   signal.throwIfAborted();
   const computeEnergy = observation.computeEnergy ?? 1;
   const stateValence = observation.stateValence ?? 0;
@@ -304,8 +327,8 @@ export async function handleChannelTurn(
 
   const history = snapBefore.D1_WORKING_TURN.recent_turns;
   const modelWindow = getEffectiveModelContextWindow(dynamicLlmConfig);
-  const canReplay = (turn: (typeof history)[number]) => {
-    const event = storage.getEventById(turn.event_id.replace(/:w1$/, ""));
+  const replayEventMetadata = (id: string) => {
+    const event = storage.getEventById(id.replace(/:w1$/, ""));
     if (
       !event ||
       event.redacted_at_ts_ms !== null ||
@@ -313,19 +336,23 @@ export async function handleChannelTurn(
       event.principal_id !== input.principalId ||
       event.audience_scope !== audience
     ) {
-      return false;
+      return;
     }
     try {
-      const meta = JSON.parse(event.payload_json);
-      return (
-        !meta?.channel_process_redacted &&
-        meta?.thread === input.thread &&
-        meta?.profile_id === resolved.profile.id &&
-        !(turn.role === "assistant" && meta.knowledge_consulted)
-      );
+      const meta = JSON.parse(event.payload_json) as {
+        thread?: string;
+        profile_id?: string;
+        knowledge_consulted?: boolean;
+        channel_process_redacted?: boolean;
+      } | null;
+      if (meta && !meta.channel_process_redacted && meta.thread === input.thread) return meta;
     } catch {
-      return false;
+      return;
     }
+  };
+  const canReplay = (turn: (typeof history)[number]) => {
+    const meta = replayEventMetadata(turn.event_id);
+    return Boolean(meta && meta.profile_id === resolved.profile.id && !(turn.role === "assistant" && meta.knowledge_consulted));
   };
 
   const windowPlan = planDialogueWindow(
@@ -348,13 +375,33 @@ export async function handleChannelTurn(
   const replayScope = agent.createToolScope({
     sessionId, principalId: input.principalId ?? "unknown", principalTrust: principal, audience
   });
+  const replayBranch = agent.sessionGraph.getSession(sessionId);
+  const replayHead = replayBranch?.headCheckpointId ?? null;
+  const indexedSources = storage.checkpointedSessionSources([...previousTurns.keys()]);
+  const knownSources = new Map([...previousTurns.keys()].map(id => [id, indexedSources.has(id)]));
+  let activeReplaySources: ReadonlySet<string> | undefined;
+  const branchPermitsSource = (eventId: string) => {
+    const id = eventId.replace(/:w1$/, "");
+    if (!knownSources.has(id)) knownSources.set(id, storage.checkpointedSessionSources([id]).has(id));
+    if (!knownSources.get(id)) return true;
+    if (!replayHead || replayBranch?.audienceScope !== audience) return false;
+    activeReplaySources ??= new Set(agent.sessionGraph.getCheckpointLineage(sessionId, replayHead).flatMap(node => {
+      const replay = node.replay;
+      return replay && sameAgentToolScope(replay.scope, { ...replayScope, sessionId: node.sessionId })
+        ? [replay.sourceEventId] : [];
+    }));
+    return activeReplaySources.has(id);
+  };
+  const visibleSource = (id: string) => canReplay({ event_id: id, role: "user", text: "" }) && branchPermitsSource(id);
+  // Same-thread episodic recall can otherwise reintroduce an abandoned user turn after rewind.
+  const recalledMemories = recalledCandidates.filter(memory =>
+    memory.source_event_ids.every(id => !replayEventMetadata(id) || branchPermitsSource(id)));
   const versionedReplay = effectivePublicMask ? [] : agent.getSessionReplay(replayScope, (turn, checkpoint) => {
     const source = turn.sourceEventId;
     if (!source || !canReplay({ event_id: source, role: "user", text: "" })) return;
     const current = previousTurns.get(source);
     if (!current) return;
-    const allowedRoundSources = checkpoint.contextProvenance?.sourceEventIds.every(eventId =>
-      canReplay({ event_id: eventId, role: "user", text: "" }));
+    const allowedRoundSources = checkpoint.contextProvenance?.sourceEventIds.every(visibleSource);
     const canKeepTools = Boolean(current.assistant && allowedRoundSources &&
       !checkpoint.contextProvenance?.memoryIds.length &&
       storage.getDecisionTraceByEvent(source)?.steps.step8_delivery_receipt?.status === "completed");
@@ -375,7 +422,9 @@ export async function handleChannelTurn(
   let historyChars = 0;
   for (const [sourceEventId, pair] of Array.from(previousTurns).reverse()) {
     if (shadowedAfterFirst.has(sourceEventId)) continue;
-    const turn = replayByEvent.get(sourceEventId) ?? {
+    const checkpointed = replayByEvent.get(sourceEventId);
+    if (!checkpointed && indexedSources.has(sourceEventId)) continue;
+    const turn = checkpointed ?? {
       sourceEventId,
       user: pair.user,
       userRole: "untrusted_observation" as const,
@@ -402,45 +451,39 @@ export async function handleChannelTurn(
     disposition: brick.reason ?? "included"
   }));
 
-  if (!effectivePublicMask && studioConfig.agentStudio.referenceBooks.length > 0) {
-    const refEntries = studioConfig.agentStudio.referenceBooks.map((item) => ({
-      entry_id: item.id,
-      keys: item.keys,
-      secondary_keys: item.secondaryKeys,
-      content: item.content,
-      enabled: item.enabled,
-      priority: item.priority,
-      recursive_depth: 3,
-      max_token_budget: item.tokenBudget
-    }));
-    const activated = await decodeLorebookSimulation(host, refEntries, filteredText).catch(() => []);
-    if (activated.length > 0) {
-      const refText = activated
-        .map((entry) =>
-          typeof entry === "object" && entry !== null && "content" in entry
-            ? String((entry as { content: unknown }).content)
-            : JSON.stringify(entry)
-        )
-        .filter(Boolean)
-        .join("\n");
-      if (refText) {
-        extraSlots.push({ slot_id: "slot.reference_books", content: refText, max_tokens: 400, priority: 75 });
-        promptSources.push({
-          id: "studio/reference_books",
-          version: "1",
-          field: "system",
-          authority: "host_profile",
-          source: "reference_books",
-          text: refText,
-          budget: 400,
-          disposition: "included"
-        });
-      }
-    }
+  const studio = studioConfig.agentStudio;
+  const canUseCharacterExtras = !effectivePublicMask && !options.scheduledOrigin;
+  const surface: CharacterContextMessage[] = [];
+  for (const turn of projectedHistory) {
+    if (turn.coveredSourceEventIds?.length) continue;
+    const previous = turn.sourceEventId && previousTurns.get(turn.sourceEventId);
+    if (!previous) continue;
+    if (previous.user) surface.push({ role: "user", text: previous.user, eventId: turn.sourceEventId });
+    if (previous.assistant) surface.push({ role: "assistant", text: previous.assistant, eventId: turn.sourceEventId });
   }
-
+  surface.push({ role: "user", text: filteredText, eventId });
+  const savedGreeting = options.resume && storage.getEventById(eventId);
+  const priorMetadata = savedGreeting ? JSON.parse(savedGreeting.payload_json) : undefined;
+  const index = options.greetingIndex ?? priorMetadata?.greeting_index;
+  const revision = options.greetingRevision ?? priorMetadata?.greeting_revision;
+  const greetings = revision && canUseCharacterExtras ? readChannelGreetings(runtime.instanceDir) : undefined;
+  const hasBook = Boolean(studio.referenceBooks.length || studio.currentCharacterCard?.data.character_book?.entries.length);
+  const character = canUseCharacterExtras ? projectCharacterContext({
+    card: studio.currentCharacterCard, referenceBooks: studio.referenceBooks, styleExemplars: studio.styleExemplars,
+    messages: surface, ...(hasBook ? characterMatchHistory(agent, replayScope, storage, visibleSource) : {}),
+    greetingIndex: greetings?.revision === revision && greetings?.options.some(option => option.index === index) ? index : undefined,
+    maxLoreTokens: Math.min(400, effectiveBlackboardBudget)
+  }) : undefined;
+  const characterInputs = character && characterPromptInputs(studio, character);
+  const versionOf = (value: typeof studio) => createHash("sha256").update(JSON.stringify([
+    value.currentCharacterCard, value.referenceBooks, value.styleExemplars, value.coreSystemPrompt, value.displayName
+  ])).digest("hex");
+  const characterVersion = character && versionOf(studio);
+  const loreEvidence = new Set(character?.lore.flatMap(hit => hit.sourceEventIds).filter(id => id !== eventId));
+  const characterCanSend = () => !character || (Array.from(loreEvidence).every(visibleSource) &&
+    (Boolean(options.preview) || versionOf(readConsoleStudioConfig(runtime.instanceDir).agentStudio) === characterVersion));
   for (const contrib of sortFacetsByPriority(host.listFacets(cognitionContextContributorFacet))) {
-    if (!host.allowsAudienceScope(contrib.packageId, audience, contrib.facetId)) continue;
+    if (!host.allowsAudienceScope(contrib.packageId, contextAudience, contrib.facetId)) continue;
     const readable = selectReadableSnapshot(host, contrib.packageId, snapBefore);
     const contributed = await host.invokeFacetAsync(contrib, (facet) =>
       facet.contributeToBlackboard(readable, 240, { text: filteredText })
@@ -475,7 +518,7 @@ export async function handleChannelTurn(
       slots: { "slot.tier1_working_turn": { max_tokens: 0, enabled: false } },
       ...(extraSlots.length > 0 ? { extra_slots: extraSlots } : {})
     },
-    audience
+    contextAudience
   );
   signal.throwIfAborted();
 
@@ -546,10 +589,14 @@ export async function handleChannelTurn(
       routedModelId,
       dynamicLlmConfig,
       history: projectedHistory,
-      historyCanSend: () => projectedHistory.every(turn => {
-        const sources = turn.coveredSourceEventIds ?? (turn.sourceEventId ? [turn.sourceEventId] : []);
-        return sources.every(eventId => canReplay({ event_id: eventId, role: "user", text: "" }));
-      })
+      characterInputs,
+      ...(character && !options.preview ? { recordMatches: steps => recordCharacterMatches(storage, eventId, character, steps) } : {}),
+      historyCanSend: () => characterCanSend() &&
+        (effectivePublicMask || (agent.sessionGraph.getSession(sessionId)?.headCheckpointId ?? null) === replayHead) &&
+        projectedHistory.every(turn => {
+          const sources = turn.coveredSourceEventIds ?? (turn.sourceEventId ? [turn.sourceEventId] : []);
+          return sources.every(visibleSource);
+        })
     };
 
     const generated = await infer(synthesisInput, signal, options.onReasoning);

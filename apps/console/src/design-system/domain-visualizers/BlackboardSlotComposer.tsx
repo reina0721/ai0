@@ -17,7 +17,6 @@ export interface BlackboardSlotComposerProps {
   tier: BlackboardTier;
   selectedSlotId?: string;
   tokenBudget?: number;
-  socialMaskDamperPercent?: number;
   onTierChange?: (tier: BlackboardTier) => void;
   onSelectSlot?: (slotId: string) => void;
   onReorder?: (draggedSlotId: string, beforeSlotId: string) => void;
@@ -41,7 +40,6 @@ export function BlackboardSlotComposer(props: BlackboardSlotComposerProps): Reac
       <div><strong>Blackboard Slot Composer</strong><small style={{ display: "block" }}>
         &lt;2500 Token · five-slot working context</small></div>
       <StatusBadge tone="info">{used}/{budget}</StatusBadge>
-      <StatusBadge tone="warning">Social Mask Damper {props.socialMaskDamperPercent ?? 70}%</StatusBadge>
       <SegmentedPill value={props.tier} options={TIERS} ariaLabel="Memory tier"
         onChange={props.onTierChange} />
     </header>

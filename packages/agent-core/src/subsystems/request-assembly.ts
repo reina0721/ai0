@@ -5,15 +5,11 @@ import {
   AgentUserQuestionsSchema,
   AuthorityRoleSchema,
   AudienceScopeSchema,
-  measureMessageContentChars,
-  sliceMessageContentToBudget,
   type AgentContextContributor,
   type AgentBackgroundJobSpec,
   type AgentContextFragment,
-  type AgentFragmentTrace,
   type AgentExecutionGuard,
   type AgentHistoryCompaction,
-  type AgentMessageContent,
   type AgentModelAdapter,
   type AgentOutputProfile,
   type AgentPromptInput,
@@ -38,12 +34,13 @@ import {
 import { effectiveRunTokenBudget, RunTokenLedger } from "../kernel/token-usage.js";
 import { abortable } from "../kernel/abortable.js";
 import {
-  appendAgentHistory,
-  appendAgentRounds,
+  renderStepMessages,
   collectStepContextProvenance,
   fingerprintContent,
-  orderMessagesForPrefixStability,
-  projectPromptInputs
+  optionalPromptGroup,
+  projectPromptInputs,
+  selectStepContext,
+  stageStepContext
 } from "../kernel/authority-lanes.js";
 import {
   computeToolIdempotencyKey,
@@ -548,6 +545,7 @@ interface Candidate extends AgentContextFragment {
   entry?: FacetRegistration<AgentContextContributor | AgentSkillManual>;
   mounted?: () => boolean;
   enteredModelStep?: number;
+  placement?: AgentPromptInput["placement"];
   acknowledge?: () => void;
 }
 
@@ -722,108 +720,22 @@ export async function assembleAgentStep(options: {
   const visible = (part: Candidate) => permitted(part) && (!part.audience || part.audience === audience);
   const winners = new Map(candidates.filter(visible).map((part) => [slot(part), part]));
 
-  const stagedIncluded: Array<{ candidateIndex: number; part: Candidate; content: AgentMessageContent; chars: number }> = [];
-  const fragments: AgentFragmentTrace[] = [];
-  let budget = options.contextBudgetChars ?? Infinity;
-  if (options.contextBudgetChars !== undefined && (!Number.isSafeInteger(budget) || budget < 0)) {
-    throw new RangeError("Invalid context budget");
-  }
-  for (const part of winners.values()) {
-    if (part.role === "system_invariant") {
-      const len = measureMessageContentChars(part.content);
-      if ((part.maxChars ?? Infinity) < len || budget < len) {
-        throw new RangeError("System invariants exceed context budget");
-      }
-      budget -= len;
+  const { ordered: stagedIncluded, fragments } = stageStepContext(candidates, part => {
+    if (!permitted(part)) return "revoked";
+    if (part.audience && part.audience !== audience) return "audience";
+    if (winners.get(slot(part)) !== part) return "replaced";
+  }, options.contextBudgetChars);
+  for (const [index, part] of candidates.entries()) {
+    if (part.entry) {
+      fragments[index]!.sourceKind = "extension";
+      fragments[index]!.generation = part.entry.generation;
     }
-  }
-  for (let idx = 0; idx < candidates.length; idx++) {
-    const part = candidates[idx]!;
-    const origChars = measureMessageContentChars(part.content);
-    let reason: AgentFragmentTrace["reason"] = "included";
-    let chars = 0;
-    let sentContent: AgentMessageContent | undefined;
-
-    if (!permitted(part)) reason = "revoked";
-    else if (part.audience && part.audience !== audience) reason = "audience";
-    else if (winners.get(slot(part)) !== part) reason = "replaced";
-    else if (!budget && origChars > 0 && part.role !== "system_invariant") reason = "budget";
-    else {
-      const limit = part.role === "system_invariant" ? origChars : Math.min(budget, part.maxChars ?? Infinity);
-      sentContent = part.role === "system_invariant" ? part.content : sliceMessageContentToBudget(part.content, limit);
-      chars = measureMessageContentChars(sentContent);
-      if (chars < origChars) reason = "trimmed";
-      if (part.role !== "system_invariant") budget -= chars;
-      stagedIncluded.push({ candidateIndex: idx, part, content: sentContent, chars });
-    }
-    fragments.push({
-      source: part.source,
-      sourceKind: part.entry ? "extension" : "input",
-      generation: part.entry?.generation,
-      id: part.id,
-      version: part.version,
-      role: part.role,
-      chars,
-      reason,
-      originalChars: origChars,
-      maxChars: part.maxChars,
-      fingerprint: fingerprintContent(part.content),
-      ...(sentContent === undefined ? {} : { sentFingerprint: fingerprintContent(sentContent) })
-    });
   }
 
-  const orderedIncluded = orderMessagesForPrefixStability(
-    stagedIncluded.map((entry) => ({ ...entry, role: entry.part.role }))
-  );
-
-  const promptInputs: AgentPromptInput[] = [];
-  for (const entry of orderedIncluded) {
-    promptInputs.push({
-      role: entry.role,
-      content: entry.content,
-      ...(entry.part.provenanceRefs
-        ? {
-            provenanceRefs: {
-              ...(entry.part.provenanceRefs.memoryIds ? { memoryIds: [...entry.part.provenanceRefs.memoryIds] } : {}),
-              ...(entry.part.provenanceRefs.eventIds ? { eventIds: [...entry.part.provenanceRefs.eventIds] } : {}),
-              ...(entry.part.provenanceRefs.toolCallIds ? { toolCallIds: [...entry.part.provenanceRefs.toolCallIds] } : {})
-            }
-          }
-        : {})
-    });
-  }
-  const render = () => {
-    const messages: AgentRequestMessage[] = [];
-    const interjections = orderedIncluded.filter(({ part }) => part.source === "runtime.owner_steer" || part.source === "runtime.context_injection" ||
-      (part.source === "agent.subagent_mailbox" && part.role === "user"));
-    const interjectionSet = new Set(interjections);
-    const append = (entry: typeof orderedIncluded[number]) => {
-      fragments[entry.candidateIndex]!.messageIndex = messages.length;
-      messages.push({ role: entry.role, content: entry.content });
-    };
-    const appendHistory = () => {
-      if (summary) messages.push({ role: "untrusted_observation", content: summary });
-      appendAgentHistory(messages, history);
-    };
-    let historyIncluded = false;
-    for (const entry of orderedIncluded) {
-      if (interjectionSet.has(entry)) continue;
-      if (!historyIncluded && entry.role === "user") {
-        appendHistory();
-        historyIncluded = true;
-      }
-      append(entry);
-    }
-    if (!historyIncluded) appendHistory();
-    const firstStep = step - effectiveRounds.length;
-    const boundary = (entry: typeof orderedIncluded[number]) => entry.part.enteredModelStep ?? step;
-    interjections.filter(entry => boundary(entry) <= firstStep).forEach(append);
-    for (const [index, round] of effectiveRounds.entries()) {
-      appendAgentRounds(messages, [round]);
-      interjections.filter(entry => boundary(entry) === firstStep + index + 1).forEach(append);
-    }
-    return messages;
-  };
+  const removedGroups = new Set<string>();
+  const includedEntries = () => selectStepContext(stagedIncluded, fragments, removedGroups);
+  const promptInputs = () => includedEntries().map(entry => ({ role: entry.role, content: entry.content, provenanceRefs: entry.part.provenanceRefs }));
+  const render = () => renderStepMessages(includedEntries(), fragments, history, effectiveRounds, step, summary);
   const fragmentTaint = stagedIncluded.reduce<TaintLevel>((level, entry) => {
     const taint = entry.part.taint;
     return entry.chars > 0 && entry.part.role === "untrusted_observation" && taint && taintRank(taint) > taintRank(level) ? taint : level;
@@ -833,7 +745,7 @@ export async function assembleAgentStep(options: {
     .reduce<TaintLevel>((current, level) => level && taintRank(level) > taintRank(current) ? level : current, resolveTurnActiveTaint(bindings, settledRounds));
   let activeTurnTaint = admittedTaint(history);
   const provenanceFor = (turns: readonly AgentReplayTurn[]) => {
-    const currentProvenance = collectStepContextProvenance(promptInputs, [...turns.flatMap(turn => turn.rounds), ...settledRounds]);
+    const currentProvenance = collectStepContextProvenance(promptInputs(), [...turns.flatMap(turn => turn.rounds), ...settledRounds]);
     const priorProvenance = options.priorContextProvenance;
     return {
       memoryIds: [...new Set([...(priorProvenance?.memoryIds ?? []), ...currentProvenance.memoryIds])],
@@ -874,6 +786,22 @@ export async function assembleAgentStep(options: {
     (targetTokens !== undefined && (measure()?.tokens ?? 0) > targetTokens) ||
     (charLimit !== undefined && measureRoundsChars(effectiveRounds) > charLimit) ||
     (emergency && targetTokens === undefined && JSON.stringify(messages).length > initialSize * 0.75);
+  const evictable = stagedIncluded.filter(entry => optionalPromptGroup(entry.part))
+    .sort((a, b) => (a.part.placement!.trimPriority ?? 0) - (b.part.placement!.trimPriority ?? 0) || b.candidateIndex - a.candidateIndex);
+  for (const entry of evictable) {
+    if (!overBudget()) break;
+    const group = optionalPromptGroup(entry.part)!;
+    if (removedGroups.has(group)) continue;
+    removedGroups.add(group);
+    for (const peer of evictable.filter(item => optionalPromptGroup(item.part) === group)) {
+      const fragment = fragments[peer.candidateIndex]!;
+      delete fragment.messageIndex;
+      delete fragment.sentFingerprint;
+      fragment.chars = 0;
+      fragment.reason = "budget";
+    }
+    messages = render();
+  }
   const keep = emergency ? 1 : (bindings?.keepRecentRoundsOnCompaction ?? 2);
   if (overBudget()) {
     const prune = (rounds: readonly AgentRound[]) => {
@@ -997,7 +925,7 @@ export async function assembleAgentStep(options: {
     tools,
     output,
     manifest,
-    prompt: projectPromptInputs(promptInputs)
+    prompt: projectPromptInputs(promptInputs())
   };
   const canSend = () => {
     if (options.historyCanSend?.() === false) return false;

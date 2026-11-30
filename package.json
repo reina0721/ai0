@@ -27,7 +27,7 @@
     "test:live-media": "vitest run apps/daemon/src/live-media-e2e.test.ts",
     "replay:golden": "node apps/daemon/dist/cli.js --run-golden-scenario",
     "verify:boundaries": "node scripts/verify-architecture-boundaries.mjs",
-    "verify:composition-browser": "pnpm build:plugins && pnpm --filter @ai0/console-webui test:browser composition.spec.ts webchat.spec.ts hosted-providers.spec.ts workspace-developer.spec.ts subagent-mailbox.spec.ts runtime-approvals.spec.ts background-jobs.spec.ts character-cards.spec.ts",
+    "verify:composition-browser": "pnpm build:plugins && pnpm --filter @ai0/console-webui test:browser composition.spec.ts webchat.spec.ts hosted-providers.spec.ts workspace-developer.spec.ts subagent-mailbox.spec.ts runtime-approvals.spec.ts background-jobs.spec.ts character-cards.spec.ts orthogonal-architecture.spec.ts",
     "verify:all": "pnpm verify:boundaries && pnpm build && pnpm typecheck && pnpm --filter @ai0/model-providers test:entrypoints && pnpm test:local && pnpm verify:composition-browser && pnpm test:live-provider && pnpm test:live-media"
   },
   "devDependencies": {

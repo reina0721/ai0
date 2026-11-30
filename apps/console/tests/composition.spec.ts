@@ -1,6 +1,66 @@
 import { expect, test } from "@playwright/test";
 import { startStudioTaskModel } from "./studio-task-model.js";
 
+test("lists actual channel registrations and connects a configured external client", async ({ page, request }) => {
+  const response = await request.get("/api/studio/bootstrap?mode=live");
+  const { ownerToken } = await response.json();
+  const headers = { "x-ai0-owner-token": ownerToken };
+  const providers = ["fixture.channel-provider", "fixture.channel-declaration"];
+  async function setPlugins(enabled: boolean) {
+    for (const id of providers) {
+      const toggled = await request.post("/api/studio/plugin-enabled", { headers, data: { id, enabled } });
+      expect(toggled.ok()).toBe(true);
+    }
+  }
+  const manifest = {
+    protocol_version: "0.1.0", channel_id: "fixture.console-http", channel_kind: "im_bridge",
+    display_name: "外部联调客户端", venue_type: "private_1on1", latency_budget_ms: 300,
+    current_audience: { scope: "only_owner", member_count: 1 },
+    capabilities: { sensors: ["text"], supported_extensions: [], actuators: [] }
+  };
+  try {
+    await page.goto("/integrations/platforms");
+    const builtin = page.locator("[data-registered-channel='builtin.webchat.default']");
+    const fixture = page.locator("[data-registered-channel='fixture.registered-channel']");
+    const refresh = page.getByRole("button", { name: "刷新连接状态" });
+    await expect(builtin).toBeVisible();
+    await expect(fixture).toHaveCount(0);
+    await expect(page.getByText(/QQ|Discord|Telegram|飞书|OneBot/)).toHaveCount(0);
+    await setPlugins(true);
+    await refresh.click();
+    await expect(fixture).toBeVisible();
+    await expect(page.getByText("fixture.channel-declaration")).toHaveCount(0);
+    await setPlugins(false);
+    await refresh.click();
+    await expect(fixture).toHaveCount(0);
+    await page.getByRole("button", { name: "接入外部客户端" }).click();
+    const create = page.getByRole("dialog", { name: "接入外部客户端" });
+    await expect(create.getByText("/protocol/v0/ws", { exact: false })).toBeVisible();
+    await expect(create.getByRole("combobox")).toHaveCount(0);
+    await create.getByRole("textbox", { name: "客户端名称" }).fill(manifest.display_name);
+    await create.getByRole("textbox", { name: "通道 ID" }).fill(manifest.channel_id);
+    await create.getByRole("button", { name: "保存客户端" }).click();
+    const client = page.locator("[data-platform-id='fixture.console-http']");
+    await expect(client.getByText("等待客户端连接")).toBeVisible();
+    const grant = page.waitForResponse(r => r.url().endsWith("/api/studio/channel-grants") && r.request().method() === "POST");
+    await client.getByRole("button", { name: "签发连接授权" }).click();
+    const { token } = await (await grant).json();
+    await page.getByRole("button", { name: "完成" }).click();
+    const authenticated = { authorization: `Bearer ${token}` };
+    const connected = await request.post("/protocol/v0/channel/connections", { headers: authenticated, data: manifest });
+    expect(connected.ok()).toBe(true);
+    const { session_id } = await connected.json();
+    await refresh.click();
+    await expect(client.getByText("在线 · 1 会话")).toBeVisible();
+    expect((await request.delete(`/protocol/v0/channel/connections/${session_id}`, { headers: authenticated })).ok()).toBe(true);
+    await refresh.click();
+    await expect(client.getByText("等待客户端连接")).toBeVisible();
+  } finally {
+    await setPlugins(false);
+    await request.delete("/api/admin/v1/integrations/platforms/fixture.console-http?target_instance=live", { headers });
+  }
+});
+
 test("composes external page, button and submenu through host activation and removal", async ({ page, request }) => {
   const bootstrap = await (await request.get("/api/studio/bootstrap")).json();
   const plugins = bootstrap.snapshot.studioConfig.ecosystem.plugins;

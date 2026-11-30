@@ -1,5 +1,6 @@
 /** Shared public contracts for every AI0 runtime boundary. */
 export * from "./channel-run.js";
+export type * from "./channel-directory.js";
 export * from "./core-v0/primitives.js";
 export * from "./extensions/standard-v1.js";
 export type * from "./extensions/workspace.js";

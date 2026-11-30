@@ -268,12 +268,25 @@ function composeDaemonRuntime(
     secretKey: ownerMasterToken,
     extensionHost,
     clock: virtualClock,
+    validateHandshake: (claims) => {
+      if (!runtimeRef || (!runtimeRef.hasActiveInstance && (claims.target ?? "live") === "live")) {
+        throw new Error("INSTANCE_NOT_AWAKENED");
+      }
+      if (claims.instance_id && claims.instance_id !== readInstanceArchiveConfig(runtimeRef.instanceDir).manifest.instance_id) {
+        throw new Error("INSTANCE_MISMATCH");
+      }
+      if (claims.plugin_id && claims.generation !== runtimeRef.generation(claims.plugin_id, claims.target)) {
+        throw new Error("PLUGIN_REMOVED");
+      }
+    },
     onCommittedPerception: async (peer, batch, envelope) => {
       if (!runtimeRef) return;
       await runtimeRef.handleChannelTurn({
         channel_id: peer.channelId,
         principalId: peer.principalId,
-        audience_scope: peer.maxAudienceCeiling,
+        audience_scope: envelope.audience_scope,
+        venue_type: peer.venueType,
+        mode: peer.target,
         modality: envelope.modality,
         text: batch.text || envelope.summary_text
       });

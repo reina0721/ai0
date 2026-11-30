@@ -118,8 +118,16 @@ describe("orthogonal control-plane config schemas", () => {
       name: "默认私密配置",
       primaryChat: { modelInstanceId: "mdl_deepseek-flash" }
     });
-    expect(profile.conversationGate.debounceMs).toBe(1200);
-    expect(profile.conversationGate.neverBroadcastAll).toBe(true);
+    expect(profile.conversationGate).toEqual({ debounceMs: 1200 });
+    const legacy = AgentConfigProfileSchema.parse({
+      ...profile,
+      conversationGate: { debounceMs: 1000, triggerAt: true, triggerKeywords: ["older"], proactiveReplyRatePct: 15 },
+      socialMaskEnabled: true,
+      socialMaskDampingPct: 70
+    });
+    expect(legacy.conversationGate).toEqual({ debounceMs: 1000 });
+    expect(legacy.socialMaskEnabled).toBe(true);
+    expect(legacy).not.toHaveProperty("socialMaskDampingPct");
 
     const instanceCfg = InstanceProfileAndCapabilitiesConfigSchema.parse({
       defaultProfileId: "profile_default",

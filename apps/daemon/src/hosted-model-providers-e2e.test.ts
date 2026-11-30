@@ -102,50 +102,95 @@ function close(server: Server): Promise<void> {
   return new Promise((resolveClose) => server.close(() => resolveClose()));
 }
 
-it("sends the selected WebChat identity exactly once over streaming and structured HTTP", async (ctx) => {
-  const messages: { role: string; content: string }[][] = [];
+function requestCharacterTool(model: string, name: string, messagesApi: boolean) {
+  const id = "call_character_context";
+  if (messagesApi) {
+    return [
+      { type: "message_start", message: { id: "ctx", role: "assistant", model, content: [], usage: { input_tokens: 30, output_tokens: 0 } } },
+      { type: "content_block_start", index: 0, content_block: { type: "tool_use", id, name, input: {} } },
+      { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: "{}" } },
+      { type: "content_block_stop", index: 0 },
+      { type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 5 } },
+      { type: "message_stop" }
+    ].map(frame => "event: " + frame.type + "\ndata: " + JSON.stringify(frame) + "\n\n").join("");
+  }
+  const choices = [{ delta: { role: "assistant", tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: "{}" } }] }, finish_reason: null },
+    { delta: {}, finish_reason: "tool_calls" }];
+  return choices.map(choice => "data: " + JSON.stringify({ model, id: "ctx", created: 1, object: "chat.completion.chunk",
+    choices: [{ index: 0, ...choice }] }) + "\n\n").join("") + "data: [DONE]\n\n";
+}
+
+it.for(["openai_compatible", "anthropic"] as const)("sends positioned character context over streaming and structured HTTP (%s)", async (adapterType, ctx) => {
+  const anthropic = adapterType === "anthropic";
+  const modelId = anthropic ? "claude-sonnet-4-5" : "gpt-4.1";
+  type Wire = { system?: string | { text: string }[]; messages: { role: string; content: string | { text?: string }[] | null }[] };
+  const bodies: Wire[] = [];
   const mock = createServer(async (req, res) => {
     let text = "";
     for await (const chunk of req) text += chunk;
     const body = JSON.parse(text);
     if (!body.stream) {
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
+      res.end(JSON.stringify(anthropic ? { content: [{ type: "text", text: "OK" }] } : { choices: [{ message: { content: "OK" } }] }));
       return;
     }
-    messages.push(body.messages);
+    expect(req.url).toMatch(anthropic ? /\/messages$/ : /\/chat\/completions$/);
+    bodies.push(body);
     res.writeHead(200, { "content-type": "text/event-stream" });
-    res.end(makeReplyStream(goModel, false));
+    const wireTools = body.tools as Array<{ name?: string; function?: { name: string } }> | undefined;
+    const listing = wireTools?.map(tool => tool.name ?? tool.function?.name ?? "").find(name => /schedule.*list/.test(name));
+    res.end(bodies.length === 1 && listing ? requestCharacterTool(modelId, listing, anthropic) : makeReplyStream(modelId, anthropic));
   });
   const upstream = await listen(mock);
   ctx.onTestFinished(() => close(mock));
   const { runtime, request } = lifecycleFixture(ctx);
   await request("/api/admin/v1/host/claim", "POST", {});
   const { models } = await request<{ models: ModelInstance[] }>("/api/admin/v1/integrations/sources", "POST", {
-    id: "identity-http", label: "Identity HTTP", vendor: "OpenCode Go", adapterType: "opencode_go",
-    baseUrl: upstream + "/inference/go/openai/v1", initialModels: [goModel], initialApiKey: "identity-test-local"
+    id: "identity-http", label: "Identity HTTP", vendor: adapterType, adapterType,
+    baseUrl: upstream + "/v1", initialModels: [modelId], initialApiKey: "identity-test-local"
   }, 201);
   await request("/api/admin/v1/integrations/models/" + models[0]!.id + "/test", "POST", {});
   const app = createUnifiedDaemonHttpApp(runtime);
   const brick = { id: "style", title: "Style", enabled: true, maxTokens: 160, educationalTip: "",
     template: "FORMAT-BRICK {{coreSystemPrompt}} END-BRICK", audienceMode: "private_only" };
-  const coreFor = (id: string) => ["SYSTEM", "DESCRIPTION", "PERSONALITY", "SCENARIO"].map(p => p + "-" + id).join("\n\n");
-  function checkWire(id: string) {
-    const latest = messages.at(-1)!;
-    const frames = latest.filter(message => message.role === "system" || message.role === "developer");
-    const authoritative = frames.map(message => message.content).join("\n");
-    expect(authoritative.split(coreFor(id))).toHaveLength(2);
-    expect(authoritative).toContain("FORMAT-BRICK");
-    const all = latest.map(message => message.content).join("\n");
-    expect(all.split("SYSTEM-" + id)).toHaveLength(2);
-    expect(all).not.toMatch(/HISTORY-ONLY|AUTHOR-ONLY|SAMPLE-ONLY|WELCOME-ONLY/);
-    if (id === "B") expect(all).not.toContain("SYSTEM-A");
+  function checkWire(id: string, current: string, previous?: string) {
+    const body = bodies.at(-1)!;
+    const frames = [...(body.system ? [{ role: "system", content: body.system }] : []), ...body.messages].map(message => ({
+      role: message.role, text: typeof message.content === "string" ? message.content : (message.content ?? []).map(part => part.text).join("\n")
+    }));
+    const all = frames.map(message => message.text).join("\n");
+    const ordered = ["SYSTEM", "DESCRIPTION", "PERSONALITY", "SCENARIO", "LORE", "EX-QUESTION", "EX-ANSWER"].map(key => key + "-" + id);
+    if (previous) ordered.push(previous);
+    ordered.push(current, "TAIL-LORE-" + id, "GUIDE-" + id);
+    let last = -1;
+    for (const marker of ordered) {
+      const index = all.indexOf(marker);
+      expect(index, marker).toBeGreaterThan(last);
+      last = index;
+    }
+    for (const marker of ["SYSTEM-", "EX-QUESTION-", "EX-ANSWER-", "TAIL-LORE-", "GUIDE-", "BOOK-FACT-"]) {
+      expect(all.split(marker + id), marker).toHaveLength(2);
+    }
+    expect(frames.some(message => message.role === "assistant" && message.text.includes("EX-ANSWER-" + id))).toBe(true);
+    expect(frames.filter(message => message.role === "system").map(row => row.text).join("")).not.toMatch(/BOOK-FACT|EX-ANSWER|GUIDE-/);
+    expect(all).toContain("FORMAT-BRICK");
+    expect(all).not.toMatch(/AUTHOR-ONLY|WELCOME-ONLY|DISABLED-LORE|ABSENT-LORE|OVER-BUDGET-END|@@depth/);
+    expect(all.split("BUDGET-START-" + id)).toHaveLength(2);
+    if (id === "B") expect(all).not.toMatch(/SYSTEM-A|EX-ANSWER-A|GUIDE-A/);
   }
   for (const id of ["A", "B"]) {
     const { cardId } = await request<{ cardId: string }>("/api/admin/v1/cards", "POST", { card: {
-      name: "Author " + id, system_prompt: "SYSTEM-" + id, description: "DESCRIPTION-" + id,
-      personality: "PERSONALITY-" + id, scenario: "SCENARIO-" + id,
-      post_history_instructions: "HISTORY-ONLY", creator_notes: "AUTHOR-ONLY", mes_example: "SAMPLE-ONLY", first_mes: "WELCOME-ONLY"
+      name: "Author " + id, system_prompt: "SYSTEM-" + id, description: "DESCRIPTION-" + id, personality: "PERSONALITY-" + id,
+      scenario: "SCENARIO-" + id, post_history_instructions: "GUIDE-" + id,
+      creator_notes: "AUTHOR-ONLY", first_mes: "WELCOME-ONLY",
+      mes_example: "<START>\n{{user}}: EX-QUESTION-" + id + "\n{{char}}: EX-ANSWER-" + id,
+      character_book: { entries: [
+        { keys: ["meteor"], content: "LORE-" + id + " BOOK-FACT-" + id, insertion_order: 1, position: "after_char" },
+        { keys: ["meteor"], content: "@@depth 0\nTAIL-LORE-" + id, insertion_order: 2 },
+        { keys: ["meteor"], content: "DISABLED-LORE", enabled: false },
+        { keys: ["never-trigger"], content: "ABSENT-LORE" },
+        { keys: ["meteor"], priority: 1, content: "BUDGET-START-" + id + "x".repeat(4000) + "OVER-BUDGET-END", position: "after_char" }
+      ] }
     } }, 201);
     await request("/api/admin/v1/instances/instantiate", "POST", { cardId }, 201);
     updateStudioConfig(runtime, { agentStudio: { promptBricks: [brick] } });
@@ -156,25 +201,106 @@ it("sends the selected WebChat identity exactly once over streaming and structur
       }] } });
       await runtime.refreshCapabilities(true);
     }
-    const before = messages.length;
+    const before = bodies.length;
+    const current = "CURRENT-" + id + " meteor";
     const run = await app.request("/protocol/v0/channel/runs", {
       method: "POST", headers: { "x-ai0-owner-token": runtime.ownerMasterToken, "content-type": "application/json" },
-      body: JSON.stringify({ requestId: randomUUID(), thread: "identity-thread", channelId: "builtin.webchat", mode: "live", text: "testing" })
+      body: JSON.stringify({ requestId: randomUUID(), thread: "identity-thread", channelId: "builtin.webchat", mode: "live", text: current })
     });
     expect(run.status).toBe(200);
     const frames = await run.text();
-    expect(messages.length, frames.slice(-1500)).toBe(before + 1);
-    checkWire(id);
+    expect(bodies.length, frames.slice(-1500)).toBe(before + (id === "A" ? 2 : 1));
+    if (id === "A") {
+      const final = JSON.stringify(bodies.at(-1)!.messages);
+      const call = final.indexOf("call_character_context");
+      const receipt = final.indexOf("call_character_context", call + 1);
+      expect(call).toBeGreaterThan(-1);
+      expect(receipt).toBeGreaterThan(call);
+      expect(final.indexOf("GUIDE-A")).toBeGreaterThan(receipt);
+    }
+    checkWire(id, current);
+    if (id === "A") {
+      const channelId = "fixture.external-context";
+      const audience = "group:context-test";
+      const principalId = "member:context-test";
+      const { token } = await request<{ token: string }>("/api/studio/channel-grants", "POST", {
+        channelId, audience, principalId, externalUserId: "fixture-member"
+      });
+      await request("/protocol/v0/channel/connections", "POST", {
+        protocol_version: "0.1.0", channel_id: channelId, channel_kind: "im_bridge",
+        display_name: "Context test channel", venue_type: "group_chat",
+        current_audience: { scope: audience, member_count: 2 }, latency_budget_ms: 300,
+        capabilities: { sensors: ["text"], supported_extensions: [], actuators: [] }
+      }, 200, token);
+      const beforeGroup = bodies.length;
+      const requestId = randomUUID();
+      const groupText = "EXTERNAL-GROUP meteor";
+      const groupRun = await app.request("/protocol/v0/channel/runs", {
+        method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ requestId, thread: "identity-thread", mode: "live", text: groupText })
+      });
+      expect(groupRun.status).toBe(200);
+      const frames = await groupRun.text();
+      expect(bodies.length, frames.slice(-1500)).toBe(beforeGroup + 1);
+      expect(runtime.storage.getEventById("evt_channel_" + requestId)).toMatchObject({
+        source_channel_id: channelId, audience_scope: audience, principal_id: principalId
+      });
+      const groupBody = JSON.stringify(bodies.at(-1));
+      expect(groupBody).toContain(groupText);
+      expect(groupBody.split("SYSTEM-A")).toHaveLength(2);
+      expect(groupBody).not.toMatch(/LORE-A|BOOK-FACT-A|BUDGET-START-A|EX-QUESTION-A|EX-ANSWER-A|GUIDE-A|FORMAT-BRICK|CURRENT-A/);
+    }
   }
-  // Without interactive tools a bounded contract uses the dedicated structured transport.
   const structured = vi.spyOn(runtime.channelUpstream, "generateStructured");
   try {
-    await request("/protocol/v0/channel/perception", "POST", { thread: "new-bounded", channel_id: "builtin.webchat", text: "format" });
-    expect(structured).toHaveBeenCalledOnce();
-    checkWire("B");
-    expect(messages.at(-1)!.map(message => message.content).join("\n")).toContain("surface_utterance");
+    for (const current of ["FIRST meteor", "SECOND meteor"]) {
+      await request("/protocol/v0/channel/perception", "POST", { thread: "new-bounded", channel_id: "builtin.webchat", text: current });
+      checkWire("B", current, current === "SECOND meteor" ? "FIRST meteor" : undefined);
+      expect(JSON.stringify(bodies.at(-1))).toContain("surface_utterance");
+    }
+    expect(structured).toHaveBeenCalledTimes(2);
   } finally {
     structured.mockRestore();
+  }
+
+  const { cardId } = await request<{ cardId: string }>("/api/admin/v1/cards", "POST", { card: {
+    name: "Boundary card", system_prompt: "BOUNDARY-IDENTITY", description: "BOUNDARY-DESCRIPTION",
+    character_book: { entries: [
+      { keys: ["boundary"], content: "@@role assistant\nEARLY-REFERENCE", position: "before_char" },
+      { keys: ["boundary"], content: "@@position before_desc\nINLINE-REFERENCE" },
+      { keys: ["boundary"], content: "@@depth 0\n@@role assistant\nFINAL-REFERENCE" }
+    ] }
+  } }, 201);
+  await request("/api/admin/v1/instances/instantiate", "POST", { cardId }, 201);
+  for (const route of ["runs", "perception"]) {
+    const current = "boundary-input-" + route;
+    if (route === "runs") {
+      const run = await app.request("/protocol/v0/channel/runs", {
+        method: "POST", headers: { "x-ai0-owner-token": runtime.ownerMasterToken, "content-type": "application/json" },
+        body: JSON.stringify({ requestId: randomUUID(), thread: "boundary-runs", channelId: "builtin.webchat", mode: "live", text: current })
+      });
+      expect(run.status).toBe(200);
+      await run.text();
+    } else {
+      updateStudioConfig(runtime, { agentStudio: { responseContract: "companion.structured_v1" }, ecosystem: { plugins: [{
+        id: "builtin.companion-homeostasis", name: "Output format", version: "1", carrier: "native_code_plugin",
+        bus: "cognition.response_contract", description: "", enabled: true, configFields: []
+      }] } });
+      await runtime.refreshCapabilities(true);
+      await request("/protocol/v0/channel/perception", "POST", { thread: "boundary-perception", channel_id: "builtin.webchat", text: current });
+    }
+    const body = bodies.at(-1)!;
+    const transcript = JSON.stringify(body.messages);
+    const markers = ["EARLY-REFERENCE", "BOUNDARY-IDENTITY", "INLINE-REFERENCE", "BOUNDARY-DESCRIPTION", current, "FINAL-REFERENCE"];
+    for (const [i, marker] of markers.entries()) {
+      expect(transcript.split(marker), marker).toHaveLength(2);
+      if (i) expect(transcript.indexOf(marker)).toBeGreaterThan(transcript.indexOf(markers[i - 1]!));
+    }
+    expect(body.messages.at(-1)?.role).toBe(anthropic ? "user" : "assistant");
+    if (anthropic) {
+      expect(body.messages[0]?.role).toBe("user");
+      expect(JSON.stringify(body.messages.at(-1))).toContain("assistant_reference");
+    }
   }
 });
 

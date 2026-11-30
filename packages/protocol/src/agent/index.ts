@@ -126,6 +126,16 @@ export const AgentPromptInputSchema = z.object({
   source: z.string().min(1).optional(),
   id: z.string().min(1).optional(),
   version: z.string().min(1).optional(),
+  /** Host-admitted material with a conversation position independent of its authority. */
+  placement: z.object({
+    slot: z.enum(["context_prefix", "before_history", "history_depth", "after_turn"]),
+    depth: z.number().int().nonnegative().optional(),
+    speaker: z.enum(["user", "assistant"]).optional(),
+    /** Evict all fragments in a group together before compacting actual dialogue. */
+    trimGroup: z.string().min(1).optional(),
+    trimPriority: z.number().finite().optional(),
+    omitWhenIncluded: z.array(z.string().min(1)).optional()
+  }).optional(),
   /** Step boundary where the host admitted a message during an active turn. */
   enteredModelStep: z.number().int().nonnegative().optional(),
   taint: TaintLevelSchema.optional(),

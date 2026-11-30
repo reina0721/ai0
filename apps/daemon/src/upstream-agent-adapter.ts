@@ -55,6 +55,7 @@ function toStreamMessage(message: AgentRequestMessage): UpstreamStreamMessage {
       return {
         role: "assistant",
         content: message.content,
+        ...(message.authoredReference ? { authoredReference: true } : {}),
         calls: message.calls.map(({ id, name, input }) => ({ id, name, input }))
       };
     case "tool":
@@ -66,6 +67,17 @@ function toStreamMessage(message: AgentRequestMessage): UpstreamStreamMessage {
         }
       ) };
   }
+}
+
+export function structuredTextMessages(messages: readonly AgentRequestMessage[]) {
+  const result: Array<{ role: "system" | "assistant" | "user"; content: string; authoredReference?: true }> = [];
+  for (const message of messages) {
+    const wire = toStreamMessage(message);
+    if (wire.role === "tool" || typeof wire.content !== "string" || (wire.role === "assistant" && wire.calls?.length)) return;
+    result.push({ role: wire.role, content: wire.content,
+      ...(wire.role === "assistant" && wire.authoredReference ? { authoredReference: true } : {}) });
+  }
+  return result;
 }
 
 /** Attach observations after every tool call in the assistant batch has a corresponding receipt. */

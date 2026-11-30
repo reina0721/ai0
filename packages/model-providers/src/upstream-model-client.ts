@@ -96,6 +96,25 @@ function toModelMessage(message: UpstreamStreamMessage, toolName: (name: string)
   }
 }
 
+/** Messages API has a top-level system prefix. Keep later host guidance at its conversation position. */
+function orderedModelMessages(messages: readonly UpstreamStreamMessage[], messagesApi: boolean, toolName: (name: string) => string) {
+  let inConversation = false;
+  return messages.map((message, index) => {
+    if (messagesApi && inConversation && message.role === "system") {
+      return { role: "user" as const, content: [{ type: "text" as const, text: JSON.stringify({ host_guidance: message.content }) }] };
+    }
+    // A character-authored example can precede the first user or close the prompt.
+    // At those boundaries a native assistant frame represents history or response prefill.
+    if (messagesApi && message.role === "assistant" && message.authoredReference &&
+        !message.calls?.length && (!inConversation || index === messages.length - 1)) {
+      inConversation = true;
+      return { role: "user" as const, content: [{ type: "text" as const, text: JSON.stringify({ assistant_reference: message.content }) }] };
+    }
+    if (message.role !== "system") inConversation = true;
+    return toModelMessage(message, toolName);
+  });
+}
+
 function toolWireNames(request: UpstreamStreamRequest, strict: boolean) {
   const names = new Set(request.tools?.map(spec => spec.name));
   if (strict) {
@@ -338,7 +357,7 @@ export class UpstreamModelClient implements StructuredModelTransport<LlmProvider
     const { keyAttempts, modelId, provider, usesMessages, integratedProvider, makeModel, timeoutMs, effectiveConfig, settings, strictToolNames } =
       this.prepareProvider(request.model, request.providerConfig);
     const wireNames = toolWireNames(request, strictToolNames);
-    const baseMessages = request.messages.map(message => toModelMessage(message, wireNames.encode));
+    const baseMessages = orderedModelMessages(request.messages, usesMessages, wireNames.encode);
     const schemaInstruction = outputSchema
       ? `Return valid JSON matching this schema when producing the final response: ${JSON.stringify(outputSchema)}`
       : undefined;
@@ -457,10 +476,13 @@ export class UpstreamModelClient implements StructuredModelTransport<LlmProvider
     const send = effectiveConfig.fetch ?? globalThis.fetch;
     const transport = input.wrapFetch?.(provider, send) ??
       traceStructuredRequest(input.dynamicLlmConfig?.traceLease ?? this.config.traceLease, provider, modelId, input, send) ?? send;
-    const messages = { system: input.system, prompt: input.observation };
+    const messages = input.messages
+      ? { messages: orderedModelMessages(input.messages, usesMessages, name => name), allowSystemInMessages: true }
+      : { system: input.system, prompt: input.observation };
     const { inputLimit, totalLimit } = getWindowLimits(effectiveConfig);
     const outputLimit = getOutputTokenLimit(effectiveConfig, reasoningEffort !== undefined);
-    const inputTokens = inputLimit !== undefined || totalLimit !== undefined ? estimateTokens(messages.system) + estimateTokens(messages.prompt) + 32 : 0;
+    const inputTokens = inputLimit !== undefined || totalLimit !== undefined ? (input.messages ? measureStreamTokens({ messages: input.messages, outputSchema: input.outputSchema }) :
+      estimateTokens(input.system) + estimateTokens(input.observation) + 32) : 0;
     const maxOutputTokens = Math.min(outputLimit, (totalLimit ?? Number.POSITIVE_INFINITY) - inputTokens);
     if (inputTokens > (inputLimit ?? Number.POSITIVE_INFINITY) || maxOutputTokens < Math.min(MINIMUM_OUTPUT_TOKENS, outputLimit)) {
       throw new ModelContextLimitError();

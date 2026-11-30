@@ -7,7 +7,6 @@ export * from "./snapshot-git/extension-state-store.js";
 export * from "./snapshot-git/instance-archive-manager.js";
 export * from "./snapshot-git/blueprint-store.js";
 export * from "./snapshot-git/instance-capability-binding.js";
-export * from "./snapshot-git/host-integration-templates.js";
 export * from "./snapshot-git/provider-catalog.js";
 export * from "./snapshot-git/host-infrastructure-defaults.js";
 export * from "./snapshot-git/host-vault.js";

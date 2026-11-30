@@ -26,8 +26,8 @@ export function LorebookWorkspace({ entries }: { entries?: LoreEntry[] }) {
   const [simulation, setSimulation] = useState<Activation[]>();
   const [running, setRunning] = useState(false);
   const form = useWorkspaceSave("config.lorebooks", draft.dirty, draft.discard, async () => {
-    if (editedEntries.some((entry) => !entry.title.trim() || (entry.enabled && !entry.keys.length))) {
-      throw new Error("请为每条词条填写标题，并为已启用的词条至少填写一个触发词。");
+    if (editedEntries.some((entry) => !entry.title.trim())) {
+      throw new Error("请为每条词条填写标题。");
     }
     await ctx?.postStudio("config", { agentStudio: { referenceBooks: editedEntries } });
   }, "世界书已保存", draft.accept);
@@ -43,15 +43,7 @@ export function LorebookWorkspace({ entries }: { entries?: LoreEntry[] }) {
     try {
       const response = await ctx.postAdmin<{ activated_entries: Activation[] }>("instance/reference-books/simulate", {
         utterance: query.trim(),
-        entries: editedEntries.map((entry) => ({
-          id: entry.id,
-          keys: entry.keys,
-          secondary_keys: entry.secondaryKeys,
-          content: entry.content,
-          enabled: entry.enabled,
-          priority: entry.priority,
-          max_tokens: entry.tokenBudget
-        }))
+        referenceBooks: editedEntries
       });
       setSimulation(response.activated_entries);
     } catch (error) {
@@ -86,7 +78,7 @@ export function LorebookWorkspace({ entries }: { entries?: LoreEntry[] }) {
             测试命中
           </RippleButton>
         </WorkspaceGrid>
-        <small>模拟按主副关键词、优先级及递归匹配运行。</small>
+        <small>使用当前草稿和角色卡规则模拟首轮匹配。</small>
         {simulation ? <div aria-live="polite">
           <strong>命中 {simulation.length} 条</strong>
           {simulation.map((entry) => (

@@ -140,10 +140,12 @@ function MountedWebChatApp({ host, container }: { host: Ai0ChannelStageHostBridg
   );
 }
 
+let stageMounts = 0;
+
 const page: ConsolePageModule<HTMLElement> = {
   mountPage(container, host) {
     if (!host.channel) throw new Error("WebChat 需要已登记的交互通道接入能力。");
-    const root = createRoot(container);
+    const root = createRoot(container, { identifierPrefix: `ai0-webchat-${++stageMounts}-` });
     root.render(<MountedWebChatApp host={host.channel} container={container} />);
     return {
       unmount() {

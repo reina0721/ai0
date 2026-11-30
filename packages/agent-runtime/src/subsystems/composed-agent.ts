@@ -215,6 +215,9 @@ export interface AdmittedAgentObservation {
 }
 
 export interface SuspendedTurnResumeOptions extends SuspendedTurnDependencies {
+  readonly history?: readonly AgentReplayTurn[];
+  readonly historyCanSend?: () => boolean;
+  readonly admitsInputs?: (saved: readonly AgentPromptInput[]) => boolean;
   readonly retainSuspendedCheckpoint?: boolean;
   readonly resolveModelInstance?: (id: string) => AgentModelAdapter | undefined;
   readonly suppressExpression?: boolean;
@@ -786,6 +789,9 @@ export class ComposedAgentRuntime {
     readonly delivery: AgentDeliveryOutcome;
   }> {
     const { checkpoint, context, dependencies } = this.suspendedCheckpoints.load(checkpointId);
+    if (options.admitsInputs?.(checkpoint.inputs) === false || options.historyCanSend?.() === false) {
+      throw new SuspendedTurnDependencyError("Saved conversation context is no longer available");
+    }
     const { sessionId, scoped } = context;
     const obs: AdmittedAgentObservation = { ...context.observation, sessionId, toolScopeAuthorized: Boolean(context.toolScope) };
     if (context.toolScope && !sameAgentToolScope(context.toolScope, this.createToolScope({
@@ -822,7 +828,8 @@ export class ComposedAgentRuntime {
         throw new SuspendedTurnDependencyError(error instanceof Error ? error.message : String(error));
       }
       const action = await this.sessionInputs.track(bindings.toolScope, checkpoint.runId, () => this.deliverables.run(obs.text, {
-        inputs:[...checkpoint.inputs], runId:checkpoint.runId,
+        inputs:[...checkpoint.inputs], runId:checkpoint.runId, history: options.history,
+        historyCanSend: options.historyCanSend,
         signal: effectiveSignal,
         retainSuspendedCheckpoint: options.retainSuspendedCheckpoint || context.scoped?.channelRun === true,
         maxSteps: scoped?.maxSteps ?? this.maxSteps,

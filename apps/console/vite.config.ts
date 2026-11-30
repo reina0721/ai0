@@ -60,7 +60,8 @@ export default defineConfig({
       },
       "/protocol": {
         target: DAEMON_TARGET,
-        changeOrigin: true
+        changeOrigin: true,
+        ws: true
       },
       "/healthz": {
         target: DAEMON_TARGET,

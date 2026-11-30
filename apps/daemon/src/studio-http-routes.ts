@@ -4,6 +4,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ZodError } from "zod";
 import { ResponseContractUnavailable } from "./channel-inference.js";
 import { AudienceScopeSchema, ExtensionPermissionsSchema } from "@ai0/protocol";
+import { enforceAudienceScope } from "@ai0/gateway";
 import {
   CoWorkTaskEntrySchema,
   InstanceConsoleStudioConfigSchema,
@@ -11,6 +12,7 @@ import {
   listHostCharacterCards,
   parseCharacterCardV3,
   readConsoleStudioConfig,
+  readHostInfrastructureConfig,
   readInstanceArchiveConfig,
   writeExtensionRuntimeConfig,
   type CoWorkTaskEntry
@@ -30,6 +32,7 @@ import { dispatchOrAdvanceCoWorkTask } from "./studio-tasks.js";
 import { readConversation } from "./studio-conversations.js";
 import { prepareStudioConfigPatch, updateStudioConfig } from "./studio-config.js";
 import { parseMode, readJsonObject, isOwnerRequest } from "./http-helpers.js";
+import { channelDirectory, isBuiltinChannelRecord, isExternalClient } from "./channel-directory.js";
 
 function acceptStudioTaskEdits(runtime: Ai0DaemonRuntime, proposed: unknown): CoWorkTaskEntry[] | undefined {
   const parsed = CoWorkTaskEntrySchema.array().safeParse(proposed);
@@ -86,7 +89,8 @@ export function registerStudioHttpRoutes(app: Hono, runtime: Ai0DaemonRuntime): 
     ) as Record<string, unknown>;
     const studioPatch = patch.agentStudio;
     const editsIdentity = studioPatch !== null && typeof studioPatch === "object" &&
-      ["currentCharacterCard", "displayName", "coreSystemPrompt"].some(field => Object.hasOwn(studioPatch, field));
+      ["currentCharacterCard", "displayName", "coreSystemPrompt", "referenceBooks", "styleExemplars"]
+        .some(field => Object.hasOwn(studioPatch, field));
     if (("agency" in patch || "ecosystem" in patch || editsIdentity) && !isOwnerRequest(runtime, c)) {
       return c.json({ error: "UNAUTHORIZED" }, 401);
     }
@@ -360,6 +364,18 @@ export function registerStudioHttpRoutes(app: Hono, runtime: Ai0DaemonRuntime): 
       return c.json({ error: "INVALID_BINDING" }, 400);
     }
     const target = body.mode === "sandbox" ? "sandbox" : "live";
+    const platform = readHostInfrastructureConfig(runtime.hostDir).platforms.find(item => item.id === channelId);
+    if (platform && !isBuiltinChannelRecord(platform) && !isExternalClient(platform) &&
+        !channelDirectory(runtime, target === "live" ? "live" : "sandbox:console")
+          .registered_channels.some(item => item.channel_id === channelId)) {
+      return c.json({ error: "UNSUPPORTED_PLATFORM_ADAPTER" }, 400);
+    }
+    if (platform && isExternalClient(platform)) {
+      if (!platform.enabled) return c.json({ error: "CHANNEL_DISABLED" }, 409);
+      if (enforceAudienceScope(audience.data, platform.defaultAudienceCeiling) !== audience.data) {
+        return c.json({ error: "AUDIENCE_EXCEEDS_CHANNEL_CEILING" }, 400);
+      }
+    }
     const db = (target === "live" ? runtime.storage : runtime.sandboxStorage).sqlite;
     db.prepare("INSERT OR IGNORE INTO channel_principal_bindings VALUES (?,?,?)").run(
       channelId,

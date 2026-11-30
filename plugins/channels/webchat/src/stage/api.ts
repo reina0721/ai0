@@ -1,5 +1,5 @@
 import { EventSourceParserStream } from "eventsource-parser/stream";
-import { channelRunStages, type ChannelRunPresentation, type ChannelReasoningEvent, type ChannelStageEvent, type ChannelRunStage } from "@ai0/protocol";
+import { channelRunStages, type ChannelGreetingOptions, type ChannelGreetingSelection, type ChannelRunPresentation, type ChannelReasoningEvent, type ChannelStageEvent, type ChannelRunStage } from "@ai0/protocol";
 import type { Ai0StageMode } from "@ai0/sdk";
 
 export type WebChatStage = ChannelRunStage;
@@ -113,21 +113,22 @@ export function createWebChatProtocolApi(
   }
 
   return {
-    async open(requestId: string, text: string, signal: AbortSignal) {
+    async open(requestId: string, text: string, signal: AbortSignal, greeting?: ChannelGreetingSelection) {
       const response = await fetch(`${runsBase}`, {
         method: "POST",
         signal,
         cache: "no-store",
         headers: { ...headers, "content-type": "application/json", accept: "text/event-stream" },
-        body: JSON.stringify({ requestId, mode, channelId, text })
+        body: JSON.stringify({ requestId, mode, channelId, text, greeting })
       });
       if (!response.ok || !response.body || !response.headers.get("content-type")?.includes("text/event-stream")) {
-        throw new WebChatHttpError(response.status, "WebChat stream is unavailable");
+        const failure = await response.json().catch(() => undefined) as { error?: string } | undefined;
+        throw new WebChatHttpError(response.status, failure?.error ?? "WebChat stream is unavailable");
       }
       return readWebChatStream(response.body);
     },
     history(signal: AbortSignal) {
-      return readJson<{ turns: WebChatHistoryTurn[] }>(`${basePath}/history${query}`, signal);
+      return readJson<{ turns: WebChatHistoryTurn[]; greeting?: ChannelGreetingOptions }>(`${basePath}/history${query}`, signal);
     },
     status(requestId: string, signal: AbortSignal) {
       return readJson<WebChatRun>(`${runPath(requestId)}${query}`, signal);

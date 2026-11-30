@@ -1,7 +1,7 @@
 import ButtonBase from "@mui/material/ButtonBase";
 import type { ReactElement } from "react";
 import type { AudienceScope } from "@ai0/protocol";
-import { StatusBadge, JellySwitch } from "../primitives/index.js";
+import { StatusBadge } from "../primitives/index.js";
 
 export interface MountedProtocolChannel {
   channelId: string;
@@ -13,9 +13,7 @@ export interface MountedProtocolChannel {
 export interface EmbodimentStarMapCardProps {
   channels: readonly MountedProtocolChannel[];
   activeChannelId?: string;
-  socialMaskDamperEnabled?: boolean;
   onSelectChannel?: (channelId: string) => void;
-  onSocialMaskDamperChange?: (enabled: boolean) => void;
 }
 
 const ORBITS = [
@@ -54,8 +52,6 @@ export function EmbodimentStarMapCard(props: EmbodimentStarMapCardProps): ReactE
         <StatusBadge tone={channel.status === "mounted" ? "success" : "neutral"}>{channel.status}</StatusBadge>
         <div><StatusBadge tone="taint">ScopedCapabilityToken ≤ {channel.privacyCeiling}</StatusBadge></div>
       </div>)}
-      <JellySwitch checked={props.socialMaskDamperEnabled ?? true} label="Social Mask Damper"
-        onChange={props.onSocialMaskDamperChange} />
     </aside>
   </section>;
 }

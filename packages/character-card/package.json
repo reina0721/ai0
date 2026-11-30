@@ -22,6 +22,8 @@
   },
   "dependencies": {
     "@ai0/protocol": "workspace:*",
+    "@noble/hashes": "2.4.0",
+    "re2js": "2.10.0",
     "yaml": "2.9.1"
   }
 }

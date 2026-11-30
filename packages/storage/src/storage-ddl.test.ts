@@ -111,9 +111,11 @@ describe(".agent instance directory", () => {
     expect(() =>
       ReferenceBookYamlSchema.parse(config.defaultReferenceBook)
     ).not.toThrow();
-    expect(() =>
-      OrchestrationRulesSchema.parse(config.defaultOrchestrationFlow)
-    ).not.toThrow();
+    expect(OrchestrationRulesSchema.parse(config.defaultOrchestrationFlow)).toEqual({
+      attention_focus_arbitration: { focus_hysteresis_window_ms: 0, priority_order: [] },
+      proactive_routing_policy: { never_broadcast_to_all_channels: true, preferred_target_selection: [] },
+      cross_plugin_triggers: []
+    });
     expect(() =>
       ExtensionsStateJsonSchema.parse(config.extensionsState)
     ).not.toThrow();
