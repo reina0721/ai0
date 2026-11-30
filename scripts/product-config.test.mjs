@@ -62,6 +62,7 @@ test("generated workspace filters Git-ignored data and substitutes only explicit
   });
   assert.equal(launch.env.PRODUCT_BUILD_CONTEXT, workspace);
   assert.equal(launch.env.PRODUCT_MOUNT_SOURCE, actual.dataDir);
+  assert.ok(existsSync(actual.dataDir), "the launcher creates the bind source before Docker starts");
   assert.equal(launch.env.PRODUCT_PUBLISHED_PORT, "4781");
   assert.deepEqual(launch.args.slice(-2), ["up", "--build"]);
   const overlay = readFileSync(join(workspace, ".compose-process.json"), "utf8");
@@ -75,6 +76,18 @@ test("generated workspace filters Git-ignored data and substitutes only explicit
   rmSync(join(root, "apps"), { recursive: true });
   symlinkSync(join(root, "config"), join(root, "apps"), "junction");
   assert.throws(() => prepareProduct({ root, env }), /symlink/);
+});
+
+test("compose down can remove a project after its build and data directory are unavailable", t => {
+  const { root, put } = fixture(t);
+  put("unusable", "This is a file, so it cannot be mounted as a data directory.");
+  const config = loadProductConfig({ root, env: { SAMPLE_DATA_DIR: "unusable" } });
+  const command = ["down", "--remove-orphans"];
+  const launch = composeLaunch({ config }, command, {});
+  assert.deepEqual(launch.args, ["compose", "--project-directory", root, "--project-name", "sample",
+    "-f", join(root, "docker-compose.yml"), ...command]);
+  assert.equal(launch.env.PRODUCT_ID, "sample");
+  assert.equal(existsSync(join(root, ".product")), false);
 });
 
 test("a detached deployment retains its compiled ID and rejects a mismatched runtime ID", t => {
